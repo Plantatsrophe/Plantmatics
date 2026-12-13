@@ -147,6 +147,7 @@ def _build_synthetic_recruitment_fixture() -> Dict[str, Any]:
             st="North Carolina", cty="Ashe", sens=True,
         ))
     rows.append(_mk("HID_VAR_MATCH", "Packera aurea", -5.45, 5.48, 0.56, 36.12, -82.12, inst="NCU", l4="66e", lith="Mafic_Fen", ph=6.8, bio1=10.5, elev=980.0, st="North Carolina", cty="Ashe"))
+    rows.append(_mk("HID_VAR_AUTONYM_GOLD", "Packera aurea", -5.43, 5.46, 0.56, 36.13, -82.13, tier="Tier_1_Gold", inst="GH", l4="66e", lith="Mafic_Fen", ph=6.8, bio1=10.5, elev=980.0, st="North Carolina", cty="Ashe"))
     rows.append(_mk("HID_PEER_VAR_BLOCK", "Packera obovata", -5.44, 5.49, 0.56, 36.11, -82.11, inst="NY", l4="66e", lith="Mafic_Fen", ph=6.8, bio1=10.5, elev=980.0, st="North Carolina", cty="Ashe"))
     rows.append(_mk("HID_COUNTY_RIVAL_BLOCK", "Packera aurea", -5.46, 5.47, 0.55, np.nan, np.nan, inst="NCU", l4="", lith="", ph=np.nan, bio1=np.nan, elev=np.nan, st="North Carolina", cty="Ashe"))
 
@@ -183,7 +184,7 @@ def _build_synthetic_recruitment_fixture() -> Dict[str, Any]:
     ])
     concepts = [
         {"concept_id": "nov_flatrock_01", "source_stage": "Phase_C2_Novel", "target_taxon_label": "nov_flatrock_01", "formal_or_provisional_name": "Packera sp. nov. [ined.: nov_flatrock_01]", "parent_species": "Packera aurea", "taxonomic_verdict": "Recommended_New_Species", "is_published_name": False, "nomenclatural_action_needed": "New_Taxon_Description_Required", "anchor_catalog_numbers": ";".join(nov_anc_cats), "type_catalog_numbers": "", "post_pub_autonym_catalog_numbers": "HID_AUTONYM_GOLD", "entity_cytotype": "", "protologue_ecoregions": "45c", "complex_peer_species": "Packera obovata"},
-        {"concept_id": "packera_aurea__fenicola", "source_stage": "Stage_6B_Historical", "target_taxon_label": "Packera aurea var. fenicola", "formal_or_provisional_name": "Packera aurea var. fenicola", "parent_species": "Packera aurea", "taxonomic_verdict": "Resurrect_as_Valid_Variety", "is_published_name": True, "nomenclatural_action_needed": "None", "anchor_catalog_numbers": ";".join(var_anc_cats), "type_catalog_numbers": "VAR_TYPE_01", "post_pub_autonym_catalog_numbers": "", "entity_cytotype": "", "protologue_ecoregions": "66e", "complex_peer_species": ""},
+        {"concept_id": "packera_aurea__fenicola", "source_stage": "Stage_6B_Historical", "target_taxon_label": "Packera aurea var. fenicola", "formal_or_provisional_name": "Packera aurea var. fenicola", "parent_species": "Packera aurea", "taxonomic_verdict": "Resurrect_as_Valid_Variety", "is_published_name": True, "nomenclatural_action_needed": "None", "anchor_catalog_numbers": ";".join(var_anc_cats), "type_catalog_numbers": "VAR_TYPE_01", "post_pub_autonym_catalog_numbers": "HID_VAR_AUTONYM_GOLD", "entity_cytotype": "", "protologue_ecoregions": "66e", "complex_peer_species": ""},
         {"concept_id": "nov_low_n_01", "source_stage": "Phase_C2_Novel", "target_taxon_label": "nov_low_n_01", "formal_or_provisional_name": "Packera sp. nov. [ined.: nov_low_n_01]", "parent_species": "Packera aurea", "taxonomic_verdict": "Candidate_New_Variety_Pending_DNA", "is_published_name": False, "nomenclatural_action_needed": "New_Taxon_Description_Required", "anchor_catalog_numbers": ";".join(lown_cats), "type_catalog_numbers": "", "post_pub_autonym_catalog_numbers": "", "entity_cytotype": "", "protologue_ecoregions": "67f", "complex_peer_species": ""},
         {"concept_id": "stage6a__packera_aurea__sandhills_seep", "source_stage": "Stage_6A_Untypified", "target_taxon_label": "Sandhills_Seep_Lineage", "formal_or_provisional_name": "Packera aurea [untypified segregate: Sandhills_Seep_Lineage, ined.]", "parent_species": "Packera aurea", "taxonomic_verdict": "Formal_Subspecies_or_Variety", "is_published_name": False, "nomenclatural_action_needed": "Untypified_Lineage_Needs_Description", "anchor_catalog_numbers": ";".join(s6a_anc_cats), "type_catalog_numbers": "", "post_pub_autonym_catalog_numbers": "", "entity_cytotype": "", "protologue_ecoregions": "65c", "complex_peer_species": ""},
         {"concept_id": "nov_nomorph_1", "source_stage": "Phase_C2_Novel", "target_taxon_label": "nov_nomorph_1", "formal_or_provisional_name": "Packera aurea var. nov. [ined.: nov_nomorph_1]", "parent_species": "Packera aurea", "taxonomic_verdict": "Recommended_Infraspecific_Variety", "is_published_name": False, "nomenclatural_action_needed": "New_Taxon_Description_Required", "anchor_catalog_numbers": "NOMORPH_ANC_01", "type_catalog_numbers": "", "post_pub_autonym_catalog_numbers": "", "entity_cytotype": "", "protologue_ecoregions": "67f", "complex_peer_species": ""},
@@ -429,20 +430,22 @@ class TestFollowupRecruitmentAndRanges(unittest.TestCase):
             self.assertFalse(bool(by_cat["HID_DISJ_DEME_0"]["enter_verified_eoo"]))
             self.assertEqual(by_cat["HID_DISJ_DNA"]["annotation_tier"], "High_Confidence_Annotation_Reassign")
             self.assertTrue(bool(by_cat["HID_DISJ_DNA"]["enter_verified_eoo"]))
-            # Rule 3: Ungeoreferenced outside anchor county dropped; rival-variety county downgraded
+            # Rule 3: Ungeoreferenced outside anchor county dropped; azonal anchor-county & rival-variety downgraded
             self.assertNotIn("HID_COUNTY_OUTSIDE", by_cat)
-            self.assertEqual(by_cat["HID_COUNTY_ANCHOR_OK"]["annotation_tier"], "High_Confidence_Annotation_Reassign")
+            self.assertEqual(by_cat["HID_COUNTY_ANCHOR_OK"]["annotation_tier"], "Candidate_Paratype_Manual_Review")
             self.assertEqual(by_cat["HID_COUNTY_ANCHOR_OK"]["spatial_gate_status"], "Ungeoreferenced_Anchor_County")
+            self.assertIn("Azonal_Specialist_Ungeoreferenced_Review", str(by_cat["HID_COUNTY_ANCHOR_OK"]["review_reason"]))
             self.assertFalse(bool(by_cat["HID_COUNTY_ANCHOR_OK"]["enter_verified_eoo"]))
             self.assertEqual(by_cat["HID_COUNTY_RIVAL_BLOCK"]["annotation_tier"], "Candidate_Paratype_Manual_Review")
             self.assertIn("Rival_Variety_Sympatric_County", str(by_cat["HID_COUNTY_RIVAL_BLOCK"]["review_reason"]))
             # Rule 4: Low-N (n = 2) exact EPA L4 + SGMC bedrock match only
             self.assertEqual(by_cat["HID_LOWN_EXACT"]["annotation_tier"], "High_Confidence_Annotation_Reassign")
             self.assertNotIn("HID_LOWN_DIFF_L4", by_cat)
-            # Rule 5: Specialist, autonym, rival variety, type, and mixed-mount protection
+            # Rule 5: Pre-discovery autonym allowed on unpublished novelty; post-pub autonym & rival variety protected
             self.assertNotIn("PARENT_HOLO_TYPE", by_cat)
-            self.assertEqual(by_cat["HID_AUTONYM_GOLD"]["annotation_tier"], "Candidate_Paratype_Manual_Review")
-            self.assertIn("Audit_Only_Gold_Conflict", str(by_cat["HID_AUTONYM_GOLD"]["review_reason"]))
+            self.assertEqual(by_cat["HID_AUTONYM_GOLD"]["annotation_tier"], "High_Confidence_Annotation_Reassign")
+            self.assertEqual(by_cat["HID_VAR_AUTONYM_GOLD"]["annotation_tier"], "Candidate_Paratype_Manual_Review")
+            self.assertIn("Audit_Only_Gold_Conflict", str(by_cat["HID_VAR_AUTONYM_GOLD"]["review_reason"]))
             self.assertEqual(by_cat["HID_RIVAL_VAR_GOLD"]["annotation_tier"], "Candidate_Paratype_Manual_Review")
             self.assertIn("Audit_Only_Gold_Conflict", str(by_cat["HID_RIVAL_VAR_GOLD"]["review_reason"]))
             self.assertEqual(by_cat["HID_MIXED_SHEET"]["annotation_tier"], "Candidate_Paratype_Manual_Review")

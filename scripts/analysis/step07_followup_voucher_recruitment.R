@@ -34,9 +34,9 @@ if (!exists("packera_mclapply", mode = "function") && file.exists("scripts/core/
     source_pool = character(0), annotation_tier = character(0), review_reason = character(0),
     multiramet_sheet_status = character(0), oof_posterior_prob = numeric(0), bf_target_vs_given = numeric(0),
     conformal_mahal_d2 = numeric(0), conformal_threshold_90 = numeric(0), min_anchor_dist_km = numeric(0),
-    adaptive_radius_km = numeric(0), spatial_gate_mode = character(0), spatial_gate_status = character(0),
-    local_cluster_gatherings = integer(0), edaphic_z = numeric(0), clim_z = numeric(0),
-    enter_verified_eoo = logical(0), decimalLatitude = numeric(0), decimalLongitude = numeric(0),
+    adaptive_radius_km = numeric(0), spatial_gate_mode = character(0), habitat_archetype = character(0),
+    spatial_gate_status = character(0), local_cluster_gatherings = integer(0),
+    edaphic_z = numeric(0), clim_z = numeric(0), enter_verified_eoo = logical(0), decimalLatitude = numeric(0), decimalLongitude = numeric(0),
     is_centroid_or_inst_coord = logical(0), is_sensitive_locality = logical(0),
     stateProvince = character(0), county = character(0), recordedBy = character(0), recordNumber = character(0),
     stringsAsFactors = FALSE
@@ -134,7 +134,7 @@ run_followup_voucher_recruitment_r <- function(
     anc_gath_keys <- unique(ifelse(nzchar(dup_v[idx_anc]), dup_v[idx_anc], cat_v[idx_anc]))
     is_low_n <- (length(idx_anc) < 5L) || (length(anc_gath_keys) < 3L)
 
-    rival_var_groups <- list(); rival_var_cats <- character(0); rival_var_spec_cats <- character(0); rival_var_counties <- character(0)
+    rival_var_groups <- list(); rival_var_cats <- character(0); rival_var_spec_cats <- character(0); rival_var_counties <- character(0); hom_type_cats <- character(0)
     if (has_rvhc) {
       sub_rv <- rival_vhc_df[.rec_nz(rival_vhc_df$parent_species) == par_sp, , drop = FALSE]
       if (nrow(sub_rv) > 0L) {
@@ -142,7 +142,8 @@ run_followup_voucher_recruitment_r <- function(
         r_cat <- .rec_nz(sub_rv$catalogNumber)
         r_tier <- if ("authority_tier" %in% names(sub_rv)) .rec_nz(sub_rv$authority_tier) else rep("", nrow(sub_rv))
         r_recog <- if ("is_recognized_rival" %in% names(sub_rv)) isTRUE_vec(sub_rv$is_recognized_rival) else rep(TRUE, nrow(sub_rv))
-        aut_cats <- unique(c(aut_cats, r_cat[r_role %in% c("Autonym_Control", "Homotypic_Parent_Type")]))
+        hom_type_cats <- unique(c(hom_type_cats, r_cat[r_role == "Homotypic_Parent_Type"]))
+        aut_cats <- unique(c(aut_cats, r_cat[r_role == "Autonym_Control"]))
         is_rvar <- (r_role == "Candidate_Concept") & (r_cid != cid) & nzchar(r_cid) & r_recog
         if (any(is_rvar)) {
           rival_var_cats <- unique(r_cat[is_rvar])
@@ -167,7 +168,7 @@ run_followup_voucher_recruitment_r <- function(
 
     rival_excl <- unique(c(anc_cats, setdiff(all_anchor_cats, anc_cats), rival_var_cats))
     idx_par <- which(sp_v == par_sp & !is_quar & !is_taph & !(cat_v %in% rival_excl))
-    if (length(idx_anc) < 1L || length(idx_par) < 4L) return(list(q = empty_q, n_screened = 0L))
+    if (length(idx_anc) < 1L || length(idx_par) < 4L) return(list(q = empty_q, n_screened = 0L, habitat_archetype = "Zonal_Matrix_Continuum"))
 
     peers <- setdiff(unique(c(peer_map[[par_sp]], .rec_parse_set(if ("complex_peer_species" %in% names(cr)) cr$complex_peer_species[1L] else ""))), c("", par_sp))
     # Infraspecific taxa strictly search Parent_Binomial + parent quarantines (zero Complex_Peer)
@@ -176,8 +177,8 @@ run_followup_voucher_recruitment_r <- function(
     idx_quar <- which(is_quar & !is_taph & (sp_v %in% quar_sp_allow) & !(cat_v %in% anc_cats))
     idx_rvar_audit <- which(sp_v == par_sp & !is_quar & !is_taph & (cat_v %in% rival_var_cats) & !(cat_v %in% anc_cats))
     cand_pool <- unique(c(idx_par, idx_peer, idx_quar, idx_rvar_audit))
-    cand_pool <- cand_pool[!(prot_type_v[cand_pool] & !(cat_v[cand_pool] %in% own_typ_cats))]
-    if (length(cand_pool) == 0L) return(list(q = empty_q, n_screened = 0L))
+    cand_pool <- cand_pool[!((prot_type_v[cand_pool] | (cat_v[cand_pool] %in% hom_type_cats)) & !(cat_v[cand_pool] %in% own_typ_cats))]
+    if (length(cand_pool) == 0L) return(list(q = empty_q, n_screened = 0L, habitat_archetype = "Zonal_Matrix_Continuum"))
 
     feat_cols <- .rec_select_features(df_all, idx_par, idx_anc, is_low_n = is_low_n)
     has_morph <- length(feat_cols) >= 2L
@@ -263,6 +264,8 @@ run_followup_voucher_recruitment_r <- function(
       proto_regs = .rec_parse_set(if ("protologue_ecoregions" %in% names(cr)) cr$protologue_ecoregions[1L] else ""),
       morph_hit_mask = if (has_morph) (is.finite(prob_c) & (prob_c >= 0.80) & (d2_c < d2_riv_c)) else (g1_confirms | is_iso_dup)
     )
+    arch_nm <- if (!is.null(sp_gate$habitat_archetype)) sp_gate$habitat_archetype else "Zonal_Matrix_Continuum"
+    is_azonal_arch <- !(arch_nm %in% c("", "Zonal_Matrix_Continuum"))
     src_pool <- ifelse(cand_pool %in% idx_quar, "Quarantined_NonTaphonomic", ifelse(cand_pool %in% idx_peer, "Complex_Peer", "Parent_Binomial"))
 
     prob_by_all <- rep(NA_real_, n); prob_by_all[cand_pool] <- prob_c; prob_by_all[idx_anc] <- 1.0
@@ -288,7 +291,7 @@ run_followup_voucher_recruitment_r <- function(
       if (st_sp == "Uncorroborated_Spatial_Disjunction" && !g1_confirms[k]) next
 
       is_spec <- tier_v[ri] %in% c("Tier_1_Gold", "Tier_1b_Author_Hypothesis")
-      has_rival_lbl <- (cat_v[ri] %in% aut_cats) || (cat_v[ri] %in% rival_var_cats) || (src_pool[k] == "Complex_Peer")
+      has_rival_lbl <- (is_pub && (cat_v[ri] %in% aut_cats)) || (cat_v[ri] %in% rival_var_cats) || (src_pool[k] == "Complex_Peer")
       gold_conflict <- is_spec && has_rival_lbl && !g1_confirms[k]
       rival_lbl_conflict <- (cat_v[ri] %in% rival_var_cats) && !g1_confirms[k]
       is_mixed <- (mr_stat[k] == "Mixed_Mount_Partial_Annotation")
@@ -296,19 +299,23 @@ run_followup_voucher_recruitment_r <- function(
       eco_str_ok <- isTRUE(sp_gate$eco_strict_ok[k])
       eco_rev_ok <- isTRUE(sp_gate$eco_envelope_ok[k]) || (st_sp == "Ungeoreferenced_Anchor_County")
 
-      # Conservative High-Confidence Paths (zero cross-species, zero unsequenced disjuncts)
       base_hi_guard <- (src_pool[k] != "Complex_Peer") && !gold_conflict && !rival_lbl_conflict && !is_mixed
       morph_ok <- has_morph && is.finite(pk) && is.finite(d2k) && is.finite(d2rk) && (d2k < d2rk)
       morph_hi_std <- morph_ok && (pk >= 0.95) && (bfk >= 20.0) && (d2k <= q_core) && (d2k <= 0.50 * d2rk)
+      morph_hi_arch <- morph_ok && (pk >= 0.96) && (bfk >= 30.0) && (d2k <= q_core) && (d2k <= 0.45 * d2rk)
       morph_hi_ext <- morph_ok && (pk >= 0.98) && (bfk >= 50.0) && (d2k <= q_core) && (d2k <= 0.40 * d2rk)
       path_a_dna_dup <- dna_or_dup && (!has_morph || (is.finite(pk) && pk >= 0.85)) && (st_sp == "Ungeoreferenced_Anchor_County" || eco_str_ok)
       path_b_geo <- single_anc_morph_ok && (st_sp == "Within_Scale_Free_Envelope") && eco_str_ok && (if (is_low_n) morph_hi_ext else morph_hi_std)
-      path_c_cty <- single_anc_morph_ok && (st_sp == "Ungeoreferenced_Anchor_County") && !cty_has_rival && morph_hi_ext
+      path_b_arch <- single_anc_morph_ok && (st_sp %in% c("Within_L4_Habitat_Archipelago", "Within_L4_Riparian_Corridor")) && eco_str_ok && (if (is_low_n) morph_hi_ext else morph_hi_arch)
+      path_c_cty <- !is_azonal_arch && single_anc_morph_ok && (st_sp == "Ungeoreferenced_Anchor_County") && !cty_has_rival && morph_hi_ext
 
-      high_ok <- base_hi_guard && (path_a_dna_dup || path_b_geo || path_c_cty)
+      high_ok <- base_hi_guard && (path_a_dna_dup || path_b_geo || path_b_arch || path_c_cty)
+      is_l3_step <- (st_sp == "Within_L3_Habitat_Stepping_Stone")
       cand_ok <- (dna_or_dup && eco_rev_ok) || (
-        morph_ok && (pk >= 0.80) && (bfk >= 4.0) && (d2k <= q_rev) && eco_rev_ok &&
-          (st_sp %in% c("Within_Scale_Free_Envelope", "Corroborated_Disjunct_Deme", "Ungeoreferenced_Anchor_County"))
+        morph_ok && (d2k <= q_rev) && eco_rev_ok && (
+          (is_l3_step && (pk >= 0.82) && (bfk >= 5.0)) ||
+          (!is_l3_step && (pk >= 0.80) && (bfk >= 4.0) && (st_sp %in% c("Within_Scale_Free_Envelope", "Within_L4_Habitat_Archipelago", "Within_L4_Riparian_Corridor", "Corroborated_Disjunct_Deme", "Ungeoreferenced_Anchor_County")))
+        )
       )
       if (!high_ok && !cand_ok) next
 
@@ -316,9 +323,11 @@ run_followup_voucher_recruitment_r <- function(
         if (src_pool[k] == "Complex_Peer") "Cross_Species_Complex_Peer_Review",
         if (gold_conflict) "Audit_Only_Gold_Conflict",
         if (rival_lbl_conflict && !gold_conflict) "Rival_Variety_Label_Conflict",
+        if (is_l3_step) "L3_Province_Habitat_Stepping_Stone_Review",
         if (st_sp == "Corroborated_Disjunct_Deme") "Disjunct_Range_Extension_Review",
+        if (st_sp == "Ungeoreferenced_Anchor_County" && is_azonal_arch && !high_ok) "Azonal_Specialist_Ungeoreferenced_Review",
         if (st_sp == "Ungeoreferenced_Anchor_County" && cty_has_rival) "Rival_Variety_Sympatric_County",
-        if (st_sp == "Ungeoreferenced_Anchor_County" && !cty_has_rival && !high_ok) "Ungeoreferenced_Anchor_County_Bench_Verify",
+        if (st_sp == "Ungeoreferenced_Anchor_County" && !cty_has_rival && !is_azonal_arch && !high_ok) "Ungeoreferenced_Anchor_County_Bench_Verify",
         if (is_mixed) "Mixed_Mount_Partial_Annotation",
         if (!eco_str_ok && st_sp != "Ungeoreferenced_Anchor_County") "Eco_Climate_Margin_Review",
         if (has_morph && !single_anc_morph_ok && !high_ok) "Single_Anchor_Morph_Nested_Review",
@@ -338,7 +347,7 @@ run_followup_voucher_recruitment_r <- function(
         conformal_mahal_d2 = if (is.finite(d2k)) round(d2k, 3) else NA_real_,
         conformal_threshold_90 = if (is.finite(q_core)) round(q_core, 3) else NA_real_,
         min_anchor_dist_km = sp_gate$min_d_km[k], adaptive_radius_km = sp_gate$adaptive_radius_km,
-        spatial_gate_mode = sp_gate$gate_mode, spatial_gate_status = st_sp,
+        spatial_gate_mode = sp_gate$gate_mode, habitat_archetype = arch_nm, spatial_gate_status = st_sp,
         local_cluster_gatherings = sp_gate$local_cluster_gatherings[k], edaphic_z = sp_gate$edaphic_z[k],
         clim_z = sp_gate$clim_z[k], enter_verified_eoo = isTRUE(high_ok) && !cent_v[ri] && is.finite(lat_v[ri]) && is.finite(lon_v[ri]),
         decimalLatitude = lat_v[ri], decimalLongitude = lon_v[ri], is_centroid_or_inst_coord = cent_v[ri],
@@ -346,7 +355,7 @@ run_followup_voucher_recruitment_r <- function(
         recordedBy = rec_by_v[ri], recordNumber = rec_no_v[ri], stringsAsFactors = FALSE
       )
     }
-    list(q = if (length(keep_rows) > 0L) do.call(rbind, keep_rows) else empty_q, n_screened = length(cand_pool))
+    list(q = if (length(keep_rows) > 0L) do.call(rbind, keep_rows) else empty_q, n_screened = length(cand_pool), habitat_archetype = arch_nm)
   }
 
   n_c <- nrow(concepts_df)
@@ -371,10 +380,11 @@ run_followup_voucher_recruitment_r <- function(
     data.frame(
       concept_id = cid, source_stage = .rec_nz(concepts_df$source_stage[i]),
       target_taxon_label = .rec_nz(concepts_df$target_taxon_label[i]), parent_species = .rec_nz(concepts_df$parent_species[i]),
+      habitat_archetype = if (!is.null(outs[[i]]$habitat_archetype)) outs[[i]]$habitat_archetype else "Zonal_Matrix_Continuum",
       n_screened = as.integer(outs[[i]]$n_screened),
       n_high_confidence = sum(sub_q$annotation_tier == "High_Confidence_Annotation_Reassign"),
       n_manual_review = sum(sub_q$annotation_tier == "Candidate_Paratype_Manual_Review"),
-      n_disjunct_review = sum(grepl("Disjunct_Range_Extension_Review", sub_q$review_reason)),
+      n_disjunct_review = sum(grepl("Disjunct_Range_Extension_Review|L3_Province_Habitat_Stepping_Stone_Review", sub_q$review_reason)),
       n_county_only_recruits = sum(sub_q$annotation_tier == "High_Confidence_Annotation_Reassign" & sub_q$spatial_gate_status == "Ungeoreferenced_Anchor_County"),
       stringsAsFactors = FALSE
     )
