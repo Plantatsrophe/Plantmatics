@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 import sqlite3
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
@@ -17,10 +18,12 @@ STAGE6B_TRIGGER_VERDICTS = frozenset({
     "Resurrect_as_Valid_Variety",
     "Recognize_Valid_Variety",
     "Retain_Recognized_Variety",
+    "Retain_Recognized_Variety_Pending_Evidence",
 })
 PHASE_C2_TRIGGER_RANKS = frozenset({
     "Recommended_New_Species",
     "Recommended_Infraspecific_Variety",
+    "Recommended_Hybrid_or_Allopolyploid",
     "Candidate_New_Species_Pending_DNA",
     "Candidate_New_Species_Pending_Nuclear_Data",
     "Candidate_Allopolyploid_Species",
@@ -29,6 +32,7 @@ PHASE_C2_TRIGGER_RANKS = frozenset({
 STAGE6A_TRIGGER_RANKS = frozenset({
     "Distinct_Species_Candidate",
     "Formal_Subspecies_or_Variety",
+    "Stage6A_Untypified_Segregate_Candidate",
 })
 NON_TAPH_QUARANTINE_SUBTYPES = frozenset({
     "Misidentification_Exclude_Ambiguous",
@@ -136,62 +140,6 @@ def fetch_vhc_maps_and_rivals(
     return anc_map, typ_map, aut_map, rv_df
 
 
-def _stage4_thinned_optimal_k(stage6_dir: Path) -> Optional[int]:
-    """Read Stage 4 spatial-thin optimal K for the sibling species directory when present."""
-    for sub_d in ("04_spatial_thin_field_audit", "04_spatial_thinning_audit"):
-        s4_sum = stage6_dir.parent / sub_d / "data" / "tables" / "spatial_thinning_audit_summary.csv"
-        sdf = _read_df(s4_sum)
-        if not sdf.empty and "thinned_optimal_k" in sdf.columns:
-            k_val = _to_float_opt(sdf["thinned_optimal_k"].iloc[0])
-            if k_val is not None:
-                return int(round(k_val))
-        s4_gmm = stage6_dir.parent / sub_d / "data" / "tables" / "gmm_bic_model_selection.csv"
-        gdf = _read_df(s4_gmm)
-        if gdf.empty:
-            continue
-        for col in ("is_optimal", "selected", "is_selected"):
-            if col in gdf.columns:
-                hit = gdf[gdf[col].apply(_to_bool)]
-                if not hit.empty and "K" in hit.columns:
-                    k_val = _to_float_opt(hit["K"].iloc[0])
-                    return int(round(k_val)) if k_val is not None else None
-        if {"K", "BIC"}.issubset(gdf.columns):
-            sub = gdf.copy()
-            sub["_bic"] = pd.to_numeric(sub["BIC"], errors="coerce")
-            sub = sub.dropna(subset=["_bic"]).sort_values("_bic", ascending=False)
-            if not sub.empty:
-                k_val = _to_float_opt(sub["K"].iloc[0])
-                return int(round(k_val)) if k_val is not None else None
-    return None
-
-
-def _stage6a_passes_conservative_delimitation_gate(stage6_dir: Path, rec: Dict[str, Any]) -> bool:
-    """Require conformal diagnosability plus either (a) verified genomic allopatry or (b) persistent non-plastic ecotype."""
-    if "passes_conformal_diagnosability" in rec and not _to_bool(rec.get("passes_conformal_diagnosability")):
-        return False
-    is_allo = _to_bool(rec.get("is_verified_biological_allopatry"))
-    gdi = _to_float_opt(rec.get("median_coalescent_gdi"))
-    step_p = _to_float_opt(rec.get("non_clinal_step_p"))
-    if is_allo and gdi is not None and gdi >= 0.50 and (step_p is None or step_p < 0.05):
-        return True
-    eco_gate = _nz(rec.get("ecotype_biological_gate_status")).lower()
-    if "plasticity" in eco_gate or "facultative" in eco_gate:
-        return False
-    s4_k = _stage4_thinned_optimal_k(stage6_dir)
-    if s4_k is not None and s4_k < 2:
-        return False
-    s4_pers = _nz(rec.get("stage4_spatial_persistence")).lower()
-    if s4_pers and any(b in s4_pers for b in ("collapse", "fail", "unimodal", "k=1", "k_1")):
-        return False
-    zj = _to_float_opt(rec.get("zj_tol_sep_50"))
-    has_key = _to_bool(rec.get("has_non_overlapping_key_trait"))
-    barriers = _nz(rec.get("organismal_corroborating_barriers")).lower()
-    has_bar = bool(barriers) and barriers not in {"none", "false", "0"}
-    if zj is not None and zj <= 0.0 and not has_key and not has_bar:
-        return False
-    return True
-
-
 def collect_delimited_taxa_concepts(
     *,
     parent_dir: Optional[Path] = None,
@@ -199,7 +147,7 @@ def collect_delimited_taxa_concepts(
     stage6_dirs: Optional[Sequence[Path]] = None,
     db_path: Optional[Path] = None,
 ) -> List[Dict[str, Any]]:
-    """Collect qualifying Stage 6B historical concepts, vetted Stage 6A lineages, and Phase C2 novel taxa."""
+    """Collect all upstream-promoted Stage 6B varieties, Stage 6A segregates, and Phase C2 novel taxa intact."""
     anc_vhc, typ_vhc, aut_vhc, _ = fetch_vhc_maps_and_rivals(db_path)
     concepts: Dict[str, Dict[str, Any]] = {}
     s6_list: List[Path] = [Path(p) for p in (stage6_dirs or ()) if Path(p).is_dir()]
@@ -261,12 +209,10 @@ def collect_delimited_taxa_concepts(
                     continue
                 if "untypified" not in bas.lower() and "none_matched" not in bas.lower():
                     continue
-                if not _stage6a_passes_conservative_delimitation_gate(d6, rec):
-                    continue
                 par_sp = _nz(rec.get("focal_taxon") or rec.get("parent_species")) or par_guess
                 sub_t = tq_df[tq_df["candidate_lineage"].fillna("").astype(str).str.strip() == lin]
                 ancs = sorted({_nz(x) for x in sub_t["catalogNumber"].tolist() if _nz(x)})
-                if len(ancs) < 2:
+                if len(ancs) < 1:
                     continue
                 cid = f"stage6a__{par_sp.lower().replace(' ', '_')}__{lin.lower().replace(' ', '_')}"
                 c_rec = {
@@ -303,6 +249,8 @@ def collect_delimited_taxa_concepts(
             if not det_v.empty and {"novel_entity_id", "catalogNumber"}.issubset(det_v.columns):
                 sub_v = det_v[det_v["novel_entity_id"].fillna("").astype(str).str.strip() == eid]
                 v_cats.update(_nz(x) for x in sub_v["catalogNumber"].tolist() if _nz(x))
+            if not v_cats:
+                v_cats.update(_nz(x) for x in re.split(r"[;|,]+", _nz(rec.get("catalog_numbers"))) if _nz(x))
             if rk == "Matches_Confirmed_Variety":
                 m_var = _nz(rec.get("matched_confirmed_variety")).lower()
                 for c_obj in concepts.values():
@@ -310,7 +258,7 @@ def collect_delimited_taxa_concepts(
                         merged_anc = sorted(set(c_obj["anchor_catalog_numbers"].split(";")) | v_cats - {""})
                         c_obj["anchor_catalog_numbers"] = ";".join(merged_anc)
                 continue
-            if rk not in PHASE_C2_TRIGGER_RANKS or len(v_cats) < 2:
+            if rk not in PHASE_C2_TRIGGER_RANKS or len(v_cats) < 1:
                 continue
             par_sp = _nz(rec.get("target_parent_or_sister") or rec.get("morph_nearest_taxon"))
             c_rec = {
@@ -411,6 +359,20 @@ def load_recruitment_search_corpus(
             if add_cols:
                 aux_ded = aux[["catalogNumber", *add_cols]].drop_duplicates(subset=["catalogNumber"])
                 master_df = master_df.merge(aux_ded, on="catalogNumber", how="left")
+    eff_nov_dir = Path(novel_dir) if (novel_dir is not None and Path(novel_dir).is_dir()) else None
+    if eff_nov_dir is None and parent_dir is not None:
+        for nm in ("08_novel_taxa_evaluation", "01_novel_taxa_evaluation"):
+            cand_nd = Path(parent_dir) / nm
+            if cand_nd.is_dir():
+                eff_nov_dir = cand_nd
+                break
+    if eff_nov_dir is not None and not master_df.empty and "catalogNumber" in master_df.columns:
+        det_v = _read_df(eff_nov_dir / "Novel_Taxa_Voucher_Details.csv")
+        have_cats = set(master_df["catalogNumber"].fillna("").astype(str).str.strip())
+        if not det_v.empty and "catalogNumber" in det_v.columns:
+            miss_v = det_v[~det_v["catalogNumber"].fillna("").astype(str).str.strip().isin(have_cats)]
+            if not miss_v.empty:
+                master_df = pd.concat([master_df, miss_v], ignore_index=True)
     master_df = hydrate_master_from_sqlite(master_df, db_path)
 
     comp_df = pd.DataFrame()

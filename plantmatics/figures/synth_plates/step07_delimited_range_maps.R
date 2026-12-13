@@ -118,7 +118,7 @@ if (!exists("plantmatics_par_lapply", mode = "function") && file.exists("plantma
   for (cl in avail) {
     v0 <- suppressWarnings(as.numeric(df[[cl]][idx_par])); v0 <- v0[is.finite(v0)]
     v1 <- suppressWarnings(as.numeric(df[[cl]][idx_tgt])); v1 <- v1[is.finite(v1)]
-    if (length(v0) < 2L || length(v1) < 2L) next
+    if (length(v0) < 2L || length(v1) < 1L) next
     sp_sd <- stats::sd(c(v0, v1))
     if (!is.finite(sp_sd) || sp_sd <= 1e-6) next
     eff <- abs(stats::median(v1) - stats::median(v0)) / sp_sd
@@ -373,7 +373,9 @@ render_delimited_range_atlas_png <- function(master_df, concepts_df, queue_df, i
   if (length(u_tx) > 4L) {
     p_atl <- p_atl + ggplot2::facet_wrap(~ taxon_label, ncol = min(3L, length(u_tx)), labeller = ggplot2::label_wrap_gen(width = 34L))
   }
-  save_packera_png_300(p_atl, out_png, width = 14.0, height = if (length(u_tx) > 4L) 10.2 else 8.2, dpi = 300L)
+  n_rows_f <- ceiling(length(u_tx) / 3.0)
+  h_atl <- if (length(u_tx) > 4L) min(16.0, 4.0 + 3.2 * n_rows_f) else 8.2
+  save_packera_png_300(p_atl, out_png, width = 14.0, height = h_atl, dpi = 300L)
   invisible(out_png)
 }
 

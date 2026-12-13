@@ -387,10 +387,11 @@ def export_keys_slips_and_report(
         seen_slip_cats.add(cat)
         inst = _nz(r.get("institutionCode"))
         orig_tx = _nz(r.get("original_taxon"))
+        p_val, bf_val = _to_float_opt(r.get("oof_posterior_prob")), _to_float_opt(r.get("bf_target_vs_given"))
+        stat_s = f"P={p_val}, BF={bf_val}" if (p_val is not None and bf_val is not None) else "DNA/Exsiccatae match"
         rem = (
             f"Plantmatics follow-up recruitment ({_nz(r.get('source_stage'))}; "
-            f"P={r.get('oof_posterior_prob')}, BF={r.get('bf_target_vs_given')}, "
-            f"gate={_nz(r.get('spatial_gate_status'))})"
+            f"{stat_s}, gate={_nz(r.get('spatial_gate_status'))})"
         )
         dwc_rows.append({
             "catalogNumber": cat, "institutionCode": inst, "sciname": det_lbl,

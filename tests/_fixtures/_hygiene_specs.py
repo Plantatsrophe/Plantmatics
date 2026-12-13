@@ -314,7 +314,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     # Phase C3 post-delimitation follow-up voucher recruitment, scale-free disjunction gate, & 300-DPI range maps
     ("plantmatics/synthesis/discovery/step07_scale_free_spatial_gate.R", 370),
     ("plantmatics/synthesis/discovery/step07_followup_cda_utils.R", 295),
-    ("plantmatics/synthesis/discovery/step07_followup_voucher_recruitment.R", 370),
+    ("plantmatics/synthesis/discovery/step07_followup_voucher_recruitment.R", 405),
     ("plantmatics/figures/synth_plates/step07_delimited_range_maps.R", 445),
     ("plantmatics/pipeline/campaigns/step07_followup_corpus_utils.py", 450),
     ("plantmatics/pipeline/campaigns/step07_followup_gis_and_export.py", 495),

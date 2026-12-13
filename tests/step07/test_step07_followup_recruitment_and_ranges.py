@@ -135,6 +135,11 @@ def _build_synthetic_recruitment_fixture() -> Dict[str, Any]:
         rows.append(_mk(cn, "Packera aurea", 0.1 + 0.1 * i, -6.0 + 0.1 * i, 2.1 + 0.05 * i, 34.4 + 0.05 * i, -79.5 - 0.05 * i, l4="65c", lith="Acid_Seep", ph=4.4, bio1=16.2, elev=110.0, st="North Carolina", cty="Moore"))
     rows.append(_mk("HID_S6A_MATCH", "Packera aurea", 0.15, -5.95, 2.12, 34.43, -79.52, inst="USCH", l4="65c", lith="Acid_Seep", ph=4.4, bio1=16.2, elev=110.0, st="North Carolina", cty="Moore"))
 
+    rows.append(_mk("NOMORPH_ANC_01", "Packera sp. nov.", np.nan, np.nan, np.nan, 36.66, -83.19, l4="67f", lith="Carbonate_Calcareous", ph=5.8, bio1=13.3, elev=420.0, st="Virginia", cty="Lee", exs="EXS_NOMORPH_01"))
+    rows[-1]["solidity"] = np.nan
+    rows.append(_mk("HID_NOMORPH_DUP", "Packera aurea", np.nan, np.nan, np.nan, 36.66, -83.19, inst="NCU", l4="67f", lith="Carbonate_Calcareous", ph=5.8, bio1=13.3, elev=420.0, st="Virginia", cty="Lee", exs="EXS_NOMORPH_01"))
+    rows[-1]["solidity"] = np.nan
+
     quar_df = pd.DataFrame([
         _mk("QUAR_RECOVER", "Packera aurea", 6.07, 5.01, 2.94, 35.03, -81.04, inst="NCU", sub="Misidentification_Exclude_Ambiguous"),
         _mk("QUAR_TAPH_BLOCK", "Packera aurea", 6.09, 5.03, 2.95, 35.03, -81.03, inst="NCU", sub="Taphonomic_Artifact"),
@@ -144,6 +149,7 @@ def _build_synthetic_recruitment_fixture() -> Dict[str, Any]:
         {"concept_id": "packera_aurea__fenicola", "source_stage": "Stage_6B_Historical", "target_taxon_label": "Packera aurea var. fenicola", "formal_or_provisional_name": "Packera aurea var. fenicola", "parent_species": "Packera aurea", "taxonomic_verdict": "Resurrect_as_Valid_Variety", "is_published_name": True, "nomenclatural_action_needed": "None", "anchor_catalog_numbers": ";".join(var_anc_cats), "type_catalog_numbers": "VAR_TYPE_01", "post_pub_autonym_catalog_numbers": "", "entity_cytotype": "", "protologue_ecoregions": "66e", "complex_peer_species": ""},
         {"concept_id": "nov_low_n_01", "source_stage": "Phase_C2_Novel", "target_taxon_label": "nov_low_n_01", "formal_or_provisional_name": "Packera sp. nov. [ined.: nov_low_n_01]", "parent_species": "Packera aurea", "taxonomic_verdict": "Candidate_New_Variety_Pending_DNA", "is_published_name": False, "nomenclatural_action_needed": "New_Taxon_Description_Required", "anchor_catalog_numbers": ";".join(lown_cats), "type_catalog_numbers": "", "post_pub_autonym_catalog_numbers": "", "entity_cytotype": "", "protologue_ecoregions": "67f", "complex_peer_species": ""},
         {"concept_id": "stage6a__packera_aurea__sandhills_seep", "source_stage": "Stage_6A_Untypified", "target_taxon_label": "Sandhills_Seep_Lineage", "formal_or_provisional_name": "Packera aurea [untypified segregate: Sandhills_Seep_Lineage, ined.]", "parent_species": "Packera aurea", "taxonomic_verdict": "Formal_Subspecies_or_Variety", "is_published_name": False, "nomenclatural_action_needed": "Untypified_Lineage_Needs_Description", "anchor_catalog_numbers": ";".join(s6a_anc_cats), "type_catalog_numbers": "", "post_pub_autonym_catalog_numbers": "", "entity_cytotype": "", "protologue_ecoregions": "65c", "complex_peer_species": ""},
+        {"concept_id": "nov_nomorph_1", "source_stage": "Phase_C2_Novel", "target_taxon_label": "nov_nomorph_1", "formal_or_provisional_name": "Packera aurea var. nov. [ined.: nov_nomorph_1]", "parent_species": "Packera aurea", "taxonomic_verdict": "Recommended_Infraspecific_Variety", "is_published_name": False, "nomenclatural_action_needed": "New_Taxon_Description_Required", "anchor_catalog_numbers": "NOMORPH_ANC_01", "type_catalog_numbers": "", "post_pub_autonym_catalog_numbers": "", "entity_cytotype": "", "protologue_ecoregions": "67f", "complex_peer_species": ""},
     ]
     comp_df = pd.DataFrame([{"species_standardized": "Packera aurea", "consensus_complex_id": 1}, {"species_standardized": "Packera obovata", "consensus_complex_id": 1}])
     return {"master_df": pd.DataFrame(rows), "quar_df": quar_df, "concepts": concepts, "comp_df": comp_df, "rival_vhc_df": pd.DataFrame(rival_rows)}
@@ -169,46 +175,40 @@ class TestFollowupRecruitmentAndRanges(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="fup_collect_") as td:
             root = Path(td)
-            for sp_dir, k_thin, eco_gate, tol_sep, c_lbl, allo, gdi in [
-                ("Packera_aurea", 2, "True_Differentiated_Ecotype", 0.42, "Untyp_Lin_Valid", False, np.nan),
-                ("Packera_dubia", 1, "Facultative_Edaphic_Breadth_or_Plasticity", -0.16, "Western_Plains_Genomic", True, 0.62),
-                ("Packera_anonyma", 1, "Facultative_Edaphic_Breadth_or_Plasticity", 0.0, "Plastic_Unsequenced_Drop", False, np.nan),
+            for sp_dir, rk_s6a, c_lbl in [
+                ("Packera_aurea", "Formal_Subspecies_or_Variety", "Untyp_Lin_Valid"),
+                ("Packera_dubia", "Formal_Subspecies_or_Variety", "Western_Plains_Genomic"),
+                ("Packera_schweinitziana", "Allopatric_Disjunct_Lineage (Morphologically_Overlapping)", "Unpromoted_Overlap_Skip"),
             ]:
                 s6_rep = root / sp_dir / "06_lineage_diagnosability" / "outputs" / "reports"
                 s6_tbl = root / sp_dir / "06_lineage_diagnosability" / "data" / "tables"
-                s4_tbl = root / sp_dir / "04_spatial_thin_field_audit" / "data" / "tables"
-                for d in (s6_rep, s6_tbl, s4_tbl):
+                for d in (s6_rep, s6_tbl):
                     d.mkdir(parents=True, exist_ok=True)
-                pd.DataFrame([{"K": k_thin, "BIC": -100.0, "is_optimal": True}]).to_csv(s4_tbl / "gmm_bic_model_selection.csv", index=False)
-                pd.DataFrame([{
-                    "candidate_lineage": c_lbl, "recommended_rank": "Formal_Subspecies_or_Variety",
-                    "available_basionym": "None_Matched (Untypified_Lineage)", "ecotype_biological_gate_status": eco_gate,
-                    "is_verified_biological_allopatry": allo, "median_coalescent_gdi": gdi, "non_clinal_step_p": 0.005,
-                    "passes_conformal_diagnosability": True, "zj_tol_sep_50": tol_sep,
-                    "has_non_overlapping_key_trait": False, "organismal_corroborating_barriers": "None",
-                }]).to_csv(s6_rep / "candidate_lineage_diagnosability.csv", index=False)
-                pd.DataFrame([{"catalogNumber": f"{c_lbl}_1", "candidate_lineage": c_lbl}, {"catalogNumber": f"{c_lbl}_2", "candidate_lineage": c_lbl}]).to_csv(s6_tbl / "triage_queue.csv", index=False)
+                pd.DataFrame([{"candidate_lineage": c_lbl, "recommended_rank": rk_s6a, "available_basionym": "None_Matched (Untypified_Lineage)"}]).to_csv(s6_rep / "candidate_lineage_diagnosability.csv", index=False)
+                pd.DataFrame([{"catalogNumber": f"{c_lbl}_1", "candidate_lineage": c_lbl}]).to_csv(s6_tbl / "triage_queue.csv", index=False)
 
             s6_rep_a = root / "Packera_aurea" / "06_lineage_diagnosability" / "outputs" / "reports"
             nov_d = root / "08_novel_taxa_evaluation"
             nov_d.mkdir(parents=True, exist_ok=True)
             pd.DataFrame([
                 {"concept_id": "packera_aurea__var_a", "parent_species": "Packera aurea", "canonical_concept": "Senecio aureus var. a", "recommended_packera_var_name": "Packera aurea var. a", "taxonomic_verdict": "Resurrect_as_Valid_Variety", "merged_into_priority_concept": "", "nomenclatural_action_needed": "None"},
+                {"concept_id": "packera_aurea__var_pend", "parent_species": "Packera aurea", "canonical_concept": "Packera aurea var. pend", "recommended_packera_var_name": "Packera aurea var. pend", "taxonomic_verdict": "Retain_Recognized_Variety_Pending_Evidence", "merged_into_priority_concept": "", "nomenclatural_action_needed": "Existing_Packera_Comb_Available"},
                 {"concept_id": "packera_aurea__syn_b", "parent_species": "Packera aurea", "canonical_concept": "Senecio aureus var. b", "recommended_packera_var_name": "Packera aurea var. b", "taxonomic_verdict": "Retain_in_Synonymy", "merged_into_priority_concept": "", "nomenclatural_action_needed": "None"},
             ]).to_csv(s6_rep_a / "historical_infraspecific_audit.csv", index=False)
-            pd.DataFrame([{"catalogNumber": "VAR_A_1", "recommended_infraspecific_taxon": "Packera aurea var. a"}, {"catalogNumber": "VAR_A_2", "recommended_infraspecific_taxon": "Packera aurea var. a"}]).to_csv(s6_rep_a / "curatorial_infraspecific_determinations.csv", index=False)
+            pd.DataFrame([{"catalogNumber": "VAR_A_1", "recommended_infraspecific_taxon": "Packera aurea var. a"}, {"catalogNumber": "VAR_A_2", "recommended_infraspecific_taxon": "Packera aurea var. a"}, {"catalogNumber": "VAR_P_1", "recommended_infraspecific_taxon": "Packera aurea var. pend"}]).to_csv(s6_rep_a / "curatorial_infraspecific_determinations.csv", index=False)
             pd.DataFrame([
-                {"novel_entity_id": "nov_pend_1", "recommended_rank": "Candidate_New_Species_Pending_DNA", "target_parent_or_sister": "Packera aurea", "matched_confirmed_variety": ""},
-                {"novel_entity_id": "nov_match_var", "recommended_rank": "Matches_Confirmed_Variety", "target_parent_or_sister": "Packera aurea", "matched_confirmed_variety": "Packera aurea var. a"},
+                {"novel_entity_id": "nov_pend_1", "recommended_rank": "Candidate_New_Species_Pending_DNA", "target_parent_or_sister": "Packera aurea", "matched_confirmed_variety": "", "catalog_numbers": "NP1;NP2"},
+                {"novel_entity_id": "nov_single_1", "recommended_rank": "Recommended_Infraspecific_Variety", "target_parent_or_sister": "Packera aurea", "matched_confirmed_variety": "", "catalog_numbers": "NS1"},
+                {"novel_entity_id": "nov_match_var", "recommended_rank": "Matches_Confirmed_Variety", "target_parent_or_sister": "Packera aurea", "matched_confirmed_variety": "Packera aurea var. a", "catalog_numbers": "VAR_A_3"},
             ]).to_csv(nov_d / "Novel_Taxa_Consensus_Summary.csv", index=False)
-            pd.DataFrame([{"novel_entity_id": "nov_pend_1", "catalogNumber": "NP1"}, {"novel_entity_id": "nov_pend_1", "catalogNumber": "NP2"}, {"novel_entity_id": "nov_match_var", "catalogNumber": "VAR_A_3"}]).to_csv(nov_d / "Novel_Taxa_Voucher_Details.csv", index=False)
+            pd.DataFrame([{"novel_entity_id": "nov_pend_1", "catalogNumber": "NP1"}, {"novel_entity_id": "nov_pend_1", "catalogNumber": "NP2"}, {"novel_entity_id": "nov_single_1", "catalogNumber": "NS1"}, {"novel_entity_id": "nov_match_var", "catalogNumber": "VAR_A_3"}]).to_csv(nov_d / "Novel_Taxa_Voucher_Details.csv", index=False)
 
             s6b_df, _ = collect_stage6b_varieties_and_complexes(root, root)
-            self.assertEqual(sorted(s6b_df["catalogNumber"].tolist()), ["VAR_A_1", "VAR_A_2"])
+            self.assertEqual(sorted(s6b_df["catalogNumber"].tolist()), ["VAR_A_1", "VAR_A_2", "VAR_P_1"])
             concepts = collect_delimited_taxa_concepts(parent_dir=root)
             by_id = {c["concept_id"]: c for c in concepts}
-            self.assertEqual(set(by_id.keys()), {"packera_aurea__var_a", "stage6a__packera_aurea__untyp_lin_valid", "stage6a__packera_dubia__western_plains_genomic", "nov_pend_1"})
-            self.assertNotIn("stage6a__packera_anonyma__plastic_unsequenced_drop", by_id)
+            self.assertEqual(set(by_id.keys()), {"packera_aurea__var_a", "packera_aurea__var_pend", "stage6a__packera_aurea__untyp_lin_valid", "stage6a__packera_dubia__western_plains_genomic", "nov_pend_1", "nov_single_1"})
+            self.assertNotIn("stage6a__packera_schweinitziana__unpromoted_overlap_skip", by_id)
 
             fup_d = root / "09_followup_annotation_and_ranges"
             fup_d.mkdir()
@@ -380,6 +380,8 @@ class TestFollowupRecruitmentAndRanges(unittest.TestCase):
             self.assertNotIn("QUAR_TAPH_BLOCK", by_cat)
             self.assertEqual(by_cat["HID_VAR_MATCH"]["annotation_tier"], "High_Confidence_Annotation_Reassign")
             self.assertEqual(by_cat["HID_S6A_MATCH"]["annotation_tier"], "High_Confidence_Annotation_Reassign")
+            self.assertEqual(by_cat["HID_NOMORPH_DUP"]["annotation_tier"], "High_Confidence_Annotation_Reassign")
+            self.assertEqual(by_cat["HID_NOMORPH_DUP"]["concept_id"], "nov_nomorph_1")
 
             # Verify study.json determiner auto-propagation onto DwC + FastAPI followup endpoint
             dwc_df = pd.read_csv(out_w1 / "Symbiota_Delimited_Taxa_Annotations_DwC.csv")
@@ -394,7 +396,7 @@ class TestFollowupRecruitmentAndRanges(unittest.TestCase):
             self.assertEqual(resp.status_code, 200)
             payload = resp.json()
             self.assertTrue(payload["available"])
-            self.assertEqual(len(payload["iucn_summary"]), 4)
+            self.assertEqual(len(payload["iucn_summary"]), 5)
 
             if figures_enabled():
                 figs_d = out_w1 / "outputs" / "figures"
@@ -402,6 +404,7 @@ class TestFollowupRecruitmentAndRanges(unittest.TestCase):
                 self.assertTrue(bool(list(out_w1.glob("Archival_Annotation_Slips_Preview*.png"))))
                 self.assertEqual(list(out_w1.rglob("*.pdf")), [])
             self.assertIn("NOV_ANC_00", set(dwc_df["catalogNumber"]))
+            self.assertIn("NOMORPH_ANC_01", set(dwc_df["catalogNumber"]))
             self.assertEqual(int(man1["n_high_confidence"]), int(man4["n_high_confidence"]))
 
 
