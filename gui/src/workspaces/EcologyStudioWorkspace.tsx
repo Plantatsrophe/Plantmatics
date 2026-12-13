@@ -3,9 +3,11 @@ import { AlertTriangle, CheckCircle2, Compass, FileSpreadsheet, FolderOpen, Glob
 import { apiClient } from "../api/client";
 import { EcologyAnalysisPicker } from "../components/EcologyAnalysisPicker";
 import { EcologyHygienePanel } from "../components/EcologyHygienePanel";
-import type { EcologyCatalogResponse, EcologySessionResponse, WorkspaceId } from "../types/plantmatics";
+import { tr } from "../i18n/translations";
+import type { EcologyCatalogResponse, EcologySessionResponse, LocaleCode, WorkspaceId } from "../types/plantmatics";
 
 interface EcologyStudioWorkspaceProps {
+  locale?: LocaleCode;
   activeGenus: string;
   activeBauplanId: string;
   onSessionChange: (session: EcologySessionResponse | null) => void;
@@ -182,6 +184,7 @@ export function EcologyStudioWorkspace(props: EcologyStudioWorkspaceProps) {
   }
 
   const prof = session?.profile;
+  const loc: LocaleCode = props.locale || "en";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="ecology-studio-workspace">
@@ -189,31 +192,31 @@ export function EcologyStudioWorkspace(props: EcologyStudioWorkspaceProps) {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <div>
             <h1 style={{ margin: 0, fontSize: 18, display: "flex", alignItems: "center", gap: 8 }}>
-              <Globe2 size={19} color="var(--accent-botanical)" /> Ecology Studio
+              <Globe2 size={19} color="var(--accent-botanical)" /> {tr(loc, "ecoTitle")}
             </h1>
             <p className="muted" style={{ margin: "3px 0 0", fontSize: 12.5 }}>
-              Import spatial rasters (GeoTIFF, NetCDF, ASC), vectors (GPKG, SHP, GeoJSON), GPS/occurrences (GPX, KML, DwC-A, CSV), or in-situ field lab tables (soil chemistry, microclimate, community plots, pollinators) and choose exact Step 05 analyses.
+              {tr(loc, "ecoSub")}
             </p>
           </div>
           <div style={{ display: "flex", gap: 8 }}>
             <button type="button" className="btn" data-testid="ecology-load-demo-btn" disabled={busy} onClick={() => void handleLoadExample()}>
-              <Sparkles size={13} /> Load Multi-Source Example
+              <Sparkles size={13} /> {tr(loc, "ecoLoadExample")}
             </button>
             <button type="button" className="btn btn-primary" onClick={() => props.onNavigateWorkspace("composer")}>
-              <Layers size={13} /> Return to Composer
+              <Layers size={13} /> {tr(loc, "returnToComposer")}
             </button>
           </div>
         </div>
 
         <div style={{ display: "flex", gap: 8, marginTop: 12, borderTop: "1px solid var(--border-subtle)", paddingTop: 10 }}>
           <button type="button" className={`btn ${tab === "layers" ? "btn-primary" : ""}`} data-testid="ecology-tab-layers" onClick={() => setTab("layers")}>
-            <UploadCloud size={13} /> 1. Layers & Field Tables {prof ? `(${prof.files.length})` : ""}
+            <UploadCloud size={13} /> {tr(loc, "ecoTabLayers")} {prof ? `(${prof.files.length})` : ""}
           </button>
           <button type="button" className={`btn ${tab === "hygiene" ? "btn-primary" : ""}`} data-testid="ecology-tab-hygiene" disabled={!session} onClick={() => setTab("hygiene")}>
-            <Compass size={13} /> 2. Hygiene, Spatial M & Soils {prof ? `(${prof.n_clean_georef})` : ""}
+            <Compass size={13} /> {tr(loc, "ecoTabHygiene")} {prof ? `(${prof.n_clean_georef})` : ""}
           </button>
           <button type="button" className={`btn ${tab === "analyses" ? "btn-primary" : ""}`} data-testid="ecology-tab-analyses" disabled={!session} onClick={() => setTab("analyses")}>
-            <SlidersHorizontal size={13} /> 3. Choose Analyses {session ? `(${session.plan.n_selected}/${session.plan.n_total})` : ""}
+            <SlidersHorizontal size={13} /> {tr(loc, "ecoTabAnalyses")} {session ? `(${session.plan.n_selected}/${session.plan.n_total})` : ""}
           </button>
         </div>
       </div>

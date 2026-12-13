@@ -3,9 +3,11 @@ import { AlertTriangle, FileSpreadsheet, FolderOpen, Layers, Ruler, Sliders, Sli
 import { apiClient } from "../api/client";
 import { MorphAnalysisPicker } from "../components/MorphAnalysisPicker";
 import { MorphBauplanConfigPanel } from "../components/MorphBauplanConfigPanel";
-import type { MorphCatalogResponse, MorphSessionResponse, WorkspaceId } from "../types/plantmatics";
+import { tr } from "../i18n/translations";
+import type { LocaleCode, MorphCatalogResponse, MorphSessionResponse, WorkspaceId } from "../types/plantmatics";
 
 interface MorphometricsStudioWorkspaceProps {
+  locale?: LocaleCode;
   activeGenus: string;
   activeBauplanId: string;
   onSessionChange: (session: MorphSessionResponse | null) => void;
@@ -163,6 +165,7 @@ export function MorphometricsStudioWorkspace(props: MorphometricsStudioWorkspace
   }
 
   const prof = session?.profile;
+  const loc: LocaleCode = props.locale || "en";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="morphometrics-studio-workspace">
@@ -170,31 +173,31 @@ export function MorphometricsStudioWorkspace(props: MorphometricsStudioWorkspace
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <div>
             <h1 style={{ margin: 0, fontSize: 18, display: "flex", alignItems: "center", gap: 8 }}>
-              <Ruler size={19} color="var(--accent-botanical)" /> Morphometrics Studio
+              <Ruler size={19} color="var(--accent-botanical)" /> {tr(loc, "morphTitle")}
             </h1>
             <p className="muted" style={{ margin: "3px 0 0", fontSize: 12.5 }}>
-              Import herbarium sheets, dissecting-scope micro-organs, binary masks, 2D/3D landmarks (.tps/.nts/CSV), or mixed continuous and discrete trait tables (CSV/NEXUS) across all 12 vascular-plant growth habits.
+              {tr(loc, "morphSub")}
             </p>
           </div>
           <div style={{ display: "flex", gap: 8 }}>
             <button type="button" className="btn" data-testid="morph-load-demo-btn" disabled={busy} onClick={() => void handleLoadExample()}>
-              <Sparkles size={13} /> Load Multi-Modal Example
+              <Sparkles size={13} /> {tr(loc, "morphLoadExample")}
             </button>
             <button type="button" className="btn btn-primary" onClick={() => props.onNavigateWorkspace("composer")}>
-              <Layers size={13} /> Return to Composer
+              <Layers size={13} /> {tr(loc, "returnToComposer")}
             </button>
           </div>
         </div>
 
         <div style={{ display: "flex", gap: 8, marginTop: 12, borderTop: "1px solid var(--border-subtle)", paddingTop: 10 }}>
           <button type="button" className={`btn ${tab === "intake" ? "btn-primary" : ""}`} data-testid="morph-tab-intake" onClick={() => setTab("intake")}>
-            <UploadCloud size={13} /> 1. Import & Scale Audit {prof ? `(${prof.files.length})` : ""}
+            <UploadCloud size={13} /> {tr(loc, "morphTabIntake")} {prof ? `(${prof.files.length})` : ""}
           </button>
           <button type="button" className={`btn ${tab === "bauplan" ? "btn-primary" : ""}`} data-testid="morph-tab-bauplan" disabled={!session} onClick={() => setTab("bauplan")}>
-            <Sliders size={13} /> 2. Growth Habit, Homology & MFA {prof ? `(${prof.active_mfa_blocks.length} blocks)` : ""}
+            <Sliders size={13} /> {tr(loc, "morphTabBauplan")} {prof ? `(${prof.active_mfa_blocks.length} blocks)` : ""}
           </button>
           <button type="button" className={`btn ${tab === "analyses" ? "btn-primary" : ""}`} data-testid="morph-tab-analyses" disabled={!session} onClick={() => setTab("analyses")}>
-            <SlidersHorizontal size={13} /> 3. Choose Analyses {session ? `(${session.plan.n_selected}/${session.plan.n_total})` : ""}
+            <SlidersHorizontal size={13} /> {tr(loc, "morphTabAnalyses")} {session ? `(${session.plan.n_selected}/${session.plan.n_total})` : ""}
           </button>
         </div>
       </div>

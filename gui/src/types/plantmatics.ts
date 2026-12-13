@@ -1,5 +1,5 @@
 export type ThemeMode = "dark-hybrid" | "dark-full" | "light-archival";
-export type LocaleCode = "en" | "es" | "pt" | "fr";
+export type LocaleCode = "en" | "es" | "pt" | "fr" | "zh";
 export type WorkspaceId =
   | "welcome_hub"
   | "composer"

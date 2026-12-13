@@ -84,6 +84,7 @@ export function PublicationStudio(props: PublicationStudioProps) {
       setDraftDiagnosis(effDiag);
       setDraftDescription(effDesc);
       setDraftKeyMd(String(mOut.key_markdown || ""));
+      if (useEditedDraft) setEditDraftMode(false);
       setLastExportDir(baseOutDir);
       setExportPct(100);
       setExportLabel(useEditedDraft ? "Edited key & protologue re-exported cleanly." : "Monograph package, keys, and IUCN protection complete.");

@@ -20,6 +20,7 @@ from plantmatics.core.runtime.hardware_profiler import (
     detect_hardware_snapshot,
     get_live_resource_telemetry,
 )
+from plantmatics.core.runtime.hpc_script_exporter import export_hpc_cluster_bundle
 
 router = APIRouter(tags=["compute"])
 
@@ -43,6 +44,25 @@ class ComputeEstimateRequest(BaseModel):
     n_vouchers: int = 120
     modalities: Optional[List[str]] = None
     preset_override: Optional[str] = None
+
+
+class HpcExportRequest(BaseModel):
+    scheduler: str = "both"
+    study_name: Optional[str] = None
+    target_genus: Optional[str] = None
+    bauplan_id: Optional[str] = None
+    evolutionary_mode: Optional[str] = None
+    modalities: Optional[List[str]] = None
+    cpus: int = 16
+    mem_gb: int = 64
+    gpus: int = 1
+    walltime: str = "12:00:00"
+    partition: str = "general"
+    queue: str = "batch"
+    account: str = ""
+    email: str = ""
+    job_name: str = ""
+    output_dir: Optional[str] = None
 
 
 def _resolve_storage_dir(request: Request, settings: ComputeUserSettings) -> Path:
@@ -127,6 +147,57 @@ def api_compute_telemetry(request: Request) -> Dict[str, Any]:
         storage_path=_resolve_storage_dir(request, settings),
         active_workers=active_w,
     )
+
+
+@router.post("/api/v2/compute/export-hpc")
+def api_export_hpc_scripts(request: Request, body: HpcExportRequest) -> Dict[str, Any]:
+    """Export ready-to-submit SLURM (.sbatch) and PBS/Torque (.pbs) cluster batch scripts + manifest."""
+    active_study = getattr(request.app.state, "active_study", None) or {}
+    ws = Path(request.app.state.workspace_root).resolve()
+    default_out = (
+        Path(str(active_study["exports_dir"])) / "hpc_batch"
+        if active_study.get("exports_dir")
+        else ws / "exports" / "hpc_batch"
+    )
+    out_dir = Path(body.output_dir).expanduser() if body.output_dir else default_out
+
+    active_plans: Dict[str, Any] = {}
+    for attr, key in (
+        ("active_morph_session", "morphometrics_plan"),
+        ("active_ecology_session", "ecology_plan"),
+        ("active_genomics_session", "genomics_plan"),
+        ("active_harvester_session", "harvester_session"),
+    ):
+        sess = getattr(request.app.state, attr, None)
+        if isinstance(sess, dict):
+            val = sess.get("plan_path") or sess.get("session_path") or sess.get("output_dir")
+            if val:
+                active_plans[key] = str(val)
+
+    try:
+        return export_hpc_cluster_bundle(
+            out_dir,
+            scheduler=body.scheduler,
+            study_name=body.study_name or str(active_study.get("name") or "Plantmatics Study"),
+            target_genus=body.target_genus or str(active_study.get("target_genus") or "Packera"),
+            bauplan_id=body.bauplan_id or str(active_study.get("bauplan_id") or "auto"),
+            evolutionary_mode=body.evolutionary_mode or str(active_study.get("evolutionary_mode") or "auto"),
+            modalities=body.modalities,
+            cpus=body.cpus,
+            mem_gb=body.mem_gb,
+            gpus=body.gpus,
+            walltime=body.walltime,
+            partition=body.partition,
+            queue=body.queue,
+            account=body.account,
+            email=body.email,
+            job_name=body.job_name,
+            study_dir=str(active_study.get("study_dir") or ""),
+            db_path=str(active_study.get("db_path") or getattr(request.app.state, "db_path", "")),
+            active_plans=active_plans,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/api/v2/jobs/{job_id}/pause")

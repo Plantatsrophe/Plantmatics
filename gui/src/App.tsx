@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Undo2 } from "lucide-react";
 import { apiClient } from "./api/client";
+import { studyIntakeHpcApi, type ByoTableDraft } from "./api/studyIntakeHpcApi";
 import { AppSidebar } from "./components/AppSidebar";
 import { CoachMarkOverlay } from "./components/CoachMarkOverlay";
 import { StudioModals } from "./components/StudioModals";
@@ -181,9 +182,15 @@ export function App() {
 
   const handleCreateStudy = useCallback(
     async (payload: {
-      name: string; target_genus: string; bauplan_id: string; evolutionary_mode: string; intake_mode: "online" | "local" | "hybrid"; local_scan_paths: string[];
+      name: string; target_genus: string; bauplan_id: string; evolutionary_mode: string; intake_mode: "online" | "local" | "hybrid"; local_scan_paths: string[]; byo_table?: ByoTableDraft | null;
     }): Promise<StudySummary> => {
-      const created = (await apiClient.createProject(payload)) as unknown as StudySummary;
+      const { byo_table, ...createBody } = payload;
+      const created = (await apiClient.createProject(createBody)) as unknown as StudySummary;
+      if (byo_table) {
+        await studyIntakeHpcApi.importVoucherTable(created.study_id, {
+          filename: byo_table.filename, column_mapping: byo_table.column_mapping, content_text: byo_table.content_text, content_base64: byo_table.content_base64, file_path: byo_table.file_path, image_folder: byo_table.image_folder, curator_name: curator.curatorName, curator_orcid: curator.curatorOrcid,
+        });
+      }
       setActiveTutorial(null);
       setSession((p) => ({ ...p, activeStudy: created, activeGenus: created.target_genus, activeBauplanId: created.bauplan_id, activeEvoMode: created.evolutionary_mode }));
       await hydrateLiveStudy(created.study_id).catch(() => setVouchers([]));
@@ -192,7 +199,7 @@ export function App() {
       showToast(`Created study "${created.name}" (${created.target_genus}).`);
       return created;
     },
-    [setSession, hydrateLiveStudy, refreshProjects, showToast],
+    [setSession, hydrateLiveStudy, refreshProjects, showToast, curator],
   );
 
   const handleSelectStudy = useCallback(
@@ -382,7 +389,7 @@ export function App() {
           )}
 
           {workspace === "voucher_harvester" && (
-            <VoucherHarvesterWorkspace activeGenus={activeGenus} activeBauplanId={activeBauplanId} onSessionChange={(s) => { setHarvesterSession(s); if (isLiveStudy && activeStudy?.study_id && s) { void hydrateLiveStudy(activeStudy.study_id); void refreshProjects(); } }} onNavigateWorkspace={setWorkspace} onOpenPortalSettings={() => openSettingsAt("connections")} onToast={showToast} />
+            <VoucherHarvesterWorkspace locale={locale} activeGenus={activeGenus} activeBauplanId={activeBauplanId} onSessionChange={(s) => { setHarvesterSession(s); if (isLiveStudy && activeStudy?.study_id && s) { void hydrateLiveStudy(activeStudy.study_id); void refreshProjects(); } }} onNavigateWorkspace={setWorkspace} onOpenPortalSettings={() => openSettingsAt("connections")} onToast={showToast} />
           )}
 
           {workspace === "specimen_bench_3col" && (
@@ -391,7 +398,7 @@ export function App() {
 
           {workspace === "morphometrics_studio" && (
             <MorphometricsStudioWorkspace
-              activeGenus={activeGenus} activeBauplanId={activeBauplanId}
+              locale={locale} activeGenus={activeGenus} activeBauplanId={activeBauplanId}
               onSessionChange={setMorphSession}
               onChangeActiveBauplan={(bid) => setSession((p) => ({ ...p, activeBauplanId: bid }))}
               onNavigateWorkspace={setWorkspace} onToast={showToast}
@@ -399,11 +406,11 @@ export function App() {
           )}
 
           {workspace === "ecology_studio" && (
-            <EcologyStudioWorkspace activeGenus={activeGenus} activeBauplanId={activeBauplanId} onSessionChange={setEcologySession} onNavigateWorkspace={setWorkspace} onToast={showToast} />
+            <EcologyStudioWorkspace locale={locale} activeGenus={activeGenus} activeBauplanId={activeBauplanId} onSessionChange={setEcologySession} onNavigateWorkspace={setWorkspace} onToast={showToast} />
           )}
 
           {workspace === "genomics_studio" && (
-            <GenomicsStudioWorkspace activeGenus={activeGenus} onSessionChange={setGenomicsSession} onNavigateWorkspace={setWorkspace} onToast={showToast} />
+            <GenomicsStudioWorkspace locale={locale} activeGenus={activeGenus} onSessionChange={setGenomicsSession} onNavigateWorkspace={setWorkspace} onToast={showToast} />
           )}
 
           {workspace === "triage_maps" && (

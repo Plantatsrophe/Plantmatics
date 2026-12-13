@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 import { apiClient } from "../api/client";
+import type { ByoTableDraft } from "../api/studyIntakeHpcApi";
 import type { PersistedSession, StudySummary } from "../hooks/useSessionPersistence";
 import type {
   AppUpdateStatus,
@@ -56,6 +57,7 @@ interface StudioModalsProps {
     evolutionary_mode: string;
     intake_mode: "online" | "local" | "hybrid";
     local_scan_paths: string[];
+    byo_table?: ByoTableDraft | null;
   }) => Promise<StudySummary>;
   onUndoLast: () => void;
   onStartDownload: (payload: { asset_id: string; title: string; category: string; total_mb: number }) => Promise<void>;
@@ -82,6 +84,7 @@ export function StudioModals(p: StudioModalsProps) {
         activeGenus={session.activeGenus}
         activeBauplanId={session.activeBauplanId}
         activeEvoMode={session.activeEvoMode}
+        modalities={p.modalities}
         curator={session.curator}
         customAlpha={p.customAlpha}
         benchCsv={p.benchCsv}

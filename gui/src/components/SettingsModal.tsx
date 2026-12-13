@@ -38,6 +38,7 @@ interface SettingsModalProps {
   activeGenus: string;
   activeBauplanId: string;
   activeEvoMode: string;
+  modalities?: string[];
   curator: CuratorProfile;
   customAlpha: string;
   benchCsv: string;
@@ -208,6 +209,7 @@ export function SettingsModal(props: SettingsModalProps) {
                     <option value="es">Español (ES)</option>
                     <option value="pt">Português (PT)</option>
                     <option value="fr">Français (FR)</option>
+                    <option value="zh">中文 (ZH)</option>
                   </select>
                 </label>
               </>
@@ -369,6 +371,11 @@ export function SettingsModal(props: SettingsModalProps) {
 
             {tab === "compute" && (
               <SettingsComputeTab
+                locale={props.locale}
+                activeGenus={props.activeGenus}
+                activeBauplanId={props.activeBauplanId}
+                activeEvoMode={props.activeEvoMode}
+                modalities={props.modalities}
                 onClose={props.onClose}
                 onOpenInstallWizard={props.onOpenInstallWizard}
                 onConnectionTested={props.onConnectionTested}

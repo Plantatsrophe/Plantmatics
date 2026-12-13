@@ -1,27 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  Battery,
-  ChevronDown,
-  ChevronUp,
-  Cpu,
-  Gauge,
-  HardDrive,
-  Link2,
-  PackagePlus,
-  RefreshCw,
-  Server,
-  Zap,
-} from "lucide-react";
+import { Battery, ChevronDown, ChevronUp, Cpu, Gauge, HardDrive, Link2, PackagePlus, RefreshCw, Server, Zap } from "lucide-react";
 import { apiClient } from "../api/client";
-import type {
-  ComputeBenchmarkResponse,
-  ComputeHardwareResponse,
-  ComputePresetId,
-  ComputeUserSettings,
-  OnnxProviderPref,
-} from "../types/plantmatics";
+import type { ComputeBenchmarkResponse, ComputeHardwareResponse, ComputePresetId, ComputeUserSettings, LocaleCode, OnnxProviderPref } from "../types/plantmatics";
+import { SettingsHpcExportCard } from "./SettingsHpcExportCard";
 
 interface SettingsComputeTabProps {
+  locale?: LocaleCode;
+  activeGenus?: string;
+  activeBauplanId?: string;
+  activeEvoMode?: string;
+  modalities?: string[];
   onClose?: () => void;
   onOpenInstallWizard: () => void;
   onConnectionTested: (ok: boolean) => void;
@@ -437,6 +425,15 @@ export function SettingsComputeTab(props: SettingsComputeTabProps) {
           </div>
         </>
       )}
+
+      <SettingsHpcExportCard
+        locale={props.locale}
+        activeGenus={props.activeGenus}
+        activeBauplanId={props.activeBauplanId}
+        activeEvoMode={props.activeEvoMode}
+        modalities={props.modalities}
+        onToast={props.onToast}
+      />
 
       <div style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: 8, display: "grid", gap: 8 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>

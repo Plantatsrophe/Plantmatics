@@ -17,6 +17,10 @@ from pydantic import BaseModel
 
 from plantmatics.core.config.bauplan_registry import resolve_bauplan_profile
 from plantmatics.core.db.store.db import get_db_connection
+from plantmatics.gui_backend.byo_table_importer import (
+    import_mapped_voucher_table,
+    preview_voucher_spreadsheet,
+)
 from plantmatics.gui_backend.curation_service import import_local_herbarium_scans
 from plantmatics.gui_backend.study_hydration import (
     load_study_vouchers,
@@ -39,6 +43,24 @@ class ProjectCreateRequest(BaseModel):
 
 class RevealPathRequest(BaseModel):
     path: str
+
+
+class TablePreviewRequest(BaseModel):
+    filename: str = "vouchers.csv"
+    content_text: Optional[str] = None
+    content_base64: Optional[str] = None
+    file_path: Optional[str] = None
+
+
+class TableImportRequest(BaseModel):
+    filename: str = "vouchers.csv"
+    column_mapping: Dict[str, str] = {}
+    content_text: Optional[str] = None
+    content_base64: Optional[str] = None
+    file_path: Optional[str] = None
+    image_folder: Optional[str] = None
+    curator_name: str = "Curator"
+    curator_orcid: Optional[str] = None
 
 
 def _studies_root(request: Request) -> Path:
@@ -197,6 +219,59 @@ def api_reveal_path(body: RevealPathRequest) -> Dict[str, Any]:
         except Exception:
             opened = False
     return {"path": str(folder), "revealed": opened}
+
+
+@router.post("/projects/preview-table")
+def api_preview_voucher_table(body: TablePreviewRequest) -> Dict[str, Any]:
+    """Preview headers, sample rows, and smart column mappings for a BYO CSV/TSV/XLSX voucher table."""
+    try:
+        return preview_voucher_spreadsheet(
+            filename=body.filename,
+            content_text=body.content_text,
+            content_base64=body.content_base64,
+            file_path=body.file_path,
+        )
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/projects/{study_id}/import-table")
+def api_import_voucher_table(study_id: str, body: TableImportRequest, request: Request) -> Dict[str, Any]:
+    """Import a column-mapped BYO CSV/TSV/XLSX table (+ optional local image folder) into a Study SQLite DB."""
+    root = _studies_root(request)
+    try:
+        study_dir = resolve_study_dir(root, study_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    meta_p = study_dir / "study.json"
+    meta = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.is_file() else {}
+    db_file = Path(meta.get("db_path") or (study_dir / "plantmatics.sqlite"))
+    scans_dir = study_dir / "scans"
+    try:
+        imp = import_mapped_voucher_table(
+            db_path=db_file,
+            filename=body.filename,
+            column_mapping=body.column_mapping,
+            target_genus=str(meta.get("target_genus") or ""),
+            content_text=body.content_text,
+            content_base64=body.content_base64,
+            file_path=body.file_path,
+            image_folder=body.image_folder,
+            copy_into_dir=scans_dir,
+            curator_name=body.curator_name,
+            curator_orcid=body.curator_orcid,
+        )
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    hydrated = load_study_vouchers(study_dir, study_id)
+    meta["voucher_count"] = int(hydrated.get("voucher_count") or imp["n_imported"])
+    meta["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _atomic_write_json(meta_p, meta)
+    return {"import_summary": imp, "study": meta, "voucher_count": meta["voucher_count"]}
 
 
 @router.post("/jobs/{job_id}/cancel")

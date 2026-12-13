@@ -1,4 +1,6 @@
 import { AlertTriangle, CheckCircle2, Compass, Dna, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
+import { tr } from "../i18n/translations";
+import type { LocaleCode } from "../types/plantmatics";
 import type {
   EvolutionaryModeSpec,
   SynthesisEvaluateResponse,
@@ -6,6 +8,7 @@ import type {
 } from "../types/synthesis";
 
 interface NovelTaxaSynthesisTabProps {
+  locale?: LocaleCode;
   evalResult: SynthesisEvaluateResponse | null;
   evolutionaryModes: EvolutionaryModeSpec[];
   scenarios: SynthesisScenarioPreset[];
@@ -31,6 +34,7 @@ function streamBadgeTone(status: string): { bg: string; fg: string; border: stri
 }
 
 export function NovelTaxaSynthesisTab(props: NovelTaxaSynthesisTabProps) {
+  const loc: LocaleCode = props.locale || "en";
   const man = props.evalResult?.manifest;
   const entities = props.evalResult?.entities || [];
 
@@ -40,7 +44,7 @@ export function NovelTaxaSynthesisTab(props: NovelTaxaSynthesisTabProps) {
         <div className="panel-title" style={{ marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
             <Sparkles size={15} color="var(--accent-botanical)" />
-            Adaptive Step 07 Synthesis & Putative Novel Taxa Adjudicator
+            {tr(loc, "synthTitle")}
           </span>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <button
@@ -50,7 +54,7 @@ export function NovelTaxaSynthesisTab(props: NovelTaxaSynthesisTabProps) {
               disabled={props.busy}
               onClick={props.onReevaluate}
             >
-              <RefreshCw size={13} /> {props.busy ? "Evaluating..." : "Re-Evaluate Synthesis"}
+              <RefreshCw size={13} /> {props.busy ? "Evaluating..." : tr(loc, "synthReevaluate")}
             </button>
             <button
               type="button"
@@ -58,14 +62,14 @@ export function NovelTaxaSynthesisTab(props: NovelTaxaSynthesisTabProps) {
               data-testid="jump-plate-customizer-btn"
               onClick={props.onOpenPlateCustomizer}
             >
-              Customize 300-DPI Plate
+              {tr(loc, "synthCustomizePlate")}
             </button>
           </div>
         </div>
 
         <div className="grid-2" style={{ gap: 12, marginBottom: 12 }}>
           <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12 }}>
-            <span className="muted">Evidence Scope / Global Test Scenario</span>
+            <span className="muted">{tr(loc, "synthScenarioLabel")}</span>
             <select
               className="select-ctrl"
               data-testid="synthesis-scenario-select"
@@ -81,7 +85,7 @@ export function NovelTaxaSynthesisTab(props: NovelTaxaSynthesisTabProps) {
           </label>
 
           <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12 }}>
-            <span className="muted">Evolutionary Delimitation Mode</span>
+            <span className="muted">{tr(loc, "synthEvoModeLabel")}</span>
             <select
               className="select-ctrl"
               data-testid="synthesis-evo-mode-select"

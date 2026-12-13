@@ -11,9 +11,11 @@ import type {
   HarvestSessionSummary,
   SubPortalPreset,
 } from "../types/harvester";
-import type { WorkspaceId } from "../types/plantmatics";
+import { tr } from "../i18n/translations";
+import type { LocaleCode, WorkspaceId } from "../types/plantmatics";
 
 interface VoucherHarvesterWorkspaceProps {
+  locale?: LocaleCode;
   activeGenus: string;
   activeBauplanId: string;
   onSessionChange: (sess: HarvestSessionSummary | null) => void;
@@ -161,34 +163,35 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
   }
 
   const gbifDlDef = portals.find((p) => p.portal_id === "gbif_downloads");
+  const loc: LocaleCode = props.locale || "en";
 
   return (
     <div style={{ display: "grid", gap: 14, maxWidth: 1180, margin: "0 auto" }} data-testid="voucher-harvester-workspace">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
         <div>
-          <h1 style={{ margin: 0, fontSize: 21, fontWeight: 750, letterSpacing: "-0.02em" }}>Global Voucher Harvester</h1>
+          <h1 style={{ margin: 0, fontSize: 21, fontWeight: 750, letterSpacing: "-0.02em" }}>{tr(loc, "harvesterTitle")}</h1>
           <div className="muted" style={{ fontSize: 12.5 }}>
-            Download vouchered herbarium sheets for any vascular plant worldwide across 9 keyless networks plus optional free-key portals.
+            {tr(loc, "harvesterSub")}
           </div>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button type="button" className="btn" data-testid="harvester-open-vault-btn" onClick={props.onOpenPortalSettings}>
-            <KeyRound size={14} /> API Key Vault
+            <KeyRound size={14} /> {tr(loc, "harvesterApiVault")}
           </button>
           <button type="button" className="btn" data-testid="harvester-estimate-btn" disabled={busy} onClick={() => void runDryEstimate(true)}>
-            <Search size={14} /> Dry-Run Estimate
+            <Search size={14} /> {tr(loc, "harvesterDryRun")}
           </button>
           <button type="button" className="btn btn-primary" data-testid="harvester-run-demo-btn" disabled={busy} onClick={() => void runHarvest(true)}>
-            <CloudDownload size={14} /> Preview Multi-Portal Harvest
+            <CloudDownload size={14} /> {tr(loc, "harvesterRunPreview")}
           </button>
         </div>
       </div>
 
       <div style={{ display: "flex", gap: 8, borderBottom: "1px solid var(--border-subtle)", paddingBottom: 8 }}>
         {[
-          { id: "portals" as const, label: "1. Taxon & Global Portals" },
-          { id: "scope" as const, label: "2. Scope, Quality & Dedup" },
-          { id: "queue" as const, label: "3. Harvest Queue & Preview" },
+          { id: "portals" as const, label: tr(loc, "harvesterTabPortals") },
+          { id: "scope" as const, label: tr(loc, "harvesterTabScope") },
+          { id: "queue" as const, label: tr(loc, "harvesterTabQueue") },
         ].map((t) => (
           <button key={t.id} type="button" data-testid={`harvester-tab-${t.id}`} className={`chip ${tab === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>
             {t.label}

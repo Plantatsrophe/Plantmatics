@@ -297,7 +297,8 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     # Phase 5 dual-flavor cross-OS packaging, resumable asset manager, auto-updater, and cold-boot smoke harness
     ("plantmatics/core/config/version.py", 80),
     ("plantmatics/gui_backend/update_manager.py", 375), ("plantmatics/gui_backend/routes_updates.py", 90),
-    ("plantmatics/gui_backend/routes_projects.py", 240), ("plantmatics/gui_backend/study_hydration.py", 310),
+    ("plantmatics/gui_backend/routes_projects.py", 320), ("plantmatics/gui_backend/study_hydration.py", 310),
+    ("plantmatics/gui_backend/byo_table_importer.py", 410), ("plantmatics/core/runtime/hpc_script_exporter.py", 290),
     ("plantmatics/packaging_tools/__init__.py", 30), ("plantmatics/packaging_tools/resumable_downloader.py", 360),
     ("plantmatics/packaging_tools/bundle_packager.py", 410), ("plantmatics/packaging_tools/cold_boot_smoke.py", 280),
     ("plantmatics/packaging_tools/release_publisher.py", 280),
@@ -313,7 +314,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/core/r_bridge/pm_source.R", 140), ("plantmatics/__init__.py", 40),
     # Adaptive hardware profiling, cross-OS compute presets, & Studio Compute API
     ("plantmatics/core/runtime/hardware_probes.py", 330), ("plantmatics/core/runtime/hardware_profiler.py", 240),
-    ("plantmatics/core/config/compute_profiles.py", 455), ("plantmatics/gui_backend/routes_compute.py", 180),
+    ("plantmatics/core/config/compute_profiles.py", 455), ("plantmatics/gui_backend/routes_compute.py", 250),
     ("tests/core/test_hardware_adaptive_compute.py", 310),
     # Universal genetic intake, 21-analysis registry, selective R dispatch, & Genomics Studio API
     ("plantmatics/genomics/intake/__init__.py", 45), ("plantmatics/genomics/intake/format_sniffer.py", 400),
@@ -370,6 +371,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("tests/step02/test_bauplan_step02_routing_and_lightbox_landmarks.py", 260),
     ("tests/step02/test_guided_vision_training_and_pmplugin.py", 260),
     ("tests/step05/test_global_env_routing_and_mixed_keys.py", 240),
+    ("tests/integration/test_phase_e_byo_i18n_and_hpc.py", 260),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (

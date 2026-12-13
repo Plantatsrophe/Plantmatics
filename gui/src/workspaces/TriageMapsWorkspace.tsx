@@ -403,6 +403,7 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
         </>
       ) : viewTab === "novel_synthesis" ? (
         <NovelTaxaSynthesisTab
+          locale={props.locale}
           evalResult={synth.evalResult}
           evolutionaryModes={synth.evolutionaryModes}
           scenarios={synth.scenarios}
@@ -420,6 +421,7 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
         />
       ) : (
         <AdaptivePlateCustomizerTab
+          locale={props.locale}
           manifest={synth.evalResult?.manifest ?? null}
           figurePlan={synth.figurePlan}
           captionBundle={synth.captionBundle}

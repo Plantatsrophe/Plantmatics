@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Copy, Database, Download, FileCode2, FileImage, Palette, RotateCcw, SlidersHorizontal } from "lucide-react";
-import type { SandboxVoucher } from "../types/plantmatics";
+import { tr } from "../i18n/translations";
+import type { LocaleCode, SandboxVoucher } from "../types/plantmatics";
 import type {
   AdaptiveFigurePlan,
   AdaptiveNovelEntityCard,
@@ -13,6 +14,7 @@ import type {
 import { computeGlobalMapBounds, OFFLINE_COASTLINES } from "../utils/offlineBasemap";
 
 interface AdaptivePlateCustomizerTabProps {
+  locale?: LocaleCode;
   manifest: Step07EvidenceManifest | null;
   figurePlan: AdaptiveFigurePlan | null;
   captionBundle: CaptionMethodsBundle | null;
@@ -45,6 +47,7 @@ const ALL_SLOT_TOGGLES: Array<{ id: string; label: string }> = [
 ];
 
 export function AdaptivePlateCustomizerTab(props: AdaptivePlateCustomizerTabProps) {
+  const loc: LocaleCode = props.locale || "en";
   const [captionMode, setCaptionMode] = useState<"caption" | "methods">("caption");
   const plan = props.figurePlan;
   const slots = plan?.slots || [];
@@ -79,20 +82,20 @@ export function AdaptivePlateCustomizerTab(props: AdaptivePlateCustomizerTabProp
         <div className="panel-title" style={{ marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             <SlidersHorizontal size={14} color="var(--accent-botanical)" />
-            Adaptive 300-DPI Plate Customizer & Journal Export Studio
+            {tr(loc, "plateCustomizerTitle")}
           </span>
           <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
             <button type="button" className="btn btn-primary" data-testid="export-plate-png-btn" disabled={props.busy} onClick={() => props.onExportFormat("png")}>
-              <FileImage size={13} /> Export 300-DPI PNG
+              <FileImage size={13} /> {tr(loc, "plateExportPng")}
             </button>
             <button type="button" className="btn" data-testid="export-plate-svg-btn" disabled={props.busy} onClick={() => props.onExportFormat("svg")}>
-              <FileCode2 size={13} /> Export SVG
+              <FileCode2 size={13} /> {tr(loc, "plateExportSvg")}
             </button>
             <button type="button" className="btn" data-testid="export-plate-tiff-btn" disabled={props.busy} onClick={() => props.onExportFormat("tiff")}>
-              <Download size={13} /> Export 300-DPI TIFF
+              <Download size={13} /> {tr(loc, "plateExportTiff")}
             </button>
             <button type="button" className="btn btn-warn" data-testid="export-plot-data-btn" disabled={props.busy} onClick={props.onExportPlotData}>
-              <Database size={13} /> Export Plot Data (CSV + JSON)
+              <Database size={13} /> {tr(loc, "plateExportData")}
             </button>
           </div>
         </div>

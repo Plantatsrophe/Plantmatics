@@ -3,9 +3,11 @@ import { AlertTriangle, CheckCircle2, Dna, FileSpreadsheet, FolderOpen, Layers, 
 import { apiClient } from "../api/client";
 import { GenomicsAnalysisPicker } from "../components/GenomicsAnalysisPicker";
 import { GenomicsSampleMapTable } from "../components/GenomicsSampleMapTable";
-import type { GeneticSampleRecord, GenomicsCatalogResponse, GenomicsSessionResponse, WorkspaceId } from "../types/plantmatics";
+import { tr } from "../i18n/translations";
+import type { GeneticSampleRecord, GenomicsCatalogResponse, GenomicsSessionResponse, LocaleCode, WorkspaceId } from "../types/plantmatics";
 
 interface GenomicsStudioWorkspaceProps {
+  locale?: LocaleCode;
   activeGenus: string;
   onSessionChange: (session: GenomicsSessionResponse | null) => void;
   onNavigateWorkspace: (ws: WorkspaceId) => void;
@@ -188,6 +190,7 @@ export function GenomicsStudioWorkspace(props: GenomicsStudioWorkspaceProps) {
   }
 
   const prof = session?.profile;
+  const loc: LocaleCode = props.locale || "en";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="genomics-studio-workspace">
@@ -195,31 +198,31 @@ export function GenomicsStudioWorkspace(props: GenomicsStudioWorkspaceProps) {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <div>
             <h1 style={{ margin: 0, fontSize: 18, display: "flex", alignItems: "center", gap: 8 }}>
-              <Dna size={19} color="var(--accent-botanical)" /> Genomics Studio
+              <Dna size={19} color="var(--accent-botanical)" /> {tr(loc, "genoTitle")}
             </h1>
             <p className="muted" style={{ margin: "3px 0 0", fontSize: 12.5 }}>
-              Import any combination of genetic formats (VCF/BCF, PLINK, STRUCTURE, GenePop, DArTseq, FASTA/PHYLIP/NEXUS/GenBank, Sanger .ab1, trees, SSR/AFLP, .Q, cytology, or FASTQ/BAM) and choose the exact analyses to run.
+              {tr(loc, "genoSub")}
             </p>
           </div>
           <div style={{ display: "flex", gap: 8 }}>
             <button type="button" className="btn" data-testid="genomics-load-demo-btn" disabled={busy} onClick={() => void handleLoadExample()}>
-              <Sparkles size={13} /> Load Multi-Format Example
+              <Sparkles size={13} /> {tr(loc, "genoLoadExample")}
             </button>
             <button type="button" className="btn btn-primary" onClick={() => props.onNavigateWorkspace("composer")}>
-              <Layers size={13} /> Return to Composer
+              <Layers size={13} /> {tr(loc, "returnToComposer")}
             </button>
           </div>
         </div>
 
         <div style={{ display: "flex", gap: 8, marginTop: 12, borderTop: "1px solid var(--border-subtle)", paddingTop: 10 }}>
           <button type="button" className={`btn ${tab === "intake" ? "btn-primary" : ""}`} data-testid="genomics-tab-intake" onClick={() => setTab("intake")}>
-            <UploadCloud size={13} /> 1. Import & Inspect {prof ? `(${prof.files.length})` : ""}
+            <UploadCloud size={13} /> {tr(loc, "genoTabIntake")} {prof ? `(${prof.files.length})` : ""}
           </button>
           <button type="button" className={`btn ${tab === "samples" ? "btn-primary" : ""}`} data-testid="genomics-tab-samples" disabled={!session} onClick={() => setTab("samples")}>
-            <Users size={13} /> 2. Sample & Voucher Map {prof ? `(${prof.n_samples})` : ""}
+            <Users size={13} /> {tr(loc, "genoTabSamples")} {prof ? `(${prof.n_samples})` : ""}
           </button>
           <button type="button" className={`btn ${tab === "analyses" ? "btn-primary" : ""}`} data-testid="genomics-tab-analyses" disabled={!session} onClick={() => setTab("analyses")}>
-            <SlidersHorizontal size={13} /> 3. Choose Analyses {session ? `(${session.plan.n_selected}/${session.plan.n_total})` : ""}
+            <SlidersHorizontal size={13} /> {tr(loc, "genoTabAnalyses")} {session ? `(${session.plan.n_selected}/${session.plan.n_total})` : ""}
           </button>
         </div>
       </div>

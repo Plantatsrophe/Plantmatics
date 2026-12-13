@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, CheckCircle2, CloudDownload, FolderPlus, Layers, UploadCloud, X } from "lucide-react";
+import type { ByoTableDraft } from "../api/studyIntakeHpcApi";
 import type { StudySummary } from "../hooks/useSessionPersistence";
 import type { BauplanProfile } from "../types/plantmatics";
+import { ByoTableMapperPanel } from "./ByoTableMapperPanel";
 import { ModalShell } from "./ModalShell";
 
 interface NewStudyModalProps {
@@ -14,6 +16,7 @@ interface NewStudyModalProps {
     evolutionary_mode: string;
     intake_mode: "online" | "local" | "hybrid";
     local_scan_paths: string[];
+    byo_table?: ByoTableDraft | null;
   }) => Promise<StudySummary>;
   onClose: () => void;
 }
@@ -26,6 +29,7 @@ export function NewStudyModal(props: NewStudyModalProps) {
   const [evoMode, setEvoMode] = useState("auto");
   const [intakeMode, setIntakeMode] = useState<"online" | "local" | "hybrid">("hybrid");
   const [droppedFiles, setDroppedFiles] = useState<string[]>([]);
+  const [byoTable, setByoTable] = useState<ByoTableDraft | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -39,9 +43,11 @@ export function NewStudyModal(props: NewStudyModalProps) {
         evolutionary_mode: evoMode,
         intake_mode: intakeMode,
         local_scan_paths: droppedFiles,
+        byo_table: byoTable,
       });
       setStep(0);
       setDroppedFiles([]);
+      setByoTable(null);
       props.onClose();
     } finally {
       setBusy(false);
@@ -153,44 +159,47 @@ export function NewStudyModal(props: NewStudyModalProps) {
           </div>
 
           {intakeMode !== "online" && (
-            <label
-              className={`dropzone-box ${dragOver ? "dragover" : ""}`}
-              data-testid="local-scan-dropzone"
-              onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragOver(false);
-                const names = Array.from(e.dataTransfer.files).map((f) => f.name);
-                if (names.length) setDroppedFiles((prev) => Array.from(new Set([...prev, ...names])));
-              }}
-            >
-              <UploadCloud size={22} color="var(--accent-botanical)" />
-              <div style={{ fontWeight: 600, fontSize: 13, marginTop: 6 }}>
-                Drop herbarium scan images (TIFF, JPEG, PNG, WebP) or metadata CSV here
-              </div>
-              <div className="muted" style={{ fontSize: 11.5, marginTop: 3 }}>
-                Strictly vouchered intake only • Click to browse local files
-              </div>
-              <input
-                type="file"
-                multiple
-                accept=".tif,.tiff,.jpg,.jpeg,.png,.webp,.csv"
-                style={{ display: "none" }}
-                onChange={(e) => {
-                  const names = Array.from(e.target.files || []).map((f) => f.name);
+            <>
+              <ByoTableMapperPanel value={byoTable} onChange={setByoTable} />
+              <label
+                className={`dropzone-box ${dragOver ? "dragover" : ""}`}
+                data-testid="local-scan-dropzone"
+                onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragOver(false);
+                  const names = Array.from(e.dataTransfer.files).map((f) => f.name);
                   if (names.length) setDroppedFiles((prev) => Array.from(new Set([...prev, ...names])));
                 }}
-              />
-              {droppedFiles.length > 0 && (
-                <div style={{ marginTop: 10, display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "center" }}>
-                  {droppedFiles.slice(0, 6).map((f) => (
-                    <span key={f} className="chip active">{f}</span>
-                  ))}
-                  {droppedFiles.length > 6 && <span className="chip">+{droppedFiles.length - 6} more</span>}
+              >
+                <UploadCloud size={20} color="var(--accent-botanical)" />
+                <div style={{ fontWeight: 600, fontSize: 12.5, marginTop: 4 }}>
+                  Or Drop Herbarium Scan Images (TIFF, JPEG, PNG, WebP)
                 </div>
-              )}
-            </label>
+                <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+                  Strictly vouchered intake only • Click to browse local files
+                </div>
+                <input
+                  type="file"
+                  multiple
+                  accept=".tif,.tiff,.jpg,.jpeg,.png,.webp"
+                  style={{ display: "none" }}
+                  onChange={(e) => {
+                    const names = Array.from(e.target.files || []).map((f) => f.name);
+                    if (names.length) setDroppedFiles((prev) => Array.from(new Set([...prev, ...names])));
+                  }}
+                />
+                {droppedFiles.length > 0 && (
+                  <div style={{ marginTop: 8, display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "center" }}>
+                    {droppedFiles.slice(0, 6).map((f) => (
+                      <span key={f} className="chip active">{f}</span>
+                    ))}
+                    {droppedFiles.length > 6 && <span className="chip">+{droppedFiles.length - 6} more</span>}
+                  </div>
+                )}
+              </label>
+            </>
           )}
         </div>
       )}
@@ -203,6 +212,7 @@ export function NewStudyModal(props: NewStudyModalProps) {
           </div>
           <div className="muted" style={{ fontSize: 12.5 }}>
             Genus: <span className="taxon-serif" style={{ color: "var(--text-primary)" }}>{genus}</span> • Bauplan: {bauplanId} • Intake: {intakeMode}
+            {byoTable ? ` • Mapped Spreadsheet: ${byoTable.filename} (${byoTable.n_rows} rows)` : ""}
           </div>
           <div className="muted" style={{ fontSize: 12 }}>
             Creates an isolated study workspace with its own SQLite WAL database, <code>scans/</code> intake directory, and <code>exports/</code> publication folder.
