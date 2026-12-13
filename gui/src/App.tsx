@@ -466,7 +466,7 @@ export function App() {
       )}
 
       <StudioModals
-        open={{ ...modals, wizard: install.wizardOpen }} session={session} setSession={setSession} bauplans={bauplans}
+        open={{ ...modals, wizard: install.wizardOpen }} session={session} setSession={setSession} bauplans={bauplans} vouchers={vouchers}
         modalities={modalities} customAlpha={customAlpha} benchCsv={benchCsv} updateStatus={install.updateStatus}
         installStatus={install.installStatus} downloads={install.downloads} pipelineProgress={runner.pipelineProgress}
         auditEntries={studio.auditEntries} canUndo={studio.undoStack.length > 0} paletteCommands={paletteCommands}

@@ -116,10 +116,14 @@ def prepare_run_workspace_and_preflight(engine: Any, env: Mapping[str, str]) -> 
 
     if not engine.demo:
         if not engine.skip_env_download and 5 in engine.plan.active_steps:
+            from plantmatics.ecology.layers.download_environmental_layers import classify_cohort_env_region
+
+            env_reg = classify_cohort_env_region(vouchers_csv=run_v_csv, db_path=engine.db_path)
             env_args = ["--env-dir", str(root_data / "environmental"), "--vouchers", str(run_v_csv), "--workers", str(engine.eff_threads)]
             engine.run_py("plantmatics/ecology/layers/download_environmental_layers.py", env_args, env, allow_fail=True)
-            gc_args = [*env_args, *(["--skip-nwi-network"] if engine.skip_nwi_network else [])]
-            engine.run_py("plantmatics/ecology/layers/download_geochem_wetland_layers.py", gc_args, env, allow_fail=True)
+            if env_reg.get("is_conus", True):
+                gc_args = [*env_args, *(["--skip-nwi-network"] if engine.skip_nwi_network else [])]
+                engine.run_py("plantmatics/ecology/layers/download_geochem_wetland_layers.py", gc_args, env, allow_fail=True)
         if not engine.skip_cytology_download and (6 in engine.plan.active_steps or 7 in engine.plan.active_steps):
             cyto_args = ["--cytology-dir", str(root_data / "cytology"), "--sync-db-only", "--workers", str(engine.eff_threads)]
             engine.run_py("plantmatics/genomics/download/download_public_cytology.py", cyto_args, env, allow_fail=True)

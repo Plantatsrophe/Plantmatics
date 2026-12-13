@@ -269,6 +269,30 @@ load_epa_level3_spatial_r <- function(ecoregion_path = NULL, county_path = NULL)
   off_b
 }
 
+.infer_global_resolve_ecoregion_r <- function(lat_v, lon_v) {
+  n <- length(lat_v)
+  out <- rep(NA_character_, n)
+  for (i in seq_len(n)) {
+    la <- lat_v[i]; lo <- lon_v[i]
+    if (!is.finite(la) || !is.finite(lo)) next
+    if (lo >= -170.0 && lo <= -50.0 && la >= 14.0 && la <= 75.0) next
+    if (lo >= 110.0 && lo <= 180.0 && la <= -8.0) {
+      out[i] <- if (la <= -34.0) "Australasian_Temperate_Forest" else if (lo >= 138.0) "Australasian_Eastern_Woodland" else "Australasian_Arid_Shrubland"
+    } else if (lo >= 90.0 && lo <= 145.0 && la >= -11.0 && la <= 24.0) {
+      out[i] <- "Indomalayan_Tropical_Rainforest"
+    } else if (lo >= -25.0 && lo <= 60.0 && la >= 34.0) {
+      out[i] <- if (la <= 44.0) "Palearctic_Mediterranean_Woodland" else "Palearctic_Temperate_Broadleaf"
+    } else if (lo >= -85.0 && lo <= -30.0 && la < 14.0) {
+      out[i] <- if (lo <= -66.0) "Neotropical_Montane_Andes" else "Neotropical_Lowland_Forest"
+    } else if (lo >= -20.0 && lo <= 52.0 && la < 34.0) {
+      out[i] <- if (la <= -25.0) "Afrotropical_Cape_Fynbos_Karoo" else "Afrotropical_Tropical_Savanna"
+    } else {
+      out[i] <- if (abs(la) <= 23.5) "Global_Tropical_Biome" else "Global_Temperate_Biome"
+    }
+  }
+  out
+}
+
 infer_epa_level3_ecoregion <- function(
   lat,
   lon,
@@ -306,6 +330,10 @@ infer_epa_level3_ecoregion <- function(
     hits <- suppressWarnings(sf::st_intersects(pts_sf, eco_sf))
     u_lbl <- vapply(hits, function(h) if (length(h) >= 1L) as.character(eco_sf$ecoregion_label[h[1L]]) else NA_character_, character(1L))
     out[hc_idx] <- u_lbl[match(ll_key, ll_key[u_hc])]
+    miss_non_na <- hc_idx[is.na(out[hc_idx])]
+    if (length(miss_non_na) > 0L) {
+      out[miss_non_na] <- .infer_global_resolve_ecoregion_r(lat_num[miss_non_na], lon_num[miss_non_na])
+    }
   }
 
   # (b) Missing coordinates: county-containment fallback (>= 95% single-ecoregion area share, deduplicated by county)

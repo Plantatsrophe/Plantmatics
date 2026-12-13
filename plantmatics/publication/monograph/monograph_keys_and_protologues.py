@@ -24,7 +24,25 @@ PLANT_ONTOLOGY_TRAIT_CATALOG: Dict[str, Dict[str, Any]] = {
     "micro_spore_length_mm": {"po_id": "PO:0025017", "pato_id": "PATO:0000122", "label": "Spore equatorial length", "unit": "mm"},
 }
 
-SUPPORTED_KEY_STYLES: Tuple[str, ...] = ("fsus", "fna", "phytokeys", "systematic_botany")
+SUPPORTED_KEY_STYLES: Tuple[str, ...] = (
+    "fsus",
+    "fna",
+    "phytokeys",
+    "systematic_botany",
+    "phytotaxa",
+    "flora_europaea",
+    "flora_of_australia",
+    "kew_bulletin",
+)
+
+_DISCRETE_META_SKIP = frozenset({
+    "species_standardized", "scientificName", "catalogNumber", "plant_individual_id",
+    "decimalLatitude", "decimalLongitude", "year", "month", "day", "institutionCode",
+    "recordedBy", "recordNumber", "eventDate", "countryCode", "country", "stateProvince",
+    "county", "locality", "determiner_tier", "type_status", "triage_status",
+    "sheet_image_uri", "image_path", "image_url", "pixels_per_mm", "is_type_specimen",
+    "gui_verified", "identifiedBy", "bauplan_id", "route_track", "qc_flag_reason",
+})
 
 
 def _quantile(sorted_vals: Sequence[float], q: float) -> float:
@@ -68,19 +86,27 @@ def build_empirical_po_character_matrix(
             by_taxon[tx].append(rec)
 
     if trait_cols is None:
-        cand: Set[str] = set()
-        skip = {taxon_col, "scientificName", "catalogNumber", "plant_individual_id", "decimalLatitude", "decimalLongitude", "year", "month", "day"}
+        cand_num: Set[str] = set()
+        cand_cat: Set[str] = set()
+        skip = set(_DISCRETE_META_SKIP) | {taxon_col}
         for rec in records:
             for k, v in rec.items():
-                if k in skip or v is None or isinstance(v, (bool, dict, list)):
+                if k in skip or v is None or isinstance(v, (dict, list)):
+                    continue
+                if isinstance(v, bool):
+                    cand_cat.add(k)
                     continue
                 try:
                     fv = float(v)
+                    if math.isfinite(fv):
+                        cand_num.add(k)
+                        continue
                 except (TypeError, ValueError):
-                    continue
-                if math.isfinite(fv):
-                    cand.add(k)
-        use_traits = sorted(cand)
+                    pass
+                sv_txt = str(v).strip()
+                if sv_txt and len(sv_txt) <= 48:
+                    cand_cat.add(k)
+        use_traits = sorted(cand_num | cand_cat)
     else:
         use_traits = [str(c) for c in trait_cols]
 
@@ -92,26 +118,35 @@ def build_empirical_po_character_matrix(
         meta = PLANT_ONTOLOGY_TRAIT_CATALOG.get(tr) or {
             "po_id": "PO:0009011",
             "pato_id": "PATO:0000001",
-            "label": tr.replace("_", " ").capitalize(),
+            "label": tr.replace("custom_", "").replace("bench_", "").replace("_", " ").capitalize(),
             "unit": "mm" if tr.endswith("_mm") else ("cm" if tr.endswith("_cm") else ""),
         }
-        any_valid = False
+        num_by_tx: Dict[str, List[float]] = {}
+        cat_by_tx: Dict[str, List[str]] = {}
         for tx in taxa:
-            vals: List[float] = []
             for rec in by_taxon[tx]:
                 raw = rec.get(tr)
                 if raw in (None, ""):
                     continue
+                if isinstance(raw, bool):
+                    cat_by_tx.setdefault(tx, []).append("present" if raw else "absent")
+                    continue
                 try:
                     fv = float(raw)
+                    if math.isfinite(fv):
+                        num_by_tx.setdefault(tx, []).append(fv)
+                        continue
                 except (TypeError, ValueError):
-                    continue
-                if math.isfinite(fv):
-                    vals.append(fv)
-            if vals:
-                any_valid = True
+                    pass
+                s_val = str(raw).strip()
+                if s_val:
+                    cat_by_tx.setdefault(tx, []).append(s_val)
+
+        if num_by_tx and len(num_by_tx) >= len(cat_by_tx):
+            for tx, vals in num_by_tx.items():
                 sv = sorted(vals)
                 matrix[tx][tr] = {
+                    "trait_type": "continuous",
                     "n": len(sv),
                     "min": round(sv[0], 4),
                     "q10": round(_quantile(sv, 0.10), 4),
@@ -120,8 +155,25 @@ def build_empirical_po_character_matrix(
                     "max": round(sv[-1], 4),
                     "interval_text": format_botanical_interval(sv, unit=str(meta["unit"])),
                 }
-        if any_valid:
-            characters.append({"trait_key": tr, **meta})
+            characters.append({"trait_key": tr, "trait_type": "continuous", **meta})
+        elif cat_by_tx:
+            all_states: Set[str] = set()
+            for tx, s_list in cat_by_tx.items():
+                counts: Dict[str, int] = defaultdict(int)
+                for st_v in s_list:
+                    counts[st_v] += 1
+                    all_states.add(st_v)
+                modal = max(sorted(counts), key=lambda k_s: counts[k_s])
+                matrix[tx][tr] = {
+                    "trait_type": "discrete",
+                    "n": len(s_list),
+                    "modal_state": modal,
+                    "states": sorted(counts),
+                    "state_counts": dict(counts),
+                    "interval_text": " or ".join(sorted(counts)),
+                }
+            if len(all_states) >= 2:
+                characters.append({"trait_key": tr, "trait_type": "discrete", "states": sorted(all_states), **{**meta, "unit": ""}})
 
     return {"taxa": taxa, "characters": characters, "matrix": matrix}
 
@@ -144,39 +196,58 @@ def build_generic_dichotomous_leads(char_matrix: Mapping[str, Any]) -> List[Dict
         cid = counter[0]
 
         best_score = -1.0
-        best_split: Optional[Tuple[Dict[str, Any], float, List[str], List[str]]] = None
+        best_split: Optional[Tuple[Dict[str, Any], str, str, List[str], List[str]]] = None
         for ch in chars:
             tk = ch["trait_key"]
-            meds = [(tx, float(mat[tx][tk]["median"])) for tx in group if tk in mat.get(tx, {})]
-            if len(meds) < len(group):
-                continue
-            meds.sort(key=lambda x: x[1])
-            for idx in range(len(meds) - 1):
-                g_lo = [m[0] for m in meds[: idx + 1]]
-                g_hi = [m[0] for m in meds[idx + 1 :]]
-                hi_of_lo = max(float(mat[t][tk]["q90"]) for t in g_lo)
-                lo_of_hi = min(float(mat[t][tk]["q10"]) for t in g_hi)
-                gap = lo_of_hi - hi_of_lo
-                bal = min(len(g_lo), len(g_hi)) / float(len(group))
-                reuse_pen = 0.25 if tk in used else 0.0
-                score = gap + 0.5 * bal - reuse_pen
-                if score > best_score:
-                    best_score = score
-                    cut = 0.5 * (meds[idx][1] + meds[idx + 1][1])
-                    best_split = (ch, cut, g_lo, g_hi)
+            lbl_c = str(ch.get("label") or tk)
+            reuse_pen = 0.25 if tk in used else 0.0
+            if ch.get("trait_type") == "discrete":
+                tx_states = [(tx, str(mat[tx][tk]["modal_state"])) for tx in group if tk in mat.get(tx, {}) and "modal_state" in mat[tx][tk]]
+                if len(tx_states) < len(group):
+                    continue
+                uniq_st = sorted({s for _, s in tx_states})
+                if len(uniq_st) < 2:
+                    continue
+                for st_val in uniq_st:
+                    g_pos = [tx for tx, s in tx_states if s == st_val]
+                    g_neg = [tx for tx, s in tx_states if s != st_val]
+                    if not g_pos or not g_neg:
+                        continue
+                    # Gini purity split score (pure partition -> gain = 1.0)
+                    neg_states = sorted({s for _, s in tx_states if s != st_val})
+                    overlap_n = sum(1 for tx in g_neg if st_val in (mat[tx][tk].get("states") or []))
+                    purity = 1.0 - (overlap_n / float(len(group)))
+                    bal = min(len(g_pos), len(g_neg)) / float(len(group))
+                    score = 1.35 * purity + 0.5 * bal - reuse_pen
+                    if score > best_score:
+                        best_score = score
+                        best_split = (ch, f"{lbl_c}: {st_val}", f"{lbl_c}: {' or '.join(neg_states)}", g_pos, g_neg)
+            else:
+                meds = [(tx, float(mat[tx][tk]["median"])) for tx in group if tk in mat.get(tx, {}) and "median" in mat[tx][tk]]
+                if len(meds) < len(group):
+                    continue
+                meds.sort(key=lambda x: x[1])
+                unit_c = f" {ch['unit']}" if ch.get("unit") and ch["unit"] not in {"ratio", "index"} else ""
+                span = max(1e-6, float(meds[-1][1]) - float(meds[0][1]))
+                for idx in range(len(meds) - 1):
+                    g_lo = [m[0] for m in meds[: idx + 1]]
+                    g_hi = [m[0] for m in meds[idx + 1 :]]
+                    hi_of_lo = max(float(mat[t][tk]["q90"]) for t in g_lo)
+                    lo_of_hi = min(float(mat[t][tk]["q10"]) for t in g_hi)
+                    norm_gap = max(-1.0, min(1.0, (lo_of_hi - hi_of_lo) / span))
+                    bal = min(len(g_lo), len(g_hi)) / float(len(group))
+                    score = norm_gap + 0.5 * bal - reuse_pen
+                    if score > best_score:
+                        best_score = score
+                        cut = 0.5 * (meds[idx][1] + meds[idx + 1][1])
+                        best_split = (ch, f"{lbl_c} <= {cut:.2f}{unit_c}", f"{lbl_c} > {cut:.2f}{unit_c}", g_lo, g_hi)
 
         if best_split is None:
             mid = max(1, len(group) // 2)
             ch = {"trait_key": "morphology_complex", "label": "Diagnostic character complex", "unit": ""}
-            cut = 0.0
-            g_lo, g_hi = group[:mid], group[mid:]
+            lo_txt, hi_txt, g_lo, g_hi = "Diagnostic character complex matching first clade group", "Diagnostic character complex matching alternate clade group", group[:mid], group[mid:]
         else:
-            ch, cut, g_lo, g_hi = best_split
-
-        lbl = str(ch.get("label") or ch["trait_key"])
-        unit = f" {ch['unit']}" if ch.get("unit") and ch["unit"] not in {"ratio", "index"} else ""
-        lo_txt = f"{lbl} <= {cut:.2f}{unit}" if best_split is not None else f"{lbl} matching first clade group"
-        hi_txt = f"{lbl} > {cut:.2f}{unit}" if best_split is not None else f"{lbl} matching alternate clade group"
+            ch, lo_txt, hi_txt, g_lo, g_hi = best_split
         next_used = set(used) | {str(ch["trait_key"])}
 
         for lead_num, (sub_g, txt) in enumerate(((g_lo, lo_txt), (g_hi, hi_txt)), start=1):
@@ -237,8 +308,23 @@ def render_multistyle_dichotomous_key(
             ltr = "a" if lnum == 1 else "b"
             dest = f"*{tgt}*" if tgt else str(nxt or "")
             lines.append(f"{cid}{ltr}. {txt} ... {dest}")
+        elif st == "phytotaxa":
+            prefix = f"{cid}." if lnum == 1 else "–"
+            dest = f"**_{tgt}_**" if tgt else f"**{nxt}**"
+            lines.append(f"{prefix} {txt} ...... {dest}")
+        elif st == "flora_europaea":
+            ind = "  " * depth
+            dest = f"*{tgt}*" if tgt else str(nxt or "")
+            lines.append(f"{ind}{cid}. {txt} ... {dest}")
+        elif st == "flora_of_australia":
+            prefix = f"{cid}" if lnum == 1 else f"{cid}:"
+            dest = f"*{tgt}*" if tgt else str(nxt or "")
+            lines.append(f"{prefix} {txt} ... {dest}")
+        elif st == "kew_bulletin":
+            ltr = "a" if lnum == 1 else "b"
+            dest = f"*{tgt}*" if tgt else f"go to {nxt}"
+            lines.append(f"{cid}{ltr}. {txt} — {dest}")
         else:
-            # systematic_botany: 1. / 1'. formal monographic couplets
             mark = f"{cid}." if lnum == 1 else f"{cid}'."
             ind = "  " * depth
             dest = f"*{tgt}*" if tgt else f"{nxt}"
@@ -259,13 +345,16 @@ def export_delta_multiaccess_bundle(char_matrix: Mapping[str, Any], out_dir: Uni
         f"*NUMBER OF CHARACTERS {len(chars)}",
         f"*MAXIMUM NUMBER OF STATES 4",
         f"*MAXIMUM NUMBER OF ITEMS {len(taxa)}",
-        "*CHARACTER TYPES " + " ".join(f"{i},RN" for i in range(1, len(chars) + 1)),
+        "*CHARACTER TYPES " + " ".join(f"{i},{'UM' if ch.get('trait_type') == 'discrete' else 'RN'}" for i, ch in enumerate(chars, start=1)),
     ]
     chars_lines = ["*SHOW Plantmatics 2.0 DELTA Character List", "*CHARACTER LIST"]
     for i, ch in enumerate(chars, start=1):
         unit = str(ch.get("unit") or "").strip()
         chars_lines.append(f"#{i}. {ch['label']} <{ch.get('po_id', '')}>/")
-        if unit:
+        if ch.get("trait_type") == "discrete":
+            for s_idx, st_nm in enumerate(ch.get("states") or [], start=1):
+                chars_lines.append(f"       {s_idx}. {st_nm}/")
+        elif unit:
             chars_lines.append(f"       {unit}/")
 
     items_lines = ["*SHOW Plantmatics 2.0 DELTA Item Descriptions", "*ITEM DESCRIPTIONS"]
@@ -274,7 +363,14 @@ def export_delta_multiaccess_bundle(char_matrix: Mapping[str, Any], out_dir: Uni
         entries: List[str] = []
         for i, ch in enumerate(chars, start=1):
             st = mat.get(tx, {}).get(ch["trait_key"])
-            if st:
+            if not st:
+                continue
+            if st.get("trait_type") == "discrete":
+                all_s = list(ch.get("states") or [])
+                idxs = [str(all_s.index(s) + 1) for s in (st.get("states") or []) if s in all_s]
+                if idxs:
+                    entries.append(f"{i},{'/'.join(idxs)}")
+            else:
                 entries.append(f"{i},{st['q10']:.2f}-{st['q90']:.2f}")
         items_lines.append(" ".join(entries))
 
@@ -302,19 +398,18 @@ def export_lucid_multiaccess_json(char_matrix: Mapping[str, Any], out_json_path:
                 "label": ch["label"],
                 "unit": ch.get("unit", ""),
                 "po_uri": f"http://purl.obolibrary.org/obo/{str(ch.get('po_id', '')).replace(':', '_')}",
-                "type": "numeric_interval",
+                "type": "discrete_states" if ch.get("trait_type") == "discrete" else "numeric_interval",
+                **({"states": list(ch.get("states") or [])} if ch.get("trait_type") == "discrete" else {}),
             }
             for i, ch in enumerate(chars, start=1)
         ],
         "scores": {
             tx: {
-                ch["trait_key"]: {
-                    "min": mat[tx][ch["trait_key"]]["min"],
-                    "q10": mat[tx][ch["trait_key"]]["q10"],
-                    "median": mat[tx][ch["trait_key"]]["median"],
-                    "q90": mat[tx][ch["trait_key"]]["q90"],
-                    "max": mat[tx][ch["trait_key"]]["max"],
-                }
+                ch["trait_key"]: (
+                    {"modal_state": mat[tx][ch["trait_key"]]["modal_state"], "states": mat[tx][ch["trait_key"]]["states"]}
+                    if mat[tx][ch["trait_key"]].get("trait_type") == "discrete"
+                    else {k: mat[tx][ch["trait_key"]][k] for k in ("min", "q10", "median", "q90", "max")}
+                )
                 for ch in chars
                 if ch["trait_key"] in mat.get(tx, {})
             }

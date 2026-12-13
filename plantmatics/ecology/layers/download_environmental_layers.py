@@ -46,6 +46,11 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.ecology.layers.env_global_cog_stac import (
+    build_vsicurl_window_plan,
+    classify_cohort_env_region,
+    stream_vsicurl_window_batch,
+)
 from plantmatics.ecology.layers.env_climate_soil_utils import (
     CHELSA_BIO_SPECS,
     CHELSA_V2_BASE_URL,
@@ -285,6 +290,30 @@ def ensure_environmental_layers(
     if not env_path.is_absolute():
         env_path = (workspace_root / env_path).resolve()
     vouchers_path = Path(vouchers_csv) if vouchers_csv is not None else None
+
+    reg_info = classify_cohort_env_region(vouchers_csv=vouchers_path, db_path=db_path)
+    if not reg_info["is_conus"] and reg_info["coords"]:
+        env_path.mkdir(parents=True, exist_ok=True)
+        plan = build_vsicurl_window_plan(reg_info["coords"], workspace_root=workspace_root)
+        plan_file = env_path / "global_cog_plan.json"
+        plan_file.write_text(json.dumps(plan, indent=2, sort_keys=True), encoding="utf-8")
+        stream_res = (
+            stream_vsicurl_window_batch(plan, max_workers=max_workers)
+            if os.environ.get("PLANTMATICS_STREAM_GLOBAL_COG", "0") == "1"
+            else {"n_total": len(plan["layers"]), "n_ready": 0, "n_failed": 0, "deferred_vsicurl": True}
+        )
+        logger.info(
+            f"Non-CONUS cohort detected ({reg_info['n_coords']} coords); skipped US-only SOLUS100/SGMC/3DEP downloaders "
+            f"and staged global COG STAC plan ({len(plan['layers'])} layers -> {plan_file})."
+        )
+        return {
+            "status": "global_cog_ready",
+            "region": "global_non_conus",
+            "conus_downloaders_skipped": True,
+            "global_cog_plan_path": str(plan_file),
+            "global_cog_plan": plan,
+            "layers": {"global_cog_stac": stream_res},
+        }
 
     if not force:
         solus_ready, _ = inspect_solus_cache(env_path / "solus_100m")

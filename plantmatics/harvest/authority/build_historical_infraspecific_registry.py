@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import csv
 from datetime import datetime, timezone
 import json
 import math
@@ -249,24 +250,49 @@ def build_genus_historical_registry_from_db(
     conn: sqlite3.Connection,
     *,
     workspace_root: Path = PROJECT_ROOT,
+    target_genus: Optional[str] = None,
+    backbone_csv: Optional[Path] = None,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Assemble genus-wide `historical_infraspecific_concepts` and `voucher_historical_concepts` rows."""
     ensure_historical_concept_tables(conn)
     buckets: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    eff_genus = str(target_genus or "").strip()
+    is_packera = (not eff_genus) or eff_genus.lower() == "packera"
 
-    # 1. Seed from `taxon_backbone_profiles` heterotypic synonyms
+    # 1. Seed from `taxon_backbone_profiles` SQLite table AND/OR CoL/WCVP/POWO backbone CSV
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='taxon_backbone_profiles';").fetchone():
         for parent, het_json in conn.execute(
             "SELECT species_standardized, heterotypic_synonyms_json FROM taxon_backbone_profiles;"
         ).fetchall():
             if not parent or not het_json:
                 continue
+            p_str = str(parent).strip()
+            if eff_genus and not p_str.lower().startswith(eff_genus.lower() + " "):
+                continue
             try:
                 syns = json.loads(het_json)
             except Exception:
                 syns = []
             for s in syns:
-                _parse_synonym_into_bucket(str(s), str(parent).strip(), buckets)
+                _parse_synonym_into_bucket(str(s), p_str, buckets)
+
+    if backbone_csv is not None and Path(backbone_csv).is_file():
+        with Path(backbone_csv).open("r", encoding="utf-8-sig", newline="") as fh:
+            for brow in csv.DictReader(fh):
+                p_str = str(brow.get("species_standardized") or brow.get("accepted_name") or "").strip()
+                if not p_str or (eff_genus and not p_str.lower().startswith(eff_genus.lower() + " ")):
+                    continue
+                raw_syns = brow.get("heterotypic_synonyms_json") or brow.get("synonyms_json") or brow.get("synonyms") or ""
+                syns_l: List[str] = []
+                if raw_syns.strip().startswith("["):
+                    try:
+                        syns_l = [str(x) for x in json.loads(raw_syns)]
+                    except Exception:
+                        syns_l = []
+                elif raw_syns.strip():
+                    syns_l = [x.strip() for x in re.split(r"[;|]", raw_syns) if x.strip()]
+                for s in syns_l:
+                    _parse_synonym_into_bucket(s, p_str, buckets)
 
     # 2. Seed from `taxon_synonyms` infraspecific entries
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='taxon_synonyms';").fetchone():
@@ -275,28 +301,28 @@ def build_genus_historical_registry_from_db(
         ).fetchall():
             if not (raw_low and parent):
                 continue
+            p_str = str(parent).strip()
+            if eff_genus and not p_str.lower().startswith(eff_genus.lower() + " "):
+                continue
             s_low = str(raw_low).strip()
             if any(tok in s_low for tok in (" var. ", " subsp. ", " ssp. ", " f. ", " forma ")):
-                _parse_synonym_into_bucket(s_low, str(parent).strip(), buckets)
+                _parse_synonym_into_bucket(s_low, p_str, buckets)
 
-    # 3. Merge curated North American varieties/basionyms (ensuring post-1970 varieties are always present)
-    for key_pair, spec in CURATED_HISTORICAL_CONCEPT_SPECS.items():
-        b = buckets.setdefault(
-            key_pair,
-            {
-                "synonyms": set(),
-                "epithet_variants": {key_pair[1]},
-                "basionym_binomials": set(),
-                "ranks": {str(spec.get("original_rank") or "var.")},
-                "years": set(),
-                "packera_var_comb": None,
-            },
-        )
-        if spec.get("basionym_name"):
-            _parse_synonym_into_bucket(str(spec["basionym_name"]), key_pair[0], buckets)
-        if spec.get("recommended_packera_var_name") and spec.get("nomenclatural_action_needed") == "Existing_Packera_Comb_Available":
-            b["packera_var_comb"] = str(spec["recommended_packera_var_name"])
-            b["synonyms"].add(str(spec["recommended_packera_var_name"]))
+    # 3. Merge curated Packera North American specs ONLY when running Packera
+    if is_packera:
+        for key_pair, spec in CURATED_HISTORICAL_CONCEPT_SPECS.items():
+            b = buckets.setdefault(
+                key_pair,
+                {
+                    "synonyms": set(), "epithet_variants": {key_pair[1]}, "basionym_binomials": set(),
+                    "ranks": {str(spec.get("original_rank") or "var.")}, "years": set(), "packera_var_comb": None,
+                },
+            )
+            if spec.get("basionym_name"):
+                _parse_synonym_into_bucket(str(spec["basionym_name"]), key_pair[0], buckets)
+            if spec.get("recommended_packera_var_name") and spec.get("nomenclatural_action_needed") == "Existing_Packera_Comb_Available":
+                b["packera_var_comb"] = str(spec["recommended_packera_var_name"])
+                b["synonyms"].add(str(spec["recommended_packera_var_name"]))
 
     # 4. Construct preliminary concept rows
     ts = _now_iso()
@@ -319,16 +345,17 @@ def build_genus_historical_registry_from_db(
             or existing_pk_comb
             or canon_label
         )
+        g_tok = eff_genus.capitalize() if eff_genus else "Packera"
         if is_pure_forma:
             nom_action = "Sporadic_Forma_No_Varietal_Transfer"
         elif spec.get("nomenclatural_action_needed"):
             nom_action = str(spec["nomenclatural_action_needed"])
         elif existing_pk_comb:
-            nom_action = "Existing_Packera_Comb_Available"
+            nom_action = f"Existing_{g_tok}_Comb_Available"
         elif best_rank == "species_basionym" and "var." not in ranks and "subsp." not in ranks:
-            nom_action = "Requires_Packera_Comb_et_Stat_Nov"
+            nom_action = f"Requires_{g_tok}_Comb_et_Stat_Nov"
         else:
-            nom_action = "Requires_Packera_Comb_Nov"
+            nom_action = f"Requires_{g_tok}_Comb_Nov"
 
         pub_yr = spec.get("publication_year") or (min(b["years"]) if b["years"] else None)
         syn_list = sorted(b["synonyms"])
@@ -399,14 +426,19 @@ def sync_historical_registry_and_csv(
     db_path: Optional[Path] = None,
     taxonomy_dir: Optional[Path] = None,
     sync_db: bool = True,
+    target_genus: Optional[str] = None,
+    backbone_csv: Optional[Path] = None,
 ) -> Dict[str, int]:
     """Build historical concept registry, write flat CSV in `data/taxonomy/`, and sync SQLite."""
     eff_db = resolve_db_path(db_path)
     eff_tax_dir = Path(taxonomy_dir or (PROJECT_ROOT / "data" / "taxonomy"))
     _validate_flat_taxonomy_dir(eff_tax_dir)
+    eff_bb = backbone_csv if backbone_csv is not None else (eff_tax_dir / "public_taxon_backbone_profiles.csv")
     conn = get_db_connection(eff_db, init_schema=True)
     try:
-        concepts, vhc_rows = build_genus_historical_registry_from_db(conn, workspace_root=PROJECT_ROOT)
+        concepts, vhc_rows = build_genus_historical_registry_from_db(
+            conn, workspace_root=PROJECT_ROOT, target_genus=target_genus, backbone_csv=eff_bb if eff_bb.is_file() else None
+        )
         csv_path = eff_tax_dir / HISTORICAL_CONCEPTS_CSV_NAME
         atomic_write_csv_rows(csv_path, HISTORICAL_CONCEPTS_COLUMNS, concepts)
         n_c, n_v = len(concepts), len(vhc_rows)
@@ -422,9 +454,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Build genus-wide historical infraspecific concept registry.")
     parser.add_argument("--db", type=Path, default=None, help="Optional SQLite database path override.")
     parser.add_argument("--taxonomy-dir", type=Path, default=None, help="Flat taxonomy directory (default: data/taxonomy).")
+    parser.add_argument("--target-genus", type=str, default=None, help="Optional vascular genus filter (builds dynamically from CoL/WCVP backbone for non-Packera genera).")
+    parser.add_argument("--backbone-csv", type=Path, default=None, help="Optional CoL/WCVP/POWO backbone CSV path.")
     parser.add_argument("--sync-db", action=argparse.BooleanOptionalAction, default=True, help="Persist registry and voucher links into SQLite Tier A.")
     args = parser.parse_args(argv)
-    stats = sync_historical_registry_and_csv(db_path=args.db, taxonomy_dir=args.taxonomy_dir, sync_db=bool(args.sync_db))
+    stats = sync_historical_registry_and_csv(
+        db_path=args.db, taxonomy_dir=args.taxonomy_dir, sync_db=bool(args.sync_db),
+        target_genus=args.target_genus, backbone_csv=args.backbone_csv,
+    )
     print(f"[OK] Built {stats['n_concepts']} historical concepts and {stats['n_voucher_links']} voucher concept links.")
     return 0
 

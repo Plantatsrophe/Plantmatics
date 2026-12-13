@@ -7,6 +7,7 @@ import type {
   DownloadAsset,
   InstallStatusResponse,
   PipelineProgressState,
+  SandboxVoucher,
   SettingsTabId,
 } from "../types/plantmatics";
 import { CommandPalette, type PaletteCommand } from "./CommandPalette";
@@ -31,6 +32,7 @@ interface StudioModalsProps {
   session: PersistedSession;
   setSession: Dispatch<SetStateAction<PersistedSession>>;
   bauplans: BauplanProfile[];
+  vouchers?: SandboxVoucher[];
   modalities: string[];
   customAlpha: string;
   benchCsv: string;
@@ -76,6 +78,7 @@ export function StudioModals(p: StudioModalsProps) {
         theme={session.theme}
         locale={session.locale}
         bauplans={p.bauplans}
+        vouchers={p.vouchers}
         activeGenus={session.activeGenus}
         activeBauplanId={session.activeBauplanId}
         activeEvoMode={session.activeEvoMode}

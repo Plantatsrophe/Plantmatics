@@ -10,6 +10,10 @@ if (!exists("build_sdm_multi_auc_lollipop_05c", mode = "function")) {
   }
 }
 
+if (!exists("build_global_projected_basemap_gg", mode = "function") && file.exists("plantmatics/figures/shared/basemap_global_adaptive.R")) {
+  tryCatch(source("plantmatics/figures/shared/basemap_global_adaptive.R"), error = function(e) NULL)
+}
+
 .load_na_sf_5070 <- function() {
   if (exists("load_canonical_na_sf", mode = "function")) return(load_canonical_na_sf(5070L))
   if (exists(".get_cached_na_sf", mode = "function")) return(.get_cached_na_sf(5070L))
@@ -188,8 +192,14 @@ render_step05c_sdm_suitability_png <- function(
       p_m <- .sdm_overlay_types(p_m, clean_p, unc_p, "px", "py")
       return(p_m + ggplot2::coord_fixed(ratio = 1.0 / max(0.25, cos_l), xlim = range(r_df$x), ylim = range(r_df$y), expand = FALSE) + theme_plantmatics_pub(base_size = 10.8) + water_bg + ggplot2::labs(title = title_expr, subtitle = sub_u, x = "Longitude (\u00b0E)", y = "Latitude (\u00b0N)"))
     }
-    m_ctx <- build_na_projected_basemap_gg(occ_s$clean_df$decimalLongitude, occ_s$clean_df$decimalLatitude)
-    clean_p <- project_lonlat_points_r(occ_s$clean_df, m_ctx); unc_p <- project_lonlat_points_r(occ_s$uncertain_type_df, m_ctx)
+    if (exists("build_global_projected_basemap_gg", mode = "function") && exists("project_global_lonlat_points_r", mode = "function")) {
+      m_ctx <- build_global_projected_basemap_gg(occ_s$clean_df$decimalLongitude, occ_s$clean_df$decimalLatitude)
+      clean_p <- project_global_lonlat_points_r(occ_s$clean_df, m_ctx)
+      unc_p <- project_global_lonlat_points_r(occ_s$uncertain_type_df, m_ctx)
+    } else {
+      m_ctx <- build_na_projected_basemap_gg(occ_s$clean_df$decimalLongitude, occ_s$clean_df$decimalLatitude)
+      clean_p <- project_lonlat_points_r(occ_s$clean_df, m_ctx); unc_p <- project_lonlat_points_r(occ_s$uncertain_type_df, m_ctx)
+    }
     p_m <- m_ctx$plot
     if (nrow(clean_p) > 0L) {
       p_m <- p_m + ggplot2::geom_point(data = clean_p, ggplot2::aes(x = .data$map_x, y = .data$map_y, color = .data$plot_group, shape = .data$plot_group), size = 2.3, stroke = 0.85, alpha = 0.84) +
@@ -305,7 +315,8 @@ render_step05c_sdm_suitability_png <- function(
   }
 
   f_sp_fb <- if (nzchar(f_raw)) f_raw else if ("species_standardized" %in% names(vdf)) { u_s <- unique(trimws(stats::na.omit(as.character(vdf$species_standardized)))); u_s <- u_s[nzchar(u_s) & u_s != "Unknown"]; if (length(u_s) == 1L) u_s[1L] else "" } else ""
-  ttl_geo <- if (nzchar(f_sp_fb) && exists("format_icn_title_expr", mode = "function")) format_icn_title_expr("", f_sp_fb, ": Geographic Distribution (Albers EPSG:5070)", bold_all = TRUE) else "Equal-Area Projected Geographic Distribution (Albers EPSG:5070)"
-  p_geo <- build_suitability_panel(data.frame(), vdf, ttl_geo, "Hollow markers stratified by taxon; scale bar & north arrow in projected CRS")
+  crs_tag <- if (exists("resolve_global_crs_spec_r", mode = "function")) resolve_global_crs_spec_r(vdf$decimalLongitude, vdf$decimalLatitude)$crs_label else "Albers EPSG:5070"
+  ttl_geo <- if (nzchar(f_sp_fb) && exists("format_icn_title_expr", mode = "function")) format_icn_title_expr("", f_sp_fb, sprintf(": Geographic Distribution (%s)", crs_tag), bold_all = TRUE) else sprintf("Equal-Area Projected Geographic Distribution (%s)", crs_tag)
+  p_geo <- build_suitability_panel(data.frame(), vdf, ttl_geo, "Hollow markers stratified by taxon; equal-area projected basemap")
   save_packera_png_300(p_geo, out_canon, width = 12.2, height = 8.6, also_copy_to = out_sdm_path)
 }

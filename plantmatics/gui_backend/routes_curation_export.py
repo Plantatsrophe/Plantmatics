@@ -92,6 +92,7 @@ class MonographExportRequest(BaseModel):
     diagnosis: str = ""
     description: str = ""
     distribution: str = ""
+    custom_key_markdown: Optional[str] = None
     vouchers: List[Dict[str, Any]] = Field(default_factory=list)
     verified_catalog_numbers: List[str] = Field(default_factory=list)
     output_dir: str
@@ -216,14 +217,18 @@ def api_export_keys_and_protologue(body: MonographExportRequest, request: Reques
         out_dir.mkdir(parents=True, exist_ok=True)
         cmat = build_empirical_po_character_matrix(body.vouchers)
         leads = build_generic_dichotomous_leads(cmat)
-        key_md = render_multistyle_dichotomous_key(leads, style=body.key_style, title=f"Key to {body.focal_taxon} Complex")
-        msess = getattr(request.app.state, "morph_session", None)
-        ranked_chars = list(msess.get("diagnostic_key_preview") or []) if isinstance(msess, dict) else []
-        if ranked_chars:
-            lines_k = ["\n### Diagnostic Morphometric & Discrete Key Characters (Morphometrics Studio)"]
-            for rc in ranked_chars[:6]:
-                lines_k.append(f"- **{rc['character_name']}** ({rc['character_type']}, score {rc['separation_score']:.2f}): {rc['summary']}")
-            key_md = key_md.rstrip() + "\n" + "\n".join(lines_k) + "\n"
+        if body.custom_key_markdown and body.custom_key_markdown.strip():
+            key_md = body.custom_key_markdown
+            ranked_chars = []
+        else:
+            key_md = render_multistyle_dichotomous_key(leads, style=body.key_style, title=f"Key to {body.focal_taxon} Complex")
+            msess = getattr(request.app.state, "morph_session", None)
+            ranked_chars = list(msess.get("diagnostic_key_preview") or []) if isinstance(msess, dict) else []
+            if ranked_chars:
+                lines_k = ["\n### Diagnostic Morphometric & Discrete Key Characters (Morphometrics Studio)"]
+                for rc in ranked_chars[:6]:
+                    lines_k.append(f"- **{rc['character_name']}** ({rc['character_type']}, score {rc['separation_score']:.2f}): {rc['summary']}")
+                key_md = key_md.rstrip() + "\n" + "\n".join(lines_k) + "\n"
         delta_paths = export_delta_multiaccess_bundle(cmat, out_dir / "delta")
         lucid_path = export_lucid_multiaccess_json(cmat, out_dir / "lucid_multiaccess.json")
         spec_exam = format_icn_specimens_examined(

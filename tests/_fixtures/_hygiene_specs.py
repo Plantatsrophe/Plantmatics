@@ -134,7 +134,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/figures/eco_geno_plates/step05_ecotype_sdm_fig_utils.R", 110), ("plantmatics/figures/eco_geno_plates/step05d_substrate_figures.R", 300),
     ("plantmatics/ecology/layers/download_environmental_layers.py", 480), ("plantmatics/ecology/layers/env_sgmc_3dep_utils.py", 480),
     ("plantmatics/ecology/layers/download_geochem_wetland_layers.py", 450), ("plantmatics/ecology/layers/geochem_ds801_utils.py", 200), ("plantmatics/harvest/authority/download_taxonomic_backbone.py", 450),
-    ("plantmatics/figures/eco_geno_plates/step05_figures.R", 110), ("plantmatics/figures/eco_geno_plates/step05a_niche_figures.R", 270), ("plantmatics/figures/eco_geno_plates/step05b_phenology_figures.R", 280), ("plantmatics/figures/eco_geno_plates/step05_sdm_figures.R", 320), ("plantmatics/figures/eco_geno_plates/step05c_validation_panels.R", 210),
+    ("plantmatics/figures/eco_geno_plates/step05_figures.R", 110), ("plantmatics/figures/eco_geno_plates/step05a_niche_figures.R", 270), ("plantmatics/figures/eco_geno_plates/step05b_phenology_figures.R", 280), ("plantmatics/figures/eco_geno_plates/step05_sdm_figures.R", 345), ("plantmatics/figures/eco_geno_plates/step05c_validation_panels.R", 210),
     ("tests/step05/test_step05_layer_hygiene.py", 460), ("tests/step05/test_multimodal_spatial_rf.py", 450),
     ("tests/step05/test_step05_edaphic_niche.py", 480),
     ("tests/step05/test_external_data_sources.py", 380),
@@ -241,7 +241,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("tests/step07/test_step07_novel_taxa_consensus.py", 420), ("tests/step03_04/test_size_calibration_and_weighting.py", 360),
     # Historical infraspecific & heterotypic resurrection modules (Stage 6B)
     ("plantmatics/core/db/store/db_historical_concepts.py", 330), ("plantmatics/harvest/authority/step01_historical_infraspecific_utils.py", 420),
-    ("plantmatics/harvest/authority/step01_historical_protologue_specs.py", 355), ("plantmatics/harvest/authority/build_historical_infraspecific_registry.py", 440),
+    ("plantmatics/harvest/authority/step01_historical_protologue_specs.py", 355), ("plantmatics/harvest/authority/build_historical_infraspecific_registry.py", 485),
     ("plantmatics/harvest/authority/harvest_historical_infraspecific_types.py", 470), ("plantmatics/synthesis/discovery/step07_infraspecific_pu_utils.R", 410),
     ("plantmatics/synthesis/discovery/step07_historical_infraspecific_audit.R", 495), ("plantmatics/synthesis/discovery/step07_infraspecific_unify_utils.R", 360),
     ("plantmatics/figures/synth_plates/step07_infraspecific_figures.R", 380), ("plantmatics/pipeline/campaigns/step07_infraspecific_monograph_utils.py", 495),
@@ -278,7 +278,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     # Phase 2 vascular-plant generalization modules (8 Bauplans, micro-organs, global COGs, all-biome pheno, backbones, 4 evo modes)
     ("plantmatics/core/config/bauplan_registry.py", 300), ("plantmatics/core/db/schema/db_v2_bauplan_bench_schema.py", 310),
     ("plantmatics/vision/sidecars/reproductive_phenophase_sidecar.py", 340), ("plantmatics/vision/sidecars/step02_micro_organ_pipeline.py", 475),
-    ("plantmatics/morphometrics/gmm_cda/step04_bench_micro_mfa_utils.R", 275), ("plantmatics/ecology/layers/env_global_cog_stac.py", 350),
+    ("plantmatics/morphometrics/gmm_cda/step04_bench_micro_mfa_utils.R", 275), ("plantmatics/ecology/layers/env_global_cog_stac.py", 400),
     ("plantmatics/ecology/edaphic/step05_global_soil_depth_and_crs_utils.R", 290), ("plantmatics/ecology/niche_and_sdm/step05_all_biome_phenology_utils.R", 320),
     ("plantmatics/harvest/authority/taxonomic_backbone_universal.py", 360), ("plantmatics/harvest/authority/step01_authority_bootstrap.py", 310),
     ("plantmatics/genomics/download/step06_universal_bait_kits.py", 300), ("plantmatics/genomics/coalescent/step06_evolutionary_modes.R", 440),
@@ -290,7 +290,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/gui_backend/install_manager.py", 365),
     ("plantmatics/gui_backend/routes_studio_tutorials.py", 270), ("plantmatics/gui_backend/sandbox_tutorials.py", 350),
     ("plantmatics/gui_backend/sidecar_plugin_service.py", 340),
-    ("plantmatics/gui_backend/ui_contracts.py", 340), ("plantmatics/publication/monograph/monograph_keys_and_protologues.py", 420),
+    ("plantmatics/gui_backend/ui_contracts.py", 340), ("plantmatics/publication/monograph/monograph_keys_and_protologues.py", 480),
     ("plantmatics/publication/monograph/monograph_docx_and_taxpub.py", 330), ("plantmatics/publication/monograph/methods_gbif_doi.py", 290),
     ("plantmatics/publication/monograph/iucn_redlist_redaction.py", 310), ("plantmatics/core/runtime/rocrate_packager.py", 320),
     ("tests/integration/test_phase3_backend_curation_monograph.py", 460), ("tests/integration/test_phase4_studio_tutorials_and_plugins.py", 260),
@@ -369,6 +369,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/gui_backend/routes_vision_training.py", 380),
     ("tests/step02/test_bauplan_step02_routing_and_lightbox_landmarks.py", 260),
     ("tests/step02/test_guided_vision_training_and_pmplugin.py", 260),
+    ("tests/step05/test_global_env_routing_and_mixed_keys.py", 240),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (

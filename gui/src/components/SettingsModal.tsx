@@ -23,6 +23,7 @@ import type {
   BauplanProfile,
   CuratorProfile,
   LocaleCode,
+  SandboxVoucher,
   SettingsTabId,
   ThemeMode,
 } from "../types/plantmatics";
@@ -33,6 +34,7 @@ interface SettingsModalProps {
   theme: ThemeMode;
   locale: LocaleCode;
   bauplans: BauplanProfile[];
+  vouchers?: SandboxVoucher[];
   activeGenus: string;
   activeBauplanId: string;
   activeEvoMode: string;
@@ -68,7 +70,7 @@ export function SettingsModal(props: SettingsModalProps) {
   const [genus, setGenus] = useState(props.activeGenus);
   const [bauplanId, setBauplanId] = useState(props.activeBauplanId);
   const [evoMode, setEvoMode] = useState(props.activeEvoMode);
-  const [ipniText, setIpniText] = useState("Trock, Barkley, Weakley");
+  const [ipniText, setIpniText] = useState("");
   const [roster, setRoster] = useState<AuthorityRosterEntry[]>([]);
   const [analysisTier, setAnalysisTier] = useState<"preset" | "guided" | "expert">("preset");
   const [leakageNotice, setLeakageNotice] = useState("");
@@ -76,16 +78,26 @@ export function SettingsModal(props: SettingsModalProps) {
   useEffect(() => {
     if (props.open) {
       setTab(props.initialTab);
+      setGenus(props.activeGenus);
+      setBauplanId(props.activeBauplanId);
+      setEvoMode(props.activeEvoMode);
     }
-  }, [props.open, props.initialTab]);
+  }, [props.open, props.initialTab, props.activeGenus, props.activeBauplanId, props.activeEvoMode]);
 
   async function runBootstrap() {
+    const counts: Record<string, number> = { [props.curator.curatorName]: 12 };
+    for (const v of props.vouchers || []) {
+      const det = String((v as unknown as Record<string, unknown>).identifiedBy || v.recordedBy || "").trim();
+      if (det && det.toLowerCase() !== "unknown") {
+        counts[det] = (counts[det] || 0) + 1;
+      }
+    }
     const res = await apiClient.bootstrapAuthority({
-      target_genus: genus,
+      target_genus: genus.trim() || props.activeGenus,
       active_investigator: props.curator.curatorName,
       active_investigator_orcid: props.curator.curatorOrcid,
       ipni_authors: ipniText.split(",").map((s) => s.trim()).filter(Boolean),
-      determiner_counts: { [props.curator.curatorName]: 18, "A. Weakley": 24, "D. Trock": 32 },
+      determiner_counts: counts,
       offline: true,
     });
     setRoster(res.entries);
@@ -227,7 +239,7 @@ export function SettingsModal(props: SettingsModalProps) {
                 </label>
 
                 <div style={{ display: "flex", gap: 8 }}>
-                  <input className="input-ctrl" style={{ flex: 1 }} value={ipniText} onChange={(e) => setIpniText(e.target.value)} placeholder="IPNI monographer surnames" />
+                  <input className="input-ctrl" style={{ flex: 1 }} value={ipniText} onChange={(e) => setIpniText(e.target.value)} placeholder={`Optional IPNI protologue authors for ${genus || "target genus"}`} />
                   <button type="button" className="btn" data-testid="wizard-bootstrap-btn" onClick={() => void runBootstrap()}>
                     <ShieldCheck size={14} /> Bootstrap Authorities
                   </button>

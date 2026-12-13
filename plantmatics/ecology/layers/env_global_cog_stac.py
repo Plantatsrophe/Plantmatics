@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import csv
 import hashlib
 import json
 import math
@@ -10,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import subprocess
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
@@ -318,3 +320,57 @@ def stage_custom_user_env_layers(
     manifest_path = out_dir / "custom_layers_manifest.json"
     atomic_write_text(manifest_path, json.dumps(manifest, indent=2, sort_keys=True))
     return {"manifest_path": str(manifest_path), "n_staged": len(staged), "layers": staged}
+
+
+def classify_cohort_env_region(
+    *,
+    vouchers_csv: Optional[Union[str, Path]] = None,
+    db_path: Optional[Union[str, Path]] = None,
+    coords_lat_lon: Optional[Sequence[Tuple[float, float]]] = None,
+) -> Dict[str, Any]:
+    """Inspect voucher coordinates to route CONUS high-res layers vs. global COG STAC streaming."""
+    pts: List[Tuple[float, float]] = []
+    if coords_lat_lon:
+        for item in coords_lat_lon:
+            try:
+                la, lo = float(item[0]), float(item[1])
+                if math.isfinite(la) and math.isfinite(lo) and -90.0 <= la <= 90.0 and -180.0 <= lo <= 180.0 and not (abs(la) < 1e-4 and abs(lo) < 1e-4):
+                    pts.append((la, lo))
+            except (TypeError, ValueError, IndexError):
+                continue
+    if not pts and vouchers_csv is not None and Path(vouchers_csv).is_file():
+        try:
+            with Path(vouchers_csv).open("r", encoding="utf-8-sig", newline="") as fh:
+                for row in csv.DictReader(fh):
+                    try:
+                        la = float(row.get("decimalLatitude") or row.get("latitude") or "nan")
+                        lo = float(row.get("decimalLongitude") or row.get("longitude") or "nan")
+                        if math.isfinite(la) and math.isfinite(lo) and -90.0 <= la <= 90.0 and -180.0 <= lo <= 180.0 and not (abs(la) < 1e-4 and abs(lo) < 1e-4):
+                            pts.append((la, lo))
+                    except (TypeError, ValueError):
+                        continue
+        except Exception:
+            pass
+    if not pts and db_path is not None and Path(db_path).is_file():
+        try:
+            conn = sqlite3.connect(str(db_path))
+            try:
+                for la_r, lo_r in conn.execute("SELECT decimalLatitude, decimalLongitude FROM vouchers WHERE decimalLatitude IS NOT NULL AND decimalLongitude IS NOT NULL;").fetchall():
+                    la, lo = float(la_r), float(lo_r)
+                    if math.isfinite(la) and math.isfinite(lo) and -90.0 <= la <= 90.0 and -180.0 <= lo <= 180.0 and not (abs(la) < 1e-4 and abs(lo) < 1e-4):
+                        pts.append((la, lo))
+            finally:
+                conn.close()
+        except Exception:
+            pass
+    if not pts:
+        return {"is_conus": True, "region": "conus_default", "n_coords": 0, "coords": []}
+    in_conus_cnt = sum(1 for la, lo in pts if 24.0 <= la <= 50.0 and -126.0 <= lo <= -66.0)
+    is_conus = (in_conus_cnt / len(pts)) >= 0.50
+    return {
+        "is_conus": is_conus,
+        "region": "conus" if is_conus else "global_non_conus",
+        "n_coords": len(pts),
+        "n_conus": in_conus_cnt,
+        "coords": pts,
+    }

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Archive, BookOpen, CheckCircle2, FileCheck2, FileSpreadsheet, FolderOpen, Lock, Printer, Settings, ShieldCheck } from "lucide-react";
+import { Archive, BookOpen, CheckCircle2, Edit3, FileCheck2, FileSpreadsheet, FolderOpen, Lock, Printer, Save, Settings, ShieldCheck } from "lucide-react";
 import { apiClient } from "../api/client";
 import { GlossaryTip } from "../components/GlossaryTip";
 import { tr } from "../i18n/translations";
@@ -22,13 +22,19 @@ interface PublicationStudioProps {
   onToast: (msg: string) => void;
 }
 
+type FloraKeyStyle = "fsus" | "fna" | "phytokeys" | "systematic_botany" | "phytotaxa" | "flora_europaea" | "flora_of_australia" | "kew_bulletin";
+
 export function PublicationStudio(props: PublicationStudioProps) {
-  const [keyStyle, setKeyStyle] = useState<"fsus" | "fna" | "phytokeys" | "systematic_botany">("fsus");
+  const [keyStyle, setKeyStyle] = useState<FloraKeyStyle>("fsus");
   const [dwcPortal, setDwcPortal] = useState<"symbiota" | "specify7" | "brahms">("symbiota");
   const [activeTab, setActiveTab] = useState<"key" | "specimens" | "methods" | "iucn" | "reader">("key");
   const [monoRes, setMonoRes] = useState<Record<string, unknown> | null>(null);
   const [methodsRes, setMethodsRes] = useState<Record<string, unknown> | null>(null);
   const [readerRes, setReaderRes] = useState<Record<string, unknown> | null>(null);
+  const [editDraftMode, setEditDraftMode] = useState(false);
+  const [draftDiagnosis, setDraftDiagnosis] = useState("");
+  const [draftDescription, setDraftDescription] = useState("");
+  const [draftKeyMd, setDraftKeyMd] = useState("");
   const [lastExportDir, setLastExportDir] = useState<string>("");
   const [exportPct, setExportPct] = useState<number>(0);
   const [exportLabel, setExportLabel] = useState<string>("");
@@ -40,11 +46,13 @@ export function PublicationStudio(props: PublicationStudioProps) {
   const sisterTaxa = taxa.slice(1);
   const baseOutDir = props.studyExportsDir || `/tmp/plantmatics_gui_pub_${props.activeGenus.toLowerCase()}`;
 
-  async function handleGenerateMonograph() {
+  async function handleGenerateMonograph(useEditedDraft = false) {
     setBusy(true);
     setErrMsg("");
-    setExportLabel("Compiling empirical Plant Ontology matrix & keys...");
+    setExportLabel(useEditedDraft ? "Saving edited monograph draft to .docx, TaxPub XML & LaTeX..." : "Compiling empirical Plant Ontology matrix & keys...");
     setExportPct(32);
+    const effDiag = (useEditedDraft && draftDiagnosis.trim()) || `Empirical Plant Ontology diagnosis distinguishing ${focalTaxon} from sister lineages.`;
+    const effDesc = (useEditedDraft && draftDescription.trim()) || `Vascular herbarium monograph draft synthesized across ${props.vouchers.length} physical vouchers.`;
     try {
       const mOut = await apiClient.exportKeysAndProtologue({
         focal_taxon: focalTaxon,
@@ -52,9 +60,10 @@ export function PublicationStudio(props: PublicationStudioProps) {
         authorship: "Plantmatics 2.0 Empirical Synthesis",
         taxon_status: "sp. reval.",
         key_style: keyStyle,
-        diagnosis: `Empirical Plant Ontology diagnosis distinguishing ${focalTaxon} from sister lineages.`,
-        description: `Vascular herbarium monograph draft synthesized across ${props.vouchers.length} physical vouchers.`,
+        diagnosis: effDiag,
+        description: effDesc,
         distribution: "Verified physical voucher distribution.",
+        custom_key_markdown: useEditedDraft && draftKeyMd.trim() ? draftKeyMd : undefined,
         vouchers: props.vouchers,
         verified_catalog_numbers: props.verifiedCatalogs,
         output_dir: baseOutDir,
@@ -72,10 +81,13 @@ export function PublicationStudio(props: PublicationStudioProps) {
       });
       setMonoRes(mOut);
       setMethodsRes(miOut);
+      setDraftDiagnosis(effDiag);
+      setDraftDescription(effDesc);
+      setDraftKeyMd(String(mOut.key_markdown || ""));
       setLastExportDir(baseOutDir);
       setExportPct(100);
-      setExportLabel("Monograph package, keys, and IUCN protection complete.");
-      props.onToast(`Compiled ${keyStyle.toUpperCase()} key, TaxPub XML, Word .docx, and IUCN report.`);
+      setExportLabel(useEditedDraft ? "Edited key & protologue re-exported cleanly." : "Monograph package, keys, and IUCN protection complete.");
+      props.onToast(useEditedDraft ? "Saved inline edits into Word .docx, TaxPub XML, and LaTeX." : `Compiled ${keyStyle.toUpperCase()} key, TaxPub XML, Word .docx, and IUCN report.`);
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : String(err));
     } finally {
@@ -186,6 +198,10 @@ export function PublicationStudio(props: PublicationStudioProps) {
               <option value="fna">Flora of North America</option>
               <option value="phytokeys">PhytoKeys Bracketed</option>
               <option value="systematic_botany">Systematic Botany</option>
+              <option value="phytotaxa">Phytotaxa</option>
+              <option value="flora_europaea">Flora Europaea</option>
+              <option value="flora_of_australia">Flora of Australia</option>
+              <option value="kew_bulletin">Kew Bulletin</option>
             </select>
             <button type="button" className="icon-btn" title="Configure IUCN Vault Passphrase in Settings" onClick={props.onOpenVaultSettings}>
               <Settings size={15} />
@@ -299,29 +315,59 @@ export function PublicationStudio(props: PublicationStudioProps) {
 
         {activeTab === "key" && (
           <div>
-            <h2 style={{ marginTop: 0, fontFamily: "var(--font-serif)" }}>
-              Empirical Dichotomous Key ({keyStyle.toUpperCase()})
-            </h2>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+              <h2 style={{ margin: 0, fontFamily: "var(--font-serif)" }}>Empirical Dichotomous Key ({keyStyle.toUpperCase()})</h2>
+              {monoRes && (
+                <div style={{ display: "flex", gap: 7 }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    data-testid="pub-toggle-edit-draft-btn"
+                    style={{ padding: "5px 10px", fontSize: 12, color: "#1B2025", borderColor: "var(--reading-border)" }}
+                    onClick={() => setEditDraftMode((v) => !v)}
+                  >
+                    <Edit3 size={12} /> {editDraftMode ? "Preview Paper" : "Edit Key & Protologue"}
+                  </button>
+                  {editDraftMode && (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      data-testid="pub-apply-edits-btn"
+                      style={{ padding: "5px 11px", fontSize: 12 }}
+                      disabled={busy}
+                      onClick={() => void handleGenerateMonograph(true)}
+                    >
+                      <Save size={12} /> Save & Re-Export (.docx / TaxPub / LaTeX)
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
             {monoRes ? (
               <>
-                <div data-testid="rendered-key-output" style={{ whiteSpace: "pre-wrap", fontFamily: "var(--font-serif)", fontSize: 15, lineHeight: 1.65 }}>
-                  {String(monoRes.key_markdown || "")}
-                </div>
+                {editDraftMode ? (
+                  <div style={{ display: "grid", gap: 10 }}>
+                    <label style={{ display: "grid", gap: 4 }}>
+                      <span style={{ fontSize: 12, fontWeight: 600 }}>Editable Diagnosis</span>
+                      <textarea className="input-ctrl" data-testid="pub-edit-diagnosis" rows={2} style={{ background: "#FFFFFF", color: "#1B2025", fontFamily: "var(--font-serif)" }} value={draftDiagnosis} onChange={(e) => setDraftDiagnosis(e.target.value)} />
+                    </label>
+                    <label style={{ display: "grid", gap: 4 }}>
+                      <span style={{ fontSize: 12, fontWeight: 600 }}>Editable Description</span>
+                      <textarea className="input-ctrl" data-testid="pub-edit-description" rows={2} style={{ background: "#FFFFFF", color: "#1B2025", fontFamily: "var(--font-serif)" }} value={draftDescription} onChange={(e) => setDraftDescription(e.target.value)} />
+                    </label>
+                    <label style={{ display: "grid", gap: 4 }}>
+                      <span style={{ fontSize: 12, fontWeight: 600 }}>Editable Dichotomous Key (Markdown)</span>
+                      <textarea className="input-ctrl" data-testid="pub-edit-key" rows={8} style={{ background: "#FFFFFF", color: "#1B2025", fontFamily: "var(--font-serif)", lineHeight: 1.55 }} value={draftKeyMd} onChange={(e) => setDraftKeyMd(e.target.value)} />
+                    </label>
+                  </div>
+                ) : (
+                  <div data-testid="rendered-key-output" style={{ whiteSpace: "pre-wrap", fontFamily: "var(--font-serif)", fontSize: 15, lineHeight: 1.65 }}>
+                    {String(monoRes.key_markdown || "")}
+                  </div>
+                )}
                 <div style={{ marginTop: 18, display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {["TaxPub JATS XML", "Word Monograph (.docx)", "LaTeX Protologue", "DELTA + Lucid Multi-Access"].map((fmt) => (
-                    <span
-                      key={fmt}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 6,
-                        padding: "5px 11px",
-                        borderRadius: 999,
-                        fontSize: 12,
-                        border: "1px solid var(--reading-border)",
-                        background: "rgba(31,122,85,0.08)",
-                      }}
-                    >
+                    <span key={fmt} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 11px", borderRadius: 999, fontSize: 12, border: "1px solid var(--reading-border)", background: "rgba(31,122,85,0.08)" }}>
                       <FileCheck2 size={13} color="#1F7A55" /> {fmt} • Ready
                     </span>
                   ))}
