@@ -178,15 +178,15 @@ class TestFollowupRecruitmentAndRanges(unittest.TestCase):
         self.assertEqual(
             format_icn_slip_determination_label({
                 "source_stage": "Stage_6B_Historical", "is_published_name": True,
-                "formal_or_provisional_name": "Packera paupercula var. appalachiana", "nomenclatural_action_needed": "None",
+                "formal_or_provisional_name": "Packera paupercula var. savannarum R.R.Kowal", "nomenclatural_action_needed": "Existing_Packera_Comb_Available",
             }),
-            "Packera paupercula var. appalachiana",
+            "Packera paupercula var. savannarum R.R.Kowal",
         )
         self.assertIn(
             "[comb. nov. ined.]",
             format_icn_slip_determination_label({
                 "source_stage": "Stage_6B_Historical", "is_published_name": True,
-                "formal_or_provisional_name": "Packera aurea var. minor", "nomenclatural_action_needed": "New_Combination_Required",
+                "formal_or_provisional_name": "Packera aurea var. minor", "nomenclatural_action_needed": "Requires_Packera_Comb_Nov",
             }),
         )
         self.assertIn(
@@ -248,11 +248,33 @@ class TestFollowupRecruitmentAndRanges(unittest.TestCase):
             s6b_df, _ = collect_stage6b_varieties_and_complexes(root, root)
             self.assertEqual(sorted(s6b_df["catalogNumber"].tolist()), ["VAR_A_1", "VAR_A_2"])
 
-            # Verify unified collector picks up Stage 6B, Stage 6A untypified, Phase C2 pending-DNA, and merges Matches_Confirmed_Variety
-            concepts = collect_delimited_taxa_concepts(parent_dir=root)
+            # Verify unified collector picks up Stage 6B, Stage 6A untypified, Phase C2 pending-DNA, merges Matches_Confirmed_Variety,
+            # and reads real SQLite voucher_historical_concepts (is_nomenclatural_type) cleanly
+            vhc_db = root / "vhc_schema_check.sqlite"
+            c_vhc = open_cloned_test_db(vhc_db)
+            try:
+                c_vhc.executemany(
+                    "INSERT INTO voucher_historical_concepts "
+                    "(catalogNumber, concept_id, parent_species, assignment_role, authority_tier, is_nomenclatural_type, is_superseded_by_specialist) "
+                    "VALUES (?, ?, ?, ?, ?, ?, 0);",
+                    [
+                        ("VHC_TYPE_1", "packera_aurea__var_a", "Packera aurea", "Candidate_Concept", "Tier_0_Type", 1),
+                        ("VHC_AUT_1", "", "Packera aurea", "Autonym_Control", "Tier_1_Gold", 0),
+                        ("VHC_HOM_1", "", "Packera aurea", "Homotypic_Parent_Type", "Tier_0_Type", 1),
+                        ("VHC_FORMA_1", "packera_aurea__var_a", "Packera aurea", "Forma_Polymorphism", "Tier_0_Type", 1),
+                    ],
+                )
+                c_vhc.commit()
+            finally:
+                c_vhc.close()
+            concepts = collect_delimited_taxa_concepts(parent_dir=root, db_path=vhc_db)
             by_id = {c["concept_id"]: c for c in concepts}
             self.assertEqual(set(by_id.keys()), {"packera_aurea__var_a", "stage6a__packera_aurea__untyp_lin_1", "nov_pend_1"})
             self.assertIn("VAR_A_3", by_id["packera_aurea__var_a"]["anchor_catalog_numbers"])
+            self.assertIn("VHC_TYPE_1", by_id["packera_aurea__var_a"]["type_catalog_numbers"])
+            self.assertNotIn("VHC_FORMA_1", by_id["packera_aurea__var_a"]["anchor_catalog_numbers"])
+            self.assertIn("VHC_AUT_1", by_id["packera_aurea__var_a"]["post_pub_autonym_catalog_numbers"])
+            self.assertIn("VHC_HOM_1", by_id["packera_aurea__var_a"]["post_pub_autonym_catalog_numbers"])
 
             # Verify regenerate_run_figures target discovery finds followup buckets
             fup_d = root / "09_followup_annotation_and_ranges"

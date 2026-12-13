@@ -78,18 +78,20 @@ def _fetch_vhc_maps(db_path: Optional[Path]) -> Tuple[Dict[str, Set[str]], Dict[
         tbls = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()}
         if "voucher_historical_concepts" not in tbls:
             return anc_map, typ_map, aut_map
+        vhc_cols = {r[1] for r in con.execute("PRAGMA table_info(voucher_historical_concepts);").fetchall()}
+        typ_col = "is_nomenclatural_type" if "is_nomenclatural_type" in vhc_cols else ("is_concept_type" if "is_concept_type" in vhc_cols else "0")
+        sup_expr = "COALESCE(is_superseded_by_specialist, 0) = 0" if "is_superseded_by_specialist" in vhc_cols else "1 = 1"
         rows = con.execute(
-            "SELECT concept_id, parent_species, catalogNumber, assignment_role, authority_tier, is_concept_type "
-            "FROM voucher_historical_concepts WHERE COALESCE(is_superseded_by_specialist, 0) = 0;"
+            f"SELECT concept_id, parent_species, catalogNumber, assignment_role, authority_tier, {typ_col} "
+            f"FROM voucher_historical_concepts WHERE {sup_expr};"
         ).fetchall()
         for cid, par, cat, role, tier, is_typ in rows:
-            cid_s, par_s, cat_s = _nz(cid), _nz(par), _nz(cat)
-            role_s, tier_s = _nz(role), _nz(tier)
-            if not cat_s:
+            cid_s, par_s, cat_s, role_s, tier_s = _nz(cid), _nz(par), _nz(cat), _nz(role), _nz(tier)
+            if not cat_s or role_s == "Forma_Polymorphism":
                 continue
-            if role_s == "Autonym_Control" and par_s:
+            if role_s in {"Autonym_Control", "Homotypic_Parent_Type"} and par_s:
                 aut_map.setdefault(par_s, set()).add(cat_s)
-            elif cid_s:
+            elif cid_s and (not role_s or role_s == "Candidate_Concept"):
                 anc_map.setdefault(cid_s, set()).add(cat_s)
                 if int(is_typ or 0) == 1 or tier_s == "Tier_0_Type":
                     typ_map.setdefault(cid_s, set()).add(cat_s)

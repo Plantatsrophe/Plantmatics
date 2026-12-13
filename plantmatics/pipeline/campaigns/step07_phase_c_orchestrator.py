@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import sys
 import threading
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
@@ -254,6 +255,7 @@ def execute_phase_c_discovery_and_novel(
             )
             statuses[orphan_rid] = "completed"
         except Exception as exc_o:
+            print(f"[Phase C1 Warning] {type(exc_o).__name__}: {exc_o}", file=sys.stderr)
             statuses[orphan_rid] = f"warn_{type(exc_o).__name__}"
     else:
         statuses[orphan_rid] = "skipped_checkpoint"
@@ -280,6 +282,7 @@ def execute_phase_c_discovery_and_novel(
                 )
                 statuses[nov_rid] = "completed"
             except Exception as exc_nt:
+                print(f"[Phase C2 Warning] {type(exc_nt).__name__}: {exc_nt}", file=sys.stderr)
                 statuses[nov_rid] = f"warn_{type(exc_nt).__name__}"
         else:
             statuses[nov_rid] = "skipped_checkpoint"
@@ -299,6 +302,7 @@ def execute_phase_c_discovery_and_novel(
             )
             statuses[fup_rid] = "completed"
         except Exception as exc_fup:
+            print(f"[Phase C3 Follow-Up Warning] {type(exc_fup).__name__}: {exc_fup}", file=sys.stderr)
             statuses[fup_rid] = f"warn_{type(exc_fup).__name__}"
     else:
         statuses[fup_rid] = "skipped_checkpoint"
