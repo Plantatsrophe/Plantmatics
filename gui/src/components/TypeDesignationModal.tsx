@@ -17,7 +17,7 @@ interface TypeDesignationModalProps {
   onClose: () => void;
   onSaved: () => void;
   onInspectVoucher?: (catalogNumber: string) => void;
-  onToast: (msg: string, kind?: "success" | "error" | "info" | "warning") => void;
+  onToast: (msg: string, kind?: "success" | "error" | "info") => void;
 }
 
 const UNPUBLISHED_STATUSES = ["Holotype", "Isotype", "Paratype"];

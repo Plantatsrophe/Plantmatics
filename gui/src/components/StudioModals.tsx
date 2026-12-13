@@ -72,7 +72,7 @@ interface StudioModalsProps {
   onComputeSaved?: () => void;
   onStartInstallBatch: (profile: "full" | "core" | "custom", assetIds?: string[]) => Promise<void>;
   onFinishInstallWizard: () => Promise<void>;
-  onToast: (msg: string, kind?: "success" | "error" | "info" | "warning") => void;
+  onToast: (msg: string, kind?: "success" | "error" | "info") => void;
 }
 
 export function StudioModals(p: StudioModalsProps) {
