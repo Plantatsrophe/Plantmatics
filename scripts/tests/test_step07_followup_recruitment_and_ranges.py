@@ -247,14 +247,18 @@ class TestFollowupRecruitmentAndRanges(unittest.TestCase):
             c_fwd = open_cloned_test_db(fwd_db)
             try:
                 c_fwd.executemany(
+                    "INSERT INTO vouchers (catalogNumber, species_standardized) VALUES (?, 'Packera aurea');",
+                    [("VHC_TYPE_1",), ("VHC_AUT_1",), ("VHC_HOM_1",), ("VHC_FORMA_1",)],
+                )
+                c_fwd.executemany(
                     "INSERT INTO voucher_historical_concepts "
-                    "(catalogNumber, concept_id, parent_species, assignment_role, authority_tier, is_nomenclatural_type, is_superseded_by_specialist) "
-                    "VALUES (?, ?, ?, ?, ?, ?, 0);",
+                    "(catalogNumber, concept_id, parent_species, canonical_concept, assignment_role, assignment_source, authority_tier, is_nomenclatural_type, is_superseded_by_specialist) "
+                    "VALUES (?, ?, ?, ?, ?, 'test', ?, ?, 0);",
                     [
-                        ("VHC_TYPE_1", "packera_aurea__var_a", "Packera aurea", "Candidate_Concept", "Tier_0_Type", 1),
-                        ("VHC_AUT_1", "", "Packera aurea", "Autonym_Control", "Tier_1_Gold", 0),
-                        ("VHC_HOM_1", "", "Packera aurea", "Homotypic_Parent_Type", "Tier_0_Type", 1),
-                        ("VHC_FORMA_1", "packera_aurea__var_a", "Packera aurea", "Forma_Polymorphism", "Tier_0_Type", 1),
+                        ("VHC_TYPE_1", "packera_aurea__var_a", "Packera aurea", "Packera aurea var. a", "Candidate_Concept", "Tier_0_Type", 1),
+                        ("VHC_AUT_1", "packera_aurea__aut", "Packera aurea", "Packera aurea var. aurea", "Autonym_Control", "Tier_1_Gold", 0),
+                        ("VHC_HOM_1", "packera_aurea__hom", "Packera aurea", "Packera aurea", "Homotypic_Parent_Type", "Tier_0_Type", 1),
+                        ("VHC_FORMA_1", "packera_aurea__var_a", "Packera aurea", "Packera aurea f. x", "Forma_Polymorphism", "Tier_0_Type", 1),
                     ],
                 )
                 c_fwd.execute("ALTER TABLE vouchers ADD COLUMN countryCode TEXT;")
