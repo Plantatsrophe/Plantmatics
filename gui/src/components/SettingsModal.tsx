@@ -426,11 +426,20 @@ export function SettingsModal(props: SettingsModalProps) {
                   />
                 </label>
                 <label style={{ display: "grid", gap: 4 }}>
-                  <span className="muted">Curator ORCID iD</span>
+                  <span className="muted">Curator ORCID iD (optional)</span>
                   <input
                     className="input-ctrl mono-num"
                     value={props.curator.curatorOrcid}
                     onChange={(e) => props.onChangeCurator({ ...props.curator, curatorOrcid: e.target.value })}
+                  />
+                </label>
+                <label style={{ display: "grid", gap: 4 }}>
+                  <span className="muted">Herbarium / Institution Slip Header (optional)</span>
+                  <input
+                    className="input-ctrl"
+                    placeholder="e.g. UNIVERSITY OF NORTH CAROLINA HERBARIUM (NCU) | ANNOTATION SLIP"
+                    value={props.curator.herbariumHeader || ""}
+                    onChange={(e) => props.onChangeCurator({ ...props.curator, herbariumHeader: e.target.value })}
                   />
                 </label>
                 <label style={{ display: "grid", gap: 4 }}>

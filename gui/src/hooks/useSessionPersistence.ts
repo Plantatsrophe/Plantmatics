@@ -23,6 +23,9 @@ export interface StudySummary {
   bauplan_id: string;
   evolutionary_mode: string;
   intake_mode?: "online" | "local" | "hybrid";
+  determiner_name?: string;
+  determiner_orcid?: string;
+  herbarium_header?: string;
   study_dir: string;
   exports_dir: string;
   voucher_count: number;
@@ -72,6 +75,7 @@ const DEFAULT_SESSION: PersistedSession = {
   curator: {
     curatorName: "Brandon Fuller",
     curatorOrcid: "0000-0002-1234-5678",
+    herbariumHeader: "",
     vaultPassphrase: "HerbariumVault#2027",
   },
   activeStudy: null,
@@ -124,6 +128,12 @@ export function applyStudyToSession(prev: PersistedSession, study: StudySummary)
     activeBbox: Array.isArray(study.bbox) && study.bbox.length === 4 ? study.bbox : null,
     activeBauplanId: study.bauplan_id || prev.activeBauplanId,
     activeEvoMode: study.evolutionary_mode || prev.activeEvoMode,
+    curator: {
+      ...prev.curator,
+      curatorName: study.determiner_name?.trim() || prev.curator.curatorName,
+      curatorOrcid: study.determiner_orcid !== undefined ? study.determiner_orcid : prev.curator.curatorOrcid,
+      herbariumHeader: study.herbarium_header !== undefined ? study.herbarium_header : prev.curator.herbariumHeader,
+    },
   };
 }
 

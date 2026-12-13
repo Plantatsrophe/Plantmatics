@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
-import os
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
-from PIL import Image, ImageDraw, ImageFont
-
 from plantmatics.core.db.store.db import fetch_curatorial_actions, get_db_connection
 from plantmatics.core.runtime.io_utils import atomic_write_csv_rows
+from plantmatics.gui_backend.annotation_slip_renderer import render_archival_annotation_slips
 
 SYMBIOTA_DWC_COLS: Tuple[str, ...] = (
     "catalogNumber", "institutionCode", "sciname", "identifiedBy", "identifiedByID",
@@ -145,111 +143,10 @@ def export_herbarium_dwc_writeback(
     return {"portal": portal, "n_exported": len(out_rows), "output_path": str(out_p)}
 
 
-def _load_font(size: int, italic: bool = False, bold: bool = False) -> ImageFont.ImageFont:
-    candidates: List[str] = []
-    if italic:
-        candidates.extend([
-            "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Italic.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSerif-Italic.ttf",
-        ])
-    elif bold:
-        candidates.extend([
-            "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf",
-        ])
-    else:
-        candidates.extend([
-            "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-        ])
-    for fp in candidates:
-        if Path(fp).is_file():
-            try:
-                return ImageFont.truetype(fp, size=size)
-            except OSError:
-                continue
-    return ImageFont.load_default()
-
-
-def render_archival_annotation_slips(
-    entries: Sequence[Mapping[str, Any]],
-    *,
-    out_png_path: Optional[Union[str, Path]] = None,
-    out_pdf_path: Optional[Union[str, Path]] = None,
-    herbarium_header: str = "UNIVERSITY OF NORTH CAROLINA HERBARIUM (NCU) | ANNOTATION SLIP",
-    dpi: int = 300,
-) -> Dict[str, Any]:
-    """Render printable 300-DPI archival herbarium annotation slips as PNG and/or multi-page PDF."""
-    if not entries:
-        return {"n_slips": 0, "n_pages": 0, "png_paths": [], "pdf_path": None}
-
-    # Standard US Letter at 300 DPI: 2550 x 3300 px -> 2 cols x 5 rows = 10 archival slips per page
-    page_w, page_h = int(8.5 * dpi), int(11.0 * dpi)
-    margin_x, margin_y = int(0.45 * dpi), int(0.45 * dpi)
-    gap_x, gap_y = int(0.20 * dpi), int(0.18 * dpi)
-    cols, rows = 2, 5
-    slip_w = (page_w - 2 * margin_x - (cols - 1) * gap_x) // cols
-    slip_h = (page_h - 2 * margin_y - (rows - 1) * gap_y) // rows
-
-    f_hdr = _load_font(int(0.095 * dpi), bold=True)
-    f_tax = _load_font(int(0.155 * dpi), italic=True)
-    f_body = _load_font(int(0.105 * dpi))
-    f_small = _load_font(int(0.085 * dpi))
-
-    pages: List[Image.Image] = []
-    per_page = cols * rows
-    for p_start in range(0, len(entries), per_page):
-        chunk = entries[p_start : p_start + per_page]
-        canvas = Image.new("RGB", (page_w, page_h), (255, 255, 255))
-        draw = ImageDraw.Draw(canvas)
-        for idx, rec in enumerate(chunk):
-            r_i, c_i = divmod(idx, cols)
-            x0 = margin_x + c_i * (slip_w + gap_x)
-            y0 = margin_y + r_i * (slip_h + gap_y)
-            x1, y1 = x0 + slip_w, y0 + slip_h
-            draw.rectangle([x0, y0, x1, y1], fill=(252, 250, 244), outline=(45, 52, 58), width=3)
-            draw.line([x0 + 24, y0 + 78, x1 - 24, y0 + 78], fill=(140, 134, 122), width=2)
-            draw.text((x0 + 28, y0 + 24), herbarium_header[:62], fill=(35, 42, 48), font=f_hdr)
-
-            taxon = str(rec.get("species_standardized") or rec.get("scientificName") or "Unassigned").strip()
-            cat = str(rec.get("catalogNumber") or "").strip()
-            det_by = str(rec.get("curator_name") or rec.get("identifiedBy") or "").strip()
-            orcid = str(rec.get("curator_orcid") or "").strip()
-            dt = str(rec.get("dateIdentified") or rec.get("created_at_utc") or datetime.now(timezone.utc).strftime("%Y-%m-%d"))[:10]
-            note = str(rec.get("rationale") or rec.get("identificationRemarks") or "Integrative verification").strip()
-
-            draw.text((x0 + 28, y0 + 104), taxon[:46], fill=(18, 22, 26), font=f_tax)
-            draw.text((x0 + 28, y0 + 188), f"Det.: {det_by}" + (f"  (ORCID: {orcid})" if orcid else ""), fill=(28, 34, 40), font=f_body)
-            draw.text((x0 + 28, y0 + 236), f"Date: {dt}    Voucher: {cat}", fill=(28, 34, 40), font=f_body)
-            draw.text((x0 + 28, y0 + 292), f"Note: {note[:66]}", fill=(72, 78, 84), font=f_small)
-            draw.text((x0 + 28, y1 - 52), "Plantmatics Archival Verification Ledger", fill=(110, 118, 124), font=f_small)
-        pages.append(canvas)
-
-    png_paths: List[str] = []
-    if out_png_path is not None:
-        base_p = Path(out_png_path)
-        base_p.parent.mkdir(parents=True, exist_ok=True)
-        for pi, im in enumerate(pages):
-            target = base_p if len(pages) == 1 else base_p.with_name(f"{base_p.stem}_p{pi + 1}{base_p.suffix}")
-            tmp_p = target.parent / f"{target.name}.{os.getpid()}.tmp.png"
-            im.save(tmp_p, format="PNG", dpi=(dpi, dpi))
-            os.replace(tmp_p, target)
-            png_paths.append(str(target))
-
-    pdf_out_str: Optional[str] = None
-    if out_pdf_path is not None:
-        pdf_p = Path(out_pdf_path)
-        pdf_p.parent.mkdir(parents=True, exist_ok=True)
-        tmp_pdf = pdf_p.parent / f"{pdf_p.name}.{os.getpid()}.tmp.pdf"
-        pages[0].save(
-            tmp_pdf,
-            format="PDF",
-            resolution=float(dpi),
-            save_all=True,
-            append_images=pages[1:],
-        )
-        os.replace(tmp_pdf, pdf_p)
-        pdf_out_str = str(pdf_p)
-
-    return {"n_slips": len(entries), "n_pages": len(pages), "png_paths": png_paths, "pdf_path": pdf_out_str}
+__all__ = [
+    "SYMBIOTA_DWC_COLS",
+    "SPECIFY7_DWC_COLS",
+    "BRAHMS_DWC_COLS",
+    "export_herbarium_dwc_writeback",
+    "render_archival_annotation_slips",
+]

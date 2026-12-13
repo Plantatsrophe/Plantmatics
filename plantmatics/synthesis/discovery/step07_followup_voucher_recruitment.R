@@ -1,201 +1,28 @@
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 # Module: plantmatics/synthesis/discovery/step07_followup_voucher_recruitment.R
-# Unified Post-Delimitation Follow-Up Voucher Recruitment Engine (Phase C3 & Stage 6B).
-# Screens 100% of parent sheets (georeferenced + ungeoreferenced), empirical complex
-# peers, and non-taphonomic Phase A/B1 quarantines for newly delimited novel taxa,
-# resurrected/elevated Stage 6B names, and untypified Stage 6A segregates.
+# Conservative Post-Delimitation Follow-Up Voucher Recruitment Engine (Phase C3
+# & Stage 6B). Enforces:
+#   - Infraspecific varieties search ONLY Parent_Binomial + parent quarantines;
+#     species-rank novelties cap cross-species Complex_Peer at Manual Review.
+#   - Minority-bounded feature selection (<= 2 for low-N; <= min(8, floor(n1/3)))
+#     and multi-class minimax rival-congener competition with prevalence prior.
+#   - Zero hardcoded km caps: Zahn MST + Reverse-Jackknife (N >= 4) or exact
+#     EPA L4 + SGMC bedrock polygon containment (N < 4) intersected with joint
+#     climate + edaphic envelopes; no unsequenced disjunct High Confidence.
+#   - Ungeoreferenced sheets restricted to verified anchor counties; specialist
+#     & rival variety determinations protected unless G1 DNA overrides.
 # Pure POSIX ERE compliant (zero Perl escapes); bit-exact 1-vs-N parallel parity.
 # ==============================================================================
 
 if (!exists("compute_scale_free_spatial_eco_gate_r", mode = "function") && file.exists("plantmatics/synthesis/discovery/step07_scale_free_spatial_gate.R")) {
   source("plantmatics/synthesis/discovery/step07_scale_free_spatial_gate.R")
 }
+if (!exists(".rec_fit_shrinkage_cda", mode = "function") && file.exists("plantmatics/synthesis/discovery/step07_followup_cda_utils.R")) {
+  source("plantmatics/synthesis/discovery/step07_followup_cda_utils.R")
+}
 if (!exists("plantmatics_par_lapply", mode = "function") && file.exists("plantmatics/core/r_bridge/db_r_env_parallel.R")) {
   source("plantmatics/core/r_bridge/db_r_env_parallel.R")
-}
-
-.REC_MORPHO_BLOCKS <- list(
-  Basal_Outline_Topology = c(
-    "PC1", "PC2", "PC3", "PC4", "PC5", "PC6", "ECT_PC1", "ECT_PC2", "ECT_PC3", "ECT_PC4",
-    "aspect_ratio", "basal_cordate_index", "solidity", "margin_serration_index",
-    "petiole_to_blade_ratio", "log_centsize_mm", "sinus_indentation_ratio", "lateral_lobe_count",
-    "circularity", "blade_length_mm", "blade_width_mm"
-  ),
-  Vestiture_Photometry = c(
-    "blade_cie_l_q85_sheet_delta", "vest_white_wool_frac", "vest_wool_whiteness_idx",
-    "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta", "vest_gabor_fine"
-  ),
-  Vegetative_Habit = c("stolon_bridge_score", "root_spread_ar", "plant_height_cm", "petiole_length_mm", "plant_height_mm"),
-  Capitulum_Corymb = c("log1p_capitulum_count", "corymb_flatness_ratio", "involucre_height_mm", "phyllary_tip_melanism_l", "corymb_span_mm"),
-  Cauline_Ontogeny = c("dissection_index", "auriculate_clasping_score", "heteroblasty_ect_distance", "ontogeny_solidity_slope", "ontogeny_ar_slope")
-)
-
-.rec_select_features <- function(df, idx_tr) {
-  base_c <- unique(unlist(.REC_MORPHO_BLOCKS, use.names = FALSE))
-  micro_c <- grep("^micro_", names(df), value = TRUE)
-  all_c <- intersect(unique(c(base_c, micro_c)), names(df))
-  if ("plant_height_cm" %in% all_c && "plant_height_mm" %in% all_c) all_c <- setdiff(all_c, "plant_height_mm")
-  is_cal <- .rec_bool(df, "is_calibrated_mm", nrow(df))[idx_tr]
-  mm_c <- grep("_(mm|cm)$", all_c, value = TRUE)
-  cov_v <- numeric(0); denom <- max(1L, length(idx_tr))
-  for (cl in all_c) {
-    v <- suppressWarnings(as.numeric(df[[cl]][idx_tr]))
-    if (cl %in% mm_c) v[!is_cal] <- NA_real_
-    f <- v[is.finite(v)]
-    if (length(f) >= max(4L, ceiling(0.25 * denom)) && isTRUE(stats::sd(f) > 1e-6)) cov_v[cl] <- length(f) / denom
-  }
-  max_p <- max(2L, min(18L, floor(length(idx_tr) / 2L)))
-  if (length(cov_v) <= max_p) return(names(cov_v))
-  names(sort(cov_v, decreasing = TRUE))[seq_len(max_p)]
-}
-
-.rec_build_X <- function(df, cols) {
-  is_cal <- .rec_bool(df, "is_calibrated_mm", nrow(df))
-  mm_c <- grep("_(mm|cm)$", cols, value = TRUE)
-  X <- matrix(NA_real_, nrow = nrow(df), ncol = length(cols), dimnames = list(NULL, cols))
-  for (j in seq_along(cols)) {
-    v <- suppressWarnings(as.numeric(df[[cols[j]]]))
-    if (cols[j] %in% mm_c) v[!is_cal] <- NA_real_
-    X[, j] <- v
-  }
-  X
-}
-
-.rec_fit_shrinkage_cda <- function(X_tr, y_tr, X_pool_ref = NULL) {
-  p <- ncol(X_tr); Z <- X_tr
-  meds <- numeric(p); sds <- numeric(p)
-  for (j in seq_len(p)) {
-    vj <- Z[, j]; ok <- is.finite(vj)
-    meds[j] <- if (any(ok)) stats::median(vj[ok]) else 0.0
-    sj <- if (sum(ok) >= 2L) stats::sd(vj[ok]) else 1.0
-    sds[j] <- if (is.finite(sj) && sj > 1e-6) sj else 1.0
-    Z[!ok, j] <- meds[j]; Z[, j] <- (Z[, j] - meds[j]) / sds[j]
-  }
-  i0 <- which(y_tr == 0L); i1 <- which(y_tr == 1L)
-  n0 <- length(i0); n1 <- length(i1)
-  Z0 <- Z[i0, , drop = FALSE]; Z1 <- Z[i1, , drop = FALSE]
-  m1 <- colMeans(Z1)
-  # Robust 50%-breakdown PU purification of parent class 0 against misfiled segregate contamination
-  m0_med <- apply(Z0, 2L, stats::median)
-  sc0 <- pmax(apply(Z0, 2L, function(v) 1.4826 * stats::mad(v, constant = 1.0)), 0.15)
-  d0_rob <- rowMeans((sweep(Z0, 2L, m0_med, "-") / rep(sc0, each = n0))^2)
-  d1_rob <- rowMeans((sweep(Z0, 2L, m1, "-") / rep(sc0, each = n0))^2)
-  w0 <- ifelse(d1_rob < d0_rob, 0.02, 1.0 / (1.0 + pmax(0.0, d0_rob - 2.0) / 4.0))
-  if (sum(w0) <= 1e-6) w0 <- rep(1.0, n0)
-  w0 <- w0 / sum(w0)
-  m0 <- as.numeric(crossprod(w0, Z0))
-  Z0c <- sweep(Z0, 2L, m0, "-")
-  S0 <- if (n0 >= 2L) crossprod(Z0c * sqrt(w0)) / max(0.25, 1.0 - sum(w0^2)) else diag(1.0, p)
-  S1 <- if (n1 >= 2L) stats::cov(Z1) else S0
-  if (n1 < 8L && !is.null(X_pool_ref) && nrow(X_pool_ref) >= 10L) {
-    Zp <- X_pool_ref
-    for (j in seq_len(p)) { bad <- !is.finite(Zp[, j]); if (any(bad)) Zp[bad, j] <- meds[j]; Zp[, j] <- (Zp[, j] - meds[j]) / sds[j] }
-    S_ref <- stats::cov(Zp)
-    w_a <- max(0.0, min(0.7, (n1 - 1.0) / 8.0))
-    Sp <- (1.0 - w_a) * (0.80 * S0 + 0.20 * S_ref) + w_a * S1
-  } else {
-    Sp <- 0.5 * (S0 + S1)
-  }
-  Sp[!is.finite(Sp)] <- 0.0
-  lam <- min(0.65, max(0.12, as.numeric(p) / max(4.0, as.numeric(n0 + n1 - 2L))))
-  d_sp <- diag(Sp); d_sp[!is.finite(d_sp) | d_sp < 1e-5] <- 1.0
-  Sigma <- (1.0 - lam) * Sp + lam * diag(d_sp, nrow = p)
-  Sigma_inv <- tryCatch(solve(Sigma), error = function(e) MASS::ginv(Sigma))
-  scale_n1 <- if (n1 < 8L) (1.0 + 1.0 / max(1.0, as.numeric(n1))) else 1.0
-  list(meds = meds, sds = sds, m0 = m0, m1 = m1, Sigma_inv = Sigma_inv, scale_n1 = scale_n1, p = p, n1 = n1)
-}
-
-.rec_pred_shrinkage_cda <- function(mdl, X_te) {
-  p <- mdl$p; Z <- X_te
-  for (j in seq_len(p)) {
-    bad <- !is.finite(Z[, j]); if (any(bad)) Z[bad, j] <- mdl$meds[j]
-    Z[, j] <- (Z[, j] - mdl$meds[j]) / mdl$sds[j]
-  }
-  d0 <- sweep(Z, 2L, mdl$m0, "-"); d1 <- sweep(Z, 2L, mdl$m1, "-")
-  d2_0 <- pmax(0.0, rowSums((d0 %*% mdl$Sigma_inv) * d0))
-  d2_1 <- pmax(0.0, rowSums((d1 %*% mdl$Sigma_inv) * d1)) / mdl$scale_n1
-  logit_v <- pmax(-25.0, pmin(25.0, 0.5 * (d2_0 - d2_1)))
-  prob1 <- 1.0 / (1.0 + exp(-logit_v))
-  bf10 <- pmin(9999.0, prob1 / pmax(1e-6, 1.0 - prob1))
-  list(prob = prob1, bf = bf10, score = logit_v, d2_parent = d2_0, d2_target = d2_1)
-}
-
-.rec_deme_blocks <- function(df, idx) {
-  lat <- .rec_num(df, c("decimalLatitude", "latitude"), nrow(df))[idx]
-  lon <- .rec_num(df, c("decimalLongitude", "longitude"), nrow(df))[idx]
-  exs <- .rec_chr(df, c("exsiccatae_key", "catalogNumber"), nrow(df))[idx]
-  ok <- is.finite(lat) & is.finite(lon)
-  blk <- paste0("EXS_", exs)
-  if (any(ok)) blk[ok] <- sprintf("G_%d_%d", round(lat[ok] / 0.14), round(lon[ok] / 0.14))
-  blk
-}
-
-.rec_is_protected_type <- function(df) {
-  n <- nrow(df)
-  is_t <- .rec_bool(df, "is_type_specimen", n)
-  ts <- tolower(.rec_chr(df, c("type_status"), n))
-  is_t <- is_t | grepl("holotype|isotype|lectotype|neotype|syntype|epitype|type", ts)
-  tier <- .rec_chr(df, c("determiner_tier"), n)
-  is_t <- is_t | (tier == "Tier_0_Type")
-  st <- .rec_chr(df, c("concept_synonymy_status"), n)
-  is_t & !(st %in% c("Putative_Novel_Query", "Novel_Query"))
-}
-
-score_stage6b_postverdict_determinations_r <- function(
-  df, pu_part, idx_tr, y_tr, oof_d2, pr_all, oof_prob,
-  focal_taxon, target_name, verdict, concept_row, n_feats = 4L
-) {
-  n <- nrow(df)
-  cat_v <- .rec_chr(df, c("catalogNumber"), n)
-  pid_v <- if ("plant_individual_id" %in% names(df)) suppressWarnings(as.integer(df$plant_individual_id)) else rep(0L, n)
-  pid_v[is.na(pid_v)] <- 0L
-  prot_t <- .rec_is_protected_type(df)
-  excl_cats <- unique(c(cat_v[pu_part$idx_cand], pu_part$hom_type_cats, pu_part$post_pub_aut_cats))
-  cand_pool <- which(!(cat_v %in% excl_cats) & !prot_t)
-  if (length(cand_pool) == 0L) return(data.frame())
-
-  prob_eff <- as.numeric(pr_all$prob_cand); d2_eff <- as.numeric(pr_all$d2_cand)
-  if (!is.null(oof_prob) && length(oof_prob) == length(idx_tr)) {
-    ok_oof <- is.finite(oof_prob); prob_eff[idx_tr[ok_oof]] <- oof_prob[ok_oof]
-  }
-  if (!is.null(oof_d2) && length(oof_d2) == length(idx_tr)) {
-    ok_d2 <- is.finite(oof_d2); d2_eff[idx_tr[ok_d2]] <- oof_d2[ok_d2]
-  }
-
-  q90_d2 <- stats::quantile(oof_d2[y_tr == 1L & is.finite(oof_d2)], probs = 0.90, na.rm = TRUE, names = FALSE)
-  if (!is.finite(q90_d2)) q90_d2 <- stats::qchisq(0.90, df = max(2L, as.integer(n_feats)))
-  p_c <- prob_eff[cand_pool]; d2_c <- d2_eff[cand_pool]
-  sp_gate <- compute_scale_free_spatial_eco_gate_r(
-    df, pu_part$idx_cand, cand_pool,
-    proto_regs = .rec_parse_set(if ("protologue_ecoregions" %in% names(concept_row)) concept_row$protologue_ecoregions[1L] else ""),
-    morph_hit_mask = is.finite(p_c) & (p_c >= 0.75)
-  )
-  bf_c <- pmin(9999.0, p_c / pmax(1e-6, 1.0 - p_c))
-  hit_loc <- which(is.finite(p_c) & p_c >= 0.90 & bf_c >= 10.0 & is.finite(d2_c) & d2_c <= q90_d2 &
-                   (!sp_gate$is_spatial_disjunct | sp_gate$corroborated_disjunct))
-  if (length(hit_loc) == 0L) return(data.frame())
-  hit_i <- cand_pool[hit_loc]
-
-  keep_h <- vapply(seq_along(hit_i), function(hi) {
-    sibs <- which(cat_v == cat_v[hit_i[hi]] & pid_v != pid_v[hit_i[hi]])
-    !(length(sibs) > 0L && any(is.finite(prob_eff[sibs]) & prob_eff[sibs] < 0.50))
-  }, logical(1L))
-  hit_i <- hit_i[keep_h]; hit_loc <- hit_loc[keep_h]
-  if (length(hit_i) == 0L) return(data.frame())
-
-  data.frame(
-    catalogNumber = cat_v[hit_i], plant_individual_id = pid_v[hit_i],
-    institutionCode = .rec_chr(df, c("institutionCode"), n)[hit_i],
-    parent_species = rep(as.character(focal_taxon), length(hit_i)),
-    recommended_infraspecific_taxon = rep(as.character(target_name), length(hit_i)),
-    taxonomic_verdict = rep(as.character(verdict), length(hit_i)),
-    posterior_prob = round(prob_eff[hit_i], 4), bf_target_vs_given = round(bf_c[hit_loc], 3),
-    conformal_mahal_d2 = round(d2_eff[hit_i], 3), conformal_threshold_90 = round(q90_d2, 3),
-    spatial_gate_status = sp_gate$spatial_status[hit_loc],
-    stateProvince = .rec_chr(df, c("stateProvince"), n)[hit_i],
-    county = .rec_chr(df, c("county"), n)[hit_i], stringsAsFactors = FALSE
-  )
 }
 
 .rec_empty_queue <- function() {
@@ -217,7 +44,7 @@ score_stage6b_postverdict_determinations_r <- function(
 }
 
 run_followup_voucher_recruitment_r <- function(
-  master_df, concepts_df, complex_peers_df = NULL, quarantine_df = NULL, seed = 42L
+  master_df, concepts_df, complex_peers_df = NULL, quarantine_df = NULL, rival_vhc_df = NULL, seed = 42L
 ) {
   empty_q <- .rec_empty_queue()
   if (!is.data.frame(master_df) || nrow(master_df) == 0L || !is.data.frame(concepts_df) || nrow(concepts_df) == 0L) {
@@ -268,7 +95,9 @@ run_followup_voucher_recruitment_r <- function(
   sens_v <- .rec_bool(df_all, "is_sensitive_locality", n)
   inst_v <- .rec_chr(df_all, c("institutionCode"), n)
   st_v <- .rec_chr(df_all, c("stateProvince"), n); cty_v <- .rec_chr(df_all, c("county"), n)
+  ck_v <- .rec_county_key(st_v, cty_v)
   rec_by_v <- .rec_chr(df_all, c("recordedBy"), n); rec_no_v <- .rec_chr(df_all, c("recordNumber"), n)
+  dup_v <- .rec_dup_keys(df_all)
 
   peer_map <- list()
   if (is.data.frame(complex_peers_df) && nrow(complex_peers_df) > 0L &&
@@ -279,6 +108,7 @@ run_followup_voucher_recruitment_r <- function(
     }
   }
   all_anchor_cats <- unique(unlist(lapply(seq_len(nrow(concepts_df)), function(i) .rec_parse_set(concepts_df$anchor_catalog_numbers[i]))))
+  has_rvhc <- is.data.frame(rival_vhc_df) && nrow(rival_vhc_df) > 0L && all(c("catalogNumber", "concept_id", "parent_species", "assignment_role") %in% names(rival_vhc_df))
 
   eval_one <- function(ci) {
     had_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
@@ -299,25 +129,74 @@ run_followup_voucher_recruitment_r <- function(
     aut_cats <- .rec_parse_set(if ("post_pub_autonym_catalog_numbers" %in% names(cr)) cr$post_pub_autonym_catalog_numbers[1L] else "")
     ent_cyto <- if ("entity_cytotype" %in% names(cr)) suppressWarnings(as.integer(gsub("[^0-9]", "", .rec_nz(cr$entity_cytotype[1L])))) else NA_integer_
 
+    is_infrasp <- grepl("variety|infraspecific|subspecies", verd, ignore.case = TRUE) || grepl("[[:space:]]var\\.[[:space:]]|[[:space:]]subsp\\.[[:space:]]", f_name)
     idx_anc <- which(cat_v %in% anc_cats)
-    rival_cats <- setdiff(all_anchor_cats, anc_cats)
-    idx_par <- which(sp_v == par_sp & !is_quar & !is_taph & !(cat_v %in% c(anc_cats, rival_cats)))
+    anc_gath_keys <- unique(ifelse(nzchar(dup_v[idx_anc]), dup_v[idx_anc], cat_v[idx_anc]))
+    is_low_n <- (length(idx_anc) < 5L) || (length(anc_gath_keys) < 3L)
+
+    rival_var_groups <- list(); rival_var_cats <- character(0); rival_var_spec_cats <- character(0); rival_var_counties <- character(0)
+    if (has_rvhc) {
+      sub_rv <- rival_vhc_df[.rec_nz(rival_vhc_df$parent_species) == par_sp, , drop = FALSE]
+      if (nrow(sub_rv) > 0L) {
+        r_role <- .rec_nz(sub_rv$assignment_role); r_cid <- .rec_nz(sub_rv$concept_id)
+        r_cat <- .rec_nz(sub_rv$catalogNumber)
+        r_tier <- if ("authority_tier" %in% names(sub_rv)) .rec_nz(sub_rv$authority_tier) else rep("", nrow(sub_rv))
+        r_recog <- if ("is_recognized_rival" %in% names(sub_rv)) isTRUE_vec(sub_rv$is_recognized_rival) else rep(TRUE, nrow(sub_rv))
+        aut_cats <- unique(c(aut_cats, r_cat[r_role %in% c("Autonym_Control", "Homotypic_Parent_Type")]))
+        is_rvar <- (r_role == "Candidate_Concept") & (r_cid != cid) & nzchar(r_cid) & r_recog
+        if (any(is_rvar)) {
+          rival_var_cats <- unique(r_cat[is_rvar])
+          rival_var_spec_cats <- unique(r_cat[is_rvar & (r_tier %in% c("Tier_0_Type", "Tier_1_Gold", "Tier_1b_Author_Hypothesis"))])
+          for (rc_id in unique(r_cid[is_rvar])) {
+            rc_idx <- which(cat_v %in% r_cat[is_rvar & r_cid == rc_id])
+            if (length(rc_idx) >= 3L) rival_var_groups[[paste0("Var:", rc_id)]] <- rc_idx
+            rival_var_counties <- unique(c(rival_var_counties, ck_v[rc_idx][nzchar(ck_v[rc_idx])]))
+          }
+        }
+      }
+    }
+    for (j_c in setdiff(seq_len(nrow(concepts_df)), ci)) {
+      if (.rec_nz(concepts_df$parent_species[j_c]) == par_sp) {
+        jc_cats <- .rec_parse_set(concepts_df$anchor_catalog_numbers[j_c])
+        jc_idx <- which(cat_v %in% jc_cats)
+        rival_var_cats <- unique(c(rival_var_cats, jc_cats))
+        rival_var_counties <- unique(c(rival_var_counties, ck_v[jc_idx][nzchar(ck_v[jc_idx])]))
+        if (length(jc_idx) >= 3L) rival_var_groups[[paste0("Concept:", .rec_nz(concepts_df$concept_id[j_c]))]] <- jc_idx
+      }
+    }
+
+    rival_excl <- unique(c(anc_cats, setdiff(all_anchor_cats, anc_cats), rival_var_cats))
+    idx_par <- which(sp_v == par_sp & !is_quar & !is_taph & !(cat_v %in% rival_excl))
     if (length(idx_anc) < 2L || length(idx_par) < 4L) return(list(q = empty_q, n_screened = 0L))
 
     peers <- setdiff(unique(c(peer_map[[par_sp]], .rec_parse_set(if ("complex_peer_species" %in% names(cr)) cr$complex_peer_species[1L] else ""))), c("", par_sp))
-    idx_peer <- which((sp_v %in% peers) & !is_quar & !is_taph & !(cat_v %in% c(anc_cats, rival_cats)))
-    idx_quar <- which(is_quar & !is_taph & (sp_v %in% c(par_sp, peers, "", "Unknown", "Unassigned_Packera")) & !(cat_v %in% c(anc_cats, rival_cats)))
-    cand_pool <- unique(c(idx_par, idx_peer, idx_quar))
+    # Infraspecific taxa strictly search Parent_Binomial + parent quarantines (zero Complex_Peer)
+    idx_peer <- if (is_infrasp) integer(0) else which((sp_v %in% peers) & !is_quar & !is_taph & !(cat_v %in% anc_cats))
+    quar_sp_allow <- if (is_infrasp) c(par_sp, "", "Unknown", "Unassigned_Packera") else c(par_sp, peers, "", "Unknown", "Unassigned_Packera")
+    idx_quar <- which(is_quar & !is_taph & (sp_v %in% quar_sp_allow) & !(cat_v %in% anc_cats))
+    idx_rvar_audit <- which(sp_v == par_sp & !is_quar & !is_taph & (cat_v %in% rival_var_cats) & !(cat_v %in% anc_cats))
+    cand_pool <- unique(c(idx_par, idx_peer, idx_quar, idx_rvar_audit))
     cand_pool <- cand_pool[!(prot_type_v[cand_pool] & !(cat_v[cand_pool] %in% own_typ_cats))]
     if (length(cand_pool) == 0L) return(list(q = empty_q, n_screened = 0L))
 
-    idx_tr <- c(idx_par, idx_anc); y_tr <- c(rep(0L, length(idx_par)), rep(1L, length(idx_anc)))
-    feat_cols <- .rec_select_features(df_all, idx_tr)
+    feat_cols <- .rec_select_features(df_all, idx_par, idx_anc, is_low_n = is_low_n)
     if (length(feat_cols) < 2L) return(list(q = empty_q, n_screened = length(cand_pool)))
 
     X_all <- .rec_build_X(df_all, feat_cols)
+    idx_tr <- c(idx_par, idx_anc); y_tr <- c(rep(0L, length(idx_par)), rep(1L, length(idx_anc)))
     X_tr <- X_all[idx_tr, , drop = FALSE]
-    X_ref_pool <- X_all[!is_quar & !is_taph & !(cat_v %in% anc_cats), , drop = FALSE]
+    ref_mask <- !is_quar & !is_taph & !(cat_v %in% anc_cats) & nzchar(sp_v)
+    X_ref_pool <- X_all[ref_mask, , drop = FALSE]
+    sp_ref_pool <- sp_v[ref_mask]
+
+    # Build multi-class rival centroid matrices (rival varieties of parent + all accepted congeners)
+    rival_X_list <- list()
+    for (rn in names(rival_var_groups)) rival_X_list[[rn]] <- X_all[rival_var_groups[[rn]], , drop = FALSE]
+    other_sps <- setdiff(unique(sp_v[!is_quar & !is_taph & nzchar(sp_v)]), c(par_sp, "Packera sp. nov.", "Unknown", "Unassigned_Packera"))
+    for (osp in other_sps) {
+      oi <- which(sp_v == osp & !is_quar & !is_taph & !(cat_v %in% anc_cats))
+      if (length(oi) >= 4L) rival_X_list[[paste0("Sp:", osp)]] <- X_all[oi, , drop = FALSE]
+    }
 
     blks <- .rec_deme_blocks(df_all, idx_tr)
     u_b0 <- unique(blks[y_tr == 0L]); u_b1 <- unique(blks[y_tr == 1L])
@@ -326,24 +205,30 @@ run_followup_voucher_recruitment_r <- function(
     f_b1 <- stats::setNames(((seq_along(u_b1) - 1L) %% k_f) + 1L, u_b1)
     fold_id <- ifelse(y_tr == 0L, f_b0[blks], f_b1[blks])
 
-    oof_prob <- rep(NA_real_, length(idx_tr)); oof_bf <- rep(NA_real_, length(idx_tr)); oof_d2 <- rep(NA_real_, length(idx_tr))
+    oof_prob <- rep(NA_real_, length(idx_tr)); oof_bf <- rep(NA_real_, length(idx_tr))
+    oof_d2 <- rep(NA_real_, length(idx_tr)); oof_d2_riv <- rep(NA_real_, length(idx_tr))
     for (fk in seq_len(k_f)) {
       te <- which(fold_id == fk); tr <- which(fold_id != fk)
       if (length(te) == 0L || sum(y_tr[tr] == 1L) < 1L || sum(y_tr[tr] == 0L) < 2L) next
-      pf <- .rec_pred_shrinkage_cda(.rec_fit_shrinkage_cda(X_tr[tr, , drop = FALSE], y_tr[tr], X_pool_ref = X_ref_pool), X_tr[te, , drop = FALSE])
-      oof_prob[te] <- pf$prob; oof_bf[te] <- pf$bf; oof_d2[te] <- pf$d2_target
+      pf <- .rec_pred_shrinkage_cda(.rec_fit_shrinkage_cda(X_tr[tr, , drop = FALSE], y_tr[tr], X_pool_ref = X_ref_pool, sp_pool_ref = sp_ref_pool, rival_X_list = rival_X_list), X_tr[te, , drop = FALSE])
+      oof_prob[te] <- pf$prob; oof_bf[te] <- pf$bf; oof_d2[te] <- pf$d2_target; oof_d2_riv[te] <- pf$d2_best_rival
     }
-    full_m <- .rec_fit_shrinkage_cda(X_tr, y_tr, X_pool_ref = X_ref_pool)
+    full_m <- .rec_fit_shrinkage_cda(X_tr, y_tr, X_pool_ref = X_ref_pool, sp_pool_ref = sp_ref_pool, rival_X_list = rival_X_list)
     full_p <- .rec_pred_shrinkage_cda(full_m, X_all[cand_pool, , drop = FALSE])
 
-    prob_c <- full_p$prob; bf_c <- full_p$bf; d2_c <- full_p$d2_target
+    prob_c <- full_p$prob; bf_c <- full_p$bf; d2_c <- full_p$d2_target; d2_riv_c <- full_p$d2_best_rival
     in_tr_m <- match(cand_pool, idx_tr)
     has_oof <- !is.na(in_tr_m) & is.finite(oof_prob[in_tr_m])
-    prob_c[has_oof] <- oof_prob[in_tr_m[has_oof]]; bf_c[has_oof] <- oof_bf[in_tr_m[has_oof]]; d2_c[has_oof] <- oof_d2[in_tr_m[has_oof]]
+    prob_c[has_oof] <- oof_prob[in_tr_m[has_oof]]; bf_c[has_oof] <- oof_bf[in_tr_m[has_oof]]
+    d2_c[has_oof] <- oof_d2[in_tr_m[has_oof]]; d2_riv_c[has_oof] <- pmin(d2_riv_c[has_oof], oof_d2_riv[in_tr_m[has_oof]])
 
+    p_dim <- length(feat_cols)
+    chi75 <- as.numeric(stats::qchisq(0.75, df = p_dim))
+    chi80 <- as.numeric(stats::qchisq(0.80, df = p_dim))
+    chi90 <- as.numeric(stats::qchisq(0.90, df = p_dim))
     anc_d2_oof <- oof_d2[y_tr == 1L & is.finite(oof_d2)]
-    q90_d2 <- if (length(anc_d2_oof) >= 5L) as.numeric(stats::quantile(anc_d2_oof, probs = 0.90, na.rm = TRUE, names = FALSE)) else as.numeric(stats::qchisq(0.90, df = length(feat_cols))) * full_m$scale_n1
-    q95_d2 <- max(q90_d2, as.numeric(stats::qchisq(0.95, df = length(feat_cols))) * full_m$scale_n1)
+    q_core <- if (!is_low_n && length(anc_d2_oof) >= 5L) min(as.numeric(stats::quantile(anc_d2_oof, probs = 0.75, na.rm = TRUE, names = FALSE)), chi80) else chi75
+    q_rev <- if (!is_low_n && length(anc_d2_oof) >= 5L) min(as.numeric(stats::quantile(anc_d2_oof, probs = 0.90, na.rm = TRUE, names = FALSE)), chi90) else chi90
 
     is_g1 <- g_tier_v[cand_pool] %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate")
     g1_confirms <- is_g1 & is.finite(g_prob_v[cand_pool]) & (g_prob_v[cand_pool] >= 0.90) &
@@ -351,10 +236,13 @@ run_followup_voucher_recruitment_r <- function(
     g1_conflict <- is_g1 & is.finite(g_prob_v[cand_pool]) & (g_prob_v[cand_pool] >= 0.90) & !g1_confirms & nzchar(g_pred_v[cand_pool])
     cyto_conflict <- is.finite(ent_cyto) & is.finite(pl_v[cand_pool]) & (pl_v[cand_pool] != ent_cyto)
 
+    anc_dup_set <- unique(dup_v[idx_anc][nzchar(dup_v[idx_anc])])
+    is_iso_dup <- nzchar(dup_v[cand_pool]) & (dup_v[cand_pool] %in% anc_dup_set)
+
     sp_gate <- compute_scale_free_spatial_eco_gate_r(
       df_all, idx_anc, cand_pool, geno_g1_confirms = g1_confirms,
       proto_regs = .rec_parse_set(if ("protologue_ecoregions" %in% names(cr)) cr$protologue_ecoregions[1L] else ""),
-      morph_hit_mask = is.finite(prob_c) & (prob_c >= 0.75)
+      morph_hit_mask = is.finite(prob_c) & (prob_c >= 0.80) & (d2_c < d2_riv_c)
     )
     src_pool <- ifelse(cand_pool %in% idx_quar, "Quarantined_NonTaphonomic", ifelse(cand_pool %in% idx_peer, "Complex_Peer", "Parent_Binomial"))
 
@@ -367,21 +255,48 @@ run_followup_voucher_recruitment_r <- function(
     keep_rows <- list()
     for (k in seq_along(cand_pool)) {
       if (g1_conflict[k] || cyto_conflict[k]) next
-      pk <- prob_c[k]; bfk <- bf_c[k]; d2k <- d2_c[k]
-      if (!is.finite(pk) || pk < 0.75) next
+      pk <- prob_c[k]; bfk <- bf_c[k]; d2k <- d2_c[k]; d2rk <- d2_riv_c[k]
+      if (!is.finite(pk) || !is.finite(d2k) || !is.finite(d2rk)) next
+      if (d2k >= d2rk || pk < 0.80) next
       ri <- cand_pool[k]
-      is_gold <- (tier_v[ri] == "Tier_1_Gold")
-      gold_conflict <- is_gold && ((cat_v[ri] %in% aut_cats) || (src_pool[k] == "Complex_Peer")) && !g1_confirms[k]
-      is_mixed <- (mr_stat[k] == "Mixed_Mount_Partial_Annotation")
-      uncorr_disj <- isTRUE(sp_gate$is_spatial_disjunct[k]) && !isTRUE(sp_gate$corroborated_disjunct[k])
-      eco_bad <- is.finite(sp_gate$edaphic_z[k]) && (sp_gate$edaphic_z[k] > 3.5) && !g1_confirms[k]
+      st_sp <- sp_gate$spatial_status[k]
+      # Drop ungeoreferenced sheets outside anchor counties & ecologically discordant disjunctions
+      if (st_sp == "Ungeoreferenced_Outside_Anchor_County" && !g1_confirms[k] && !is_iso_dup[k]) next
+      if (st_sp == "Uncorroborated_Spatial_Disjunction" && !g1_confirms[k]) next
 
-      high_ok <- (pk >= 0.90) && (bfk >= 10.0) && (d2k <= q90_d2) && !gold_conflict && !is_mixed && !uncorr_disj && !eco_bad
-      cand_ok <- (pk >= 0.75) && ((bfk >= 3.0 && d2k <= q95_d2) || pk >= 0.90)
+      is_spec <- tier_v[ri] %in% c("Tier_1_Gold", "Tier_1b_Author_Hypothesis")
+      has_rival_lbl <- (cat_v[ri] %in% aut_cats) || (cat_v[ri] %in% rival_var_cats) || (src_pool[k] == "Complex_Peer")
+      gold_conflict <- is_spec && has_rival_lbl && !g1_confirms[k]
+      rival_lbl_conflict <- (cat_v[ri] %in% rival_var_cats) && !g1_confirms[k]
+      is_mixed <- (mr_stat[k] == "Mixed_Mount_Partial_Annotation")
+      cty_has_rival <- nzchar(ck_v[ri]) && (ck_v[ri] %in% rival_var_counties)
+      eco_str_ok <- isTRUE(sp_gate$eco_strict_ok[k])
+      eco_rev_ok <- isTRUE(sp_gate$eco_envelope_ok[k]) || (st_sp == "Ungeoreferenced_Anchor_County")
+
+      # Conservative High-Confidence Paths (zero cross-species, zero unsequenced disjuncts)
+      base_hi_guard <- (src_pool[k] != "Complex_Peer") && !gold_conflict && !rival_lbl_conflict && !is_mixed
+      morph_hi_std <- (pk >= 0.95) && (bfk >= 20.0) && (d2k <= q_core) && (d2k <= 0.50 * d2rk)
+      morph_hi_ext <- (pk >= 0.98) && (bfk >= 50.0) && (d2k <= q_core) && (d2k <= 0.40 * d2rk)
+      path_a_dna_dup <- (g1_confirms[k] || is_iso_dup[k]) && (pk >= 0.85) && (st_sp == "Ungeoreferenced_Anchor_County" || eco_str_ok)
+      path_b_geo <- (st_sp == "Within_Scale_Free_Envelope") && eco_str_ok && (if (is_low_n) morph_hi_ext else morph_hi_std)
+      path_c_cty <- (st_sp == "Ungeoreferenced_Anchor_County") && !cty_has_rival && morph_hi_ext
+
+      high_ok <- base_hi_guard && (path_a_dna_dup || path_b_geo || path_c_cty)
+      cand_ok <- (pk >= 0.80) && (bfk >= 4.0) && (d2k <= q_rev) && eco_rev_ok &&
+        (st_sp %in% c("Within_Scale_Free_Envelope", "Corroborated_Disjunct_Deme", "Ungeoreferenced_Anchor_County"))
       if (!high_ok && !cand_ok) next
 
-      reasons <- c(if (gold_conflict) "Audit_Only_Gold_Conflict", if (uncorr_disj) "Disjunct_Range_Extension_Review",
-                   if (is_mixed) "Mixed_Mount_Partial_Annotation", if (eco_bad) "Edaphic_Envelope_Review")
+      reasons <- c(
+        if (src_pool[k] == "Complex_Peer") "Cross_Species_Complex_Peer_Review",
+        if (gold_conflict) "Audit_Only_Gold_Conflict",
+        if (rival_lbl_conflict && !gold_conflict) "Rival_Variety_Label_Conflict",
+        if (st_sp == "Corroborated_Disjunct_Deme") "Disjunct_Range_Extension_Review",
+        if (st_sp == "Ungeoreferenced_Anchor_County" && cty_has_rival) "Rival_Variety_Sympatric_County",
+        if (st_sp == "Ungeoreferenced_Anchor_County" && !cty_has_rival && !high_ok) "Ungeoreferenced_Anchor_County_Bench_Verify",
+        if (is_mixed) "Mixed_Mount_Partial_Annotation",
+        if (!eco_str_ok && st_sp != "Ungeoreferenced_Anchor_County") "Eco_Climate_Margin_Review",
+        if (is_low_n && !high_ok) "Small_N_Anchor_Strict_Margin"
+      )
       keep_rows[[length(keep_rows) + 1L]] <- data.frame(
         concept_id = cid, source_stage = s_stage, target_taxon_label = t_lbl,
         formal_or_provisional_name = if (nzchar(f_name)) f_name else t_lbl,
@@ -389,11 +304,11 @@ run_followup_voucher_recruitment_r <- function(
         catalogNumber = cat_v[ri], plant_individual_id = pid_v[ri], institutionCode = inst_v[ri],
         original_taxon = sp_v[ri], determiner_tier = tier_v[ri], source_pool = src_pool[k],
         annotation_tier = if (high_ok) "High_Confidence_Annotation_Reassign" else "Candidate_Paratype_Manual_Review",
-        review_reason = if (high_ok) "All_Gates_Passed" else if (length(reasons) > 0L) paste(reasons, collapse = ";") else "Moderate_Posterior_or_Conformal_Margin",
+        review_reason = if (high_ok) "All_Gates_Passed" else if (length(reasons) > 0L) paste(unique(reasons), collapse = ";") else "Moderate_Posterior_or_Conformal_Margin",
         multiramet_sheet_status = mr_stat[k], oof_posterior_prob = round(pk, 4), bf_target_vs_given = round(bfk, 3),
-        conformal_mahal_d2 = round(d2k, 3), conformal_threshold_90 = round(q90_d2, 3),
+        conformal_mahal_d2 = round(d2k, 3), conformal_threshold_90 = round(q_core, 3),
         min_anchor_dist_km = sp_gate$min_d_km[k], adaptive_radius_km = sp_gate$adaptive_radius_km,
-        spatial_gate_mode = sp_gate$gate_mode, spatial_gate_status = sp_gate$spatial_status[k],
+        spatial_gate_mode = sp_gate$gate_mode, spatial_gate_status = st_sp,
         local_cluster_gatherings = sp_gate$local_cluster_gatherings[k], edaphic_z = sp_gate$edaphic_z[k],
         clim_z = sp_gate$clim_z[k], enter_verified_eoo = isTRUE(high_ok) && !cent_v[ri] && is.finite(lat_v[ri]) && is.finite(lon_v[ri]),
         decimalLatitude = lat_v[ri], decimalLongitude = lon_v[ri], is_centroid_or_inst_coord = cent_v[ri],
@@ -430,7 +345,7 @@ run_followup_voucher_recruitment_r <- function(
       n_high_confidence = sum(sub_q$annotation_tier == "High_Confidence_Annotation_Reassign"),
       n_manual_review = sum(sub_q$annotation_tier == "Candidate_Paratype_Manual_Review"),
       n_disjunct_review = sum(grepl("Disjunct_Range_Extension_Review", sub_q$review_reason)),
-      n_county_only_recruits = sum(sub_q$annotation_tier == "High_Confidence_Annotation_Reassign" & sub_q$spatial_gate_status == "Ungeoreferenced_County_Only"),
+      n_county_only_recruits = sum(sub_q$annotation_tier == "High_Confidence_Annotation_Reassign" & sub_q$spatial_gate_status == "Ungeoreferenced_Anchor_County"),
       stringsAsFactors = FALSE
     )
   })

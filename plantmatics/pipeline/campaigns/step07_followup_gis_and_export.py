@@ -166,7 +166,7 @@ def _evaluate_one_concept_iucn_and_geo(
             states.append(st)
         if st and ct:
             counties.append(f"{st}:{ct}")
-    n_county_only = sum(1 for r in hi_rows if _nz(r.get("spatial_gate_status")) == "Ungeoreferenced_County_Only")
+    n_county_only = sum(1 for r in hi_rows if _nz(r.get("spatial_gate_status")) in {"Ungeoreferenced_Anchor_County", "Ungeoreferenced_County_Only"})
 
     # Build RFC 7946 GeoJSON features (Points + EOO hull + AOO grid)
     features: List[Dict[str, Any]] = []
@@ -320,6 +320,9 @@ def export_keys_slips_and_report(
     iucn_rows: Sequence[Mapping[str, Any]],
     out_dir: Path,
     skip_figures: bool = False,
+    determiner_name: str = "Pending Curator Approval",
+    determiner_orcid: str = "",
+    herbarium_header: str = "UNIVERSITY OF NORTH CAROLINA HERBARIUM (NCU) | ANNOTATION SLIP",
 ) -> Dict[str, Optional[str]]:
     """Regenerate purified dichotomous keys, ICN Specimens Examined, DwC staging CSVs, 300-DPI PNG slips, and report."""
     hi_rows = [r for r in queue_rows if _nz(r.get("annotation_tier")) == _HIGH_TIER]
@@ -357,6 +360,10 @@ def export_keys_slips_and_report(
         atomic_write_text(spec_path, spec_txt + "\n")
 
     # 2. Symbiota / Specify 7 / BRAHMS staging CSVs + 300-DPI PNG archival annotation slips (zero PDFs)
+    eff_det = _nz(determiner_name) or "Pending Curator Approval"
+    eff_orcid = _nz(determiner_orcid)
+    eff_orcid_uri = (f"https://orcid.org/{eff_orcid}" if eff_orcid and not eff_orcid.startswith("http") else eff_orcid)
+    eff_hdr = _nz(herbarium_header) or "UNIVERSITY OF NORTH CAROLINA HERBARIUM (NCU) | ANNOTATION SLIP"
     dwc_rows: List[Dict[str, Any]] = []
     slip_entries: List[Dict[str, Any]] = []
     for r in hi_rows:
@@ -365,6 +372,7 @@ def export_keys_slips_and_report(
         det_lbl = format_icn_slip_determination_label(c_obj)
         cat = _nz(r.get("catalogNumber"))
         inst = _nz(r.get("institutionCode"))
+        orig_tx = _nz(r.get("original_taxon"))
         rem = (
             f"Plantmatics follow-up recruitment ({_nz(r.get('source_stage'))}; "
             f"P={r.get('oof_posterior_prob')}, BF={r.get('bf_target_vs_given')}, "
@@ -372,13 +380,13 @@ def export_keys_slips_and_report(
         )
         dwc_rows.append({
             "catalogNumber": cat, "institutionCode": inst, "sciname": det_lbl,
-            "identifiedBy": "Plantmatics Follow-Up Queue (Pending Curator ORCID)",
-            "identifiedByID": "", "dateIdentified": "",
+            "identifiedBy": eff_det,
+            "identifiedByID": eff_orcid_uri, "dateIdentified": "",
             "identificationRemarks": rem, "identificationVerificationStatus": "Draft_High_Confidence_FollowUp",
         })
         slip_entries.append({
-            "catalogNumber": cat, "species_standardized": det_lbl,
-            "identifiedBy": "Pending Curator Approval", "rationale": rem,
+            "catalogNumber": cat, "institutionCode": inst, "species_standardized": det_lbl,
+            "original_taxon": orig_tx, "identifiedBy": eff_det, "curator_orcid": eff_orcid, "rationale": rem,
         })
 
     dwc_csv = out_dir / "Symbiota_Delimited_Taxa_Annotations_DwC.csv"
@@ -391,7 +399,9 @@ def export_keys_slips_and_report(
     slip_png: Optional[str] = None
     if slip_entries and not skip_figures:
         slip_out = out_dir / "Archival_Annotation_Slips_Preview.png"
-        slip_res = render_archival_annotation_slips(slip_entries, out_png_path=slip_out, out_pdf_path=None, dpi=300)
+        slip_res = render_archival_annotation_slips(
+            slip_entries, out_png_path=slip_out, out_pdf_path=None, herbarium_header=eff_hdr, dpi=300,
+        )
         if slip_res.get("png_paths"):
             slip_png = str(slip_res["png_paths"][0])
 

@@ -129,7 +129,14 @@ export function StudioModals(p: StudioModalsProps) {
         onComputeSaved={p.onComputeSaved}
         onToast={p.onToast}
       />
-      <NewStudyModal open={p.open.newStudy} bauplans={p.bauplans} onCreateStudy={p.onCreateStudy} onClose={() => p.close("newStudy")} />
+      <NewStudyModal
+        open={p.open.newStudy}
+        bauplans={p.bauplans}
+        curator={session.curator}
+        onChangeCurator={(c) => setSession((s) => ({ ...s, curator: c }))}
+        onCreateStudy={p.onCreateStudy}
+        onClose={() => p.close("newStudy")}
+      />
       <CurationHistoryDrawer
         open={p.open.history}
         entries={p.auditEntries}

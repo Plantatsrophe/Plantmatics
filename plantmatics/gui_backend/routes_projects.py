@@ -60,6 +60,9 @@ class ProjectCreateRequest(BaseModel):
     intake_mode: str = "hybrid"
     local_scan_paths: List[str] = Field(default_factory=list)
     metadata_csv: Optional[str] = None
+    determiner_name: str = ""
+    determiner_orcid: str = ""
+    herbarium_header: str = ""
 
 
 class ProjectScopeUpdateRequest(BaseModel):
@@ -76,6 +79,9 @@ class ProjectScopeUpdateRequest(BaseModel):
     bbox: Optional[Union[str, List[float]]] = None
     bauplan_id: Optional[str] = None
     evolutionary_mode: Optional[str] = None
+    determiner_name: Optional[str] = None
+    determiner_orcid: Optional[str] = None
+    herbarium_header: Optional[str] = None
 
 
 class RevealPathRequest(BaseModel):
@@ -177,6 +183,9 @@ def api_create_project(body: ProjectCreateRequest, request: Request) -> Dict[str
         "bauplan_id": prof.bauplan_id,
         "evolutionary_mode": eff_evo,
         "intake_mode": body.intake_mode,
+        "determiner_name": str(body.determiner_name or "").strip(),
+        "determiner_orcid": str(body.determiner_orcid or "").strip(),
+        "herbarium_header": str(body.herbarium_header or "").strip(),
         "study_dir": str(study_dir),
         "exports_dir": str(exports_dir),
         "db_path": str(db_file),
@@ -218,6 +227,9 @@ def api_update_project_scope(study_id: str, body: ProjectScopeUpdateRequest, req
     meta.update(scope)
     meta["bauplan_id"] = prof.bauplan_id
     meta["evolutionary_mode"] = eff_evo
+    for fld in ("determiner_name", "determiner_orcid", "herbarium_header"):
+        if fld in updates:
+            meta[fld] = str(updates.get(fld) or "").strip()
     meta["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     _atomic_write_json(meta_p, meta)
     vault = getattr(request.app.state, "credential_vault", None)

@@ -17,6 +17,7 @@ export type SettingsTabId = "appearance" | "project" | "connections" | "analysis
 export interface CuratorProfile {
   curatorName: string;
   curatorOrcid: string;
+  herbariumHeader: string;
   vaultPassphrase: string;
 }
 

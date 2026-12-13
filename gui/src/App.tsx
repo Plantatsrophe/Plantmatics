@@ -219,7 +219,7 @@ export function App() {
         const created = (await apiClient.createProject(createBody)) as unknown as StudySummary;
         if (byo_table) {
           await studyIntakeHpcApi.importVoucherTable(created.study_id, {
-            filename: byo_table.filename, column_mapping: byo_table.column_mapping, content_text: byo_table.content_text, content_base64: byo_table.content_base64, file_path: byo_table.file_path, image_folder: byo_table.image_folder, filter_to_study_scope: byo_table.filter_to_study_scope, curator_name: curator.curatorName, curator_orcid: curator.curatorOrcid,
+            filename: byo_table.filename, column_mapping: byo_table.column_mapping, content_text: byo_table.content_text, content_base64: byo_table.content_base64, file_path: byo_table.file_path, image_folder: byo_table.image_folder, filter_to_study_scope: byo_table.filter_to_study_scope, curator_name: payload.determiner_name || curator.curatorName, curator_orcid: payload.determiner_orcid || curator.curatorOrcid,
           });
         }
         setActiveTutorial(null);
@@ -305,6 +305,7 @@ export function App() {
         const res = await apiClient.exportAnnotationSlips({
           entries: [{ catalogNumber: voucher.catalogNumber, species_standardized: voucher.species_standardized, determiner: curator.curatorName, orcid: curator.curatorOrcid, institutionCode: voucher.institutionCode }],
           output_png_path: `${baseDir}/${voucher.catalogNumber}_annotation_slip.png`,
+          ...(curator.herbariumHeader || activeStudy?.herbarium_header ? { herbarium_header: curator.herbariumHeader || activeStudy?.herbarium_header } : {}),
         });
         showToast(`Exported 300-DPI annotation slip (${String(res.png_path || baseDir)}).`, "success");
       } catch (err) {

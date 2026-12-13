@@ -244,7 +244,7 @@ export class PlantmaticsApiClient {
     return this.req("/api/v2/curation/export-dwc", { method: "POST", body: JSON.stringify(payload) });
   }
 
-  exportAnnotationSlips(payload: { entries: Array<Record<string, unknown>>; output_png_path?: string; output_pdf_path?: string }): Promise<Record<string, unknown>> {
+  exportAnnotationSlips(payload: { entries: Array<Record<string, unknown>>; output_png_path?: string; output_pdf_path?: string; herbarium_header?: string }): Promise<Record<string, unknown>> {
     return this.req("/api/v2/curation/annotation-slips", { method: "POST", body: JSON.stringify(payload) });
   }
 
