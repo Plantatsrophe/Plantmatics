@@ -176,11 +176,11 @@ render_single_delimited_range_plate_png <- function(
   pts_all <- rbind(pts_par, pts_anc, pts_hi, pts_rev)
 
   cty_hi_k <- if (nrow(q_hi) > 0L) {
-    ug <- q_hi$spatial_gate_status == "Ungeoreferenced_County_Only"
+    ug <- q_hi$spatial_gate_status %in% c("Ungeoreferenced_Anchor_County", "Ungeoreferenced_County_Only")
     if (any(ug)) unique(.rm_county_keys(q_hi$stateProvince[ug], q_hi$county[ug])) else character(0)
   } else character(0)
   cty_rev_k <- if (nrow(q_rev) > 0L) {
-    ug <- q_rev$spatial_gate_status == "Ungeoreferenced_County_Only"
+    ug <- q_rev$spatial_gate_status %in% c("Ungeoreferenced_Anchor_County", "Ungeoreferenced_County_Only")
     if (any(ug)) unique(.rm_county_keys(q_rev$stateProvince[ug], q_rev$county[ug])) else character(0)
   } else character(0)
 
@@ -230,17 +230,24 @@ render_single_delimited_range_plate_png <- function(
   }
 
   n_cty_hi <- length(cty_hi_k[nzchar(cty_hi_k)])
-  sub_a <- sprintf(
+  title_a <- paste(strwrap(sprintf("A. Verified Range & Herbarium Recruitment: %s", f_nm), width = 62L), collapse = "\n")
+  sub_a <- paste(strwrap(sprintf(
     "CRS: %s | Anchors: %d | High-Conf. Recruits: %d (county-only: %d) | Review: %d%s",
     crs_lbl, length(idx_anc), nrow(q_hi), n_cty_hi, nrow(q_rev),
     if (req_redact) " | [LOCALITY GENERALIZED 0.1 DEG: IUCN CR/EN OR SENSITIVE]" else ""
-  )
+  ), width = 76L), collapse = "\n")
   p_map <- p_map +
     ggplot2::scale_color_manual(name = "Voucher Provenance", values = tier_cols, breaks = tier_lvls, labels = tier_lbls, drop = FALSE) +
     ggplot2::scale_shape_manual(name = "Voucher Provenance", values = tier_shps, breaks = tier_lvls, labels = tier_lbls, drop = FALSE) +
-    ggplot2::labs(title = sprintf("A. Verified Range & Herbarium Recruitment: %s", f_nm), subtitle = sub_a, x = NULL, y = NULL) +
-    theme_packera_pub(base_size = 9.8) +
-    ggplot2::theme(legend.position = "bottom", legend.box = "vertical", axis.text = ggplot2::element_text(size = 7.5))
+    ggplot2::labs(title = title_a, subtitle = sub_a, x = NULL, y = NULL) +
+    theme_packera_pub(base_size = 9.5) +
+    ggplot2::theme(
+      legend.position = "bottom", legend.box = "vertical",
+      axis.text = ggplot2::element_text(size = 7.5),
+      plot.title = ggplot2::element_text(size = 10.2, lineheight = 1.15),
+      plot.subtitle = ggplot2::element_text(size = 8.4, lineheight = 1.15),
+      plot.margin = ggplot2::margin(8, 14, 8, 8)
+    )
 
   if (exists("attach_continental_locator_inset_gg", mode = "function") &&
       exists("resolve_map_framing_ll", mode = "function") && nrow(pts_all) > 0L) {
@@ -258,14 +265,19 @@ render_single_delimited_range_plate_png <- function(
   ns_grk <- if (is.data.frame(iucn_row) && nrow(iucn_row) > 0L && "natureserve_g_rank_est" %in% names(iucn_row)) .rm_nz(iucn_row$natureserve_g_rank_est[1L]) else "GU"
   st_list <- if (is.data.frame(iucn_row) && nrow(iucn_row) > 0L && "occupied_states" %in% names(iucn_row)) .rm_nz(iucn_row$occupied_states[1L]) else ""
 
+  reg_lines <- if (nzchar(st_list)) {
+    wl <- strwrap(sprintf("Regions: %s", st_list), width = 44L)
+    if (length(wl) > 2L) wl <- c(wl[1L], paste0(substr(wl[2L], 1L, 40L), "..."))
+    paste(wl, collapse = "\n")
+  } else "Regions: Pending georeferencing"
   card_txt <- paste(
     sprintf("Verdict: %s", verd),
     sprintf("Parent sensu stricto: %s (n=%d)", par_sp, length(idx_par)),
-    sprintf("Seed Anchors: %d | High-Conf. Recruits: %d | Review: %d", length(idx_anc), nrow(q_hi), nrow(q_rev)),
+    sprintf("Seed Anchors: %d | High-Conf.: %d | Review: %d", length(idx_anc), nrow(q_hi), nrow(q_rev)),
     sprintf("EOO (km2): %s -> %s", ifelse(is.finite(iucn_pre_eoo), sprintf("%.1f", iucn_pre_eoo), "NA"), ifelse(is.finite(iucn_post_eoo), sprintf("%.1f", iucn_post_eoo), "NA")),
     sprintf("AOO 2x2 km (km2): %s -> %s", ifelse(is.finite(iucn_pre_aoo), sprintf("%.1f", iucn_pre_aoo), "NA"), ifelse(is.finite(iucn_post_aoo), sprintf("%.1f", iucn_post_aoo), "NA")),
     sprintf("IUCN Criterion B: %s | NatureServe: %s", iucn_cat, ns_grk),
-    if (nzchar(st_list)) sprintf("Regions: %s", substr(st_list, 1L, 62L)) else "Regions: Pending georeferencing",
+    reg_lines,
     sep = "\n"
   )
 
@@ -340,23 +352,31 @@ render_delimited_range_atlas_png <- function(master_df, concepts_df, queue_df, i
   proj_p <- project_lonlat_points_r(all_p, m_ctx)
   pal_ok <- c("#D55E00", "#0072B2", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#332288", "#882255", "#44AA99", "#AA4499")
   u_tx <- unique(proj_p$taxon_label)
-  col_v <- stats::setNames(rep(pal_ok, length.out = length(u_tx)), u_tx)
+  wrap_lbl <- stats::setNames(vapply(u_tx, function(s) paste(strwrap(s, width = 34L), collapse = "\n"), character(1L)), u_tx)
+  proj_p$taxon_wrapped <- factor(unname(wrap_lbl[proj_p$taxon_label]), levels = unname(wrap_lbl))
+  col_v <- stats::setNames(rep(pal_ok, length.out = length(u_tx)), unname(wrap_lbl))
 
   p_atl <- m_ctx$plot +
-    ggplot2::geom_point(data = proj_p, ggplot2::aes(x = .data$map_x, y = .data$map_y, color = .data$taxon_label, shape = .data$provenance), size = 2.6, alpha = 0.88) +
+    ggplot2::geom_point(data = proj_p, ggplot2::aes(x = .data$map_x, y = .data$map_y, color = .data$taxon_wrapped, shape = .data$provenance), size = 2.6, alpha = 0.88) +
     ggplot2::scale_color_manual(name = "Delimited / Resurrected Taxon", values = col_v) +
     ggplot2::scale_shape_manual(name = "Provenance", values = c(Anchor = 17L, High_Conf_Recruit = 16L)) +
+    ggplot2::guides(color = ggplot2::guide_legend(ncol = 2L, byrow = TRUE), shape = ggplot2::guide_legend(nrow = 1L)) +
     ggplot2::labs(
       title = "Delimited & Resurrected Taxa Comparative Range Atlas",
       subtitle = sprintf("Verified anchors + high-confidence herbarium recruits across %d taxa (%s)", length(u_tx), crs_lbl),
       x = NULL, y = NULL
     ) +
-    theme_packera_pub(base_size = 10.0) +
-    ggplot2::theme(legend.position = "bottom", legend.box = "vertical")
+    theme_packera_pub(base_size = 9.5) +
+    ggplot2::theme(
+      legend.position = "bottom", legend.box = "vertical",
+      legend.text = ggplot2::element_text(size = 8.0, lineheight = 1.08),
+      strip.text = ggplot2::element_text(size = 8.0, face = "bold", lineheight = 1.08),
+      plot.margin = ggplot2::margin(10, 14, 10, 10)
+    )
   if (length(u_tx) > 4L) {
-    p_atl <- p_atl + ggplot2::facet_wrap(~ taxon_label, ncol = min(3L, length(u_tx)))
+    p_atl <- p_atl + ggplot2::facet_wrap(~ taxon_wrapped, ncol = min(3L, length(u_tx)))
   }
-  save_packera_png_300(p_atl, out_png, width = 13.5, height = if (length(u_tx) > 4L) 9.5 else 7.8, dpi = 300L)
+  save_packera_png_300(p_atl, out_png, width = 13.8, height = if (length(u_tx) > 4L) 10.2 else 8.2, dpi = 300L)
   invisible(out_png)
 }
 

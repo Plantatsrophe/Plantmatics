@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime, timezone
 import math
-import os
-from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
-from PIL import Image, ImageDraw, ImageFont
 from shapely.geometry import MultiPoint
+
+from scripts.pipeline.step07_followup_slip_renderer import render_archival_annotation_slips_png
 
 EARTH_RADIUS_KM = 6371.0088
 
@@ -326,70 +324,11 @@ def format_icn_specimens_examined(
     return "\n\n".join(blocks)
 
 
-def _load_font(size: int, italic: bool = False, bold: bool = False) -> ImageFont.ImageFont:
-    cands = (
-        ["/usr/share/fonts/truetype/dejavu/DejaVuSerif-Italic.ttf", "/usr/share/fonts/truetype/liberation/LiberationSerif-Italic.ttf"]
-        if italic else (
-            ["/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf"]
-            if bold else ["/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]
-        )
-    )
-    for fp in cands:
-        if Path(fp).is_file():
-            try:
-                return ImageFont.truetype(fp, size=size)
-            except OSError:
-                continue
-    return ImageFont.load_default()
-
-
-def render_archival_annotation_slips_png(
-    entries: Sequence[Mapping[str, Any]],
-    *,
-    out_png_path: Union[str, Path],
-    herbarium_header: str = "UNIVERSITY OF NORTH CAROLINA HERBARIUM (NCU) | ANNOTATION SLIP",
-    dpi: int = 300,
-) -> Dict[str, Any]:
-    """Render printable 300-DPI PNG-only archival herbarium annotation slips (10 slips per US Letter sheet)."""
-    if not entries:
-        return {"n_slips": 0, "n_pages": 0, "png_paths": []}
-    page_w, page_h = int(8.5 * dpi), int(11.0 * dpi)
-    margin_x, margin_y = int(0.45 * dpi), int(0.45 * dpi)
-    gap_x, gap_y = int(0.20 * dpi), int(0.18 * dpi)
-    cols, rows = 2, 5
-    slip_w = (page_w - 2 * margin_x - (cols - 1) * gap_x) // cols
-    slip_h = (page_h - 2 * margin_y - (rows - 1) * gap_y) // rows
-    f_hdr, f_tax = _load_font(int(0.095 * dpi), bold=True), _load_font(int(0.155 * dpi), italic=True)
-    f_body, f_small = _load_font(int(0.105 * dpi)), _load_font(int(0.085 * dpi))
-
-    base_p = Path(out_png_path)
-    base_p.parent.mkdir(parents=True, exist_ok=True)
-    png_paths: List[str] = []
-    per_page = cols * rows
-    chunks = [entries[i : i + per_page] for i in range(0, len(entries), per_page)]
-    for pi, chunk in enumerate(chunks):
-        canvas = Image.new("RGB", (page_w, page_h), (255, 255, 255))
-        draw = ImageDraw.Draw(canvas)
-        for idx, rec in enumerate(chunk):
-            r_i, c_i = divmod(idx, cols)
-            x0, y0 = margin_x + c_i * (slip_w + gap_x), margin_y + r_i * (slip_h + gap_y)
-            x1, y1 = x0 + slip_w, y0 + slip_h
-            draw.rectangle([x0, y0, x1, y1], fill=(252, 250, 244), outline=(45, 52, 58), width=3)
-            draw.line([x0 + 24, y0 + 78, x1 - 24, y0 + 78], fill=(140, 134, 122), width=2)
-            draw.text((x0 + 28, y0 + 24), herbarium_header[:62], fill=(35, 42, 48), font=f_hdr)
-            taxon = str(rec.get("species_standardized") or "Unassigned").strip()
-            cat = str(rec.get("catalogNumber") or "").strip()
-            det_by = str(rec.get("identifiedBy") or "Pending Curator Approval").strip()
-            dt = str(rec.get("dateIdentified") or datetime.now(timezone.utc).strftime("%Y-%m-%d"))[:10]
-            note = str(rec.get("rationale") or "Integrative verification").strip()
-            draw.text((x0 + 28, y0 + 104), taxon[:46], fill=(18, 22, 26), font=f_tax)
-            draw.text((x0 + 28, y0 + 188), f"Det.: {det_by}", fill=(28, 34, 40), font=f_body)
-            draw.text((x0 + 28, y0 + 236), f"Date: {dt}    Voucher: {cat}", fill=(28, 34, 40), font=f_body)
-            draw.text((x0 + 28, y0 + 292), f"Note: {note[:66]}", fill=(72, 78, 84), font=f_small)
-            draw.text((x0 + 28, y1 - 52), "Plantmatics Pre-GUI Archival Verification Ledger", fill=(110, 118, 124), font=f_small)
-        target = base_p if len(chunks) == 1 else base_p.with_name(f"{base_p.stem}_p{pi + 1}{base_p.suffix}")
-        tmp_p = target.parent / f"{target.name}.{os.getpid()}.tmp.png"
-        canvas.save(tmp_p, format="PNG", dpi=(dpi, dpi))
-        os.replace(tmp_p, target)
-        png_paths.append(str(target))
-    return {"n_slips": len(entries), "n_pages": len(chunks), "png_paths": png_paths}
+__all__ = [
+    "EARTH_RADIUS_KM",
+    "compute_iucn_criterion_b_metrics",
+    "synthesize_delimited_dichotomous_key",
+    "format_icn_slip_determination_label",
+    "format_icn_specimens_examined",
+    "render_archival_annotation_slips_png",
+]

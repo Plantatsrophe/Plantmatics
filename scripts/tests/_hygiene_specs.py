@@ -363,10 +363,12 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/figures/step07_orphan_swarm_figures.R", 160), ("scripts/pipeline/discover_orphan_and_swarm_demes.py", 280),
     ("scripts/pipeline/step07_phase_c_orchestrator.py", 495), ("scripts/tests/test_step07_orphan_swarm_discovery.py", 340),
     # Phase C3 post-delimitation voucher recruitment, scale-free spatial gate, & 300-DPI range maps
-    ("scripts/analysis/step07_scale_free_spatial_gate.R", 275), ("scripts/analysis/step07_followup_voucher_recruitment.R", 460),
-    ("scripts/figures/step07_delimited_range_maps.R", 430), ("scripts/pipeline/step07_followup_export_utils.py", 415),
-    ("scripts/pipeline/step07_followup_gis_and_export.py", 445), ("scripts/pipeline/recruit_and_map_delimited_taxa.py", 495),
-    ("scripts/tests/test_step07_followup_recruitment_and_ranges.py", 450),
+    ("scripts/analysis/step07_scale_free_spatial_gate.R", 370), ("scripts/analysis/step07_followup_cda_utils.R", 295),
+    ("scripts/analysis/step07_followup_voucher_recruitment.R", 365),
+    ("scripts/figures/step07_delimited_range_maps.R", 455), ("scripts/pipeline/step07_followup_export_utils.py", 360),
+    ("scripts/pipeline/step07_followup_slip_renderer.py", 260), ("scripts/pipeline/step07_followup_corpus_utils.py", 450),
+    ("scripts/pipeline/step07_followup_gis_and_export.py", 460), ("scripts/pipeline/recruit_and_map_delimited_taxa.py", 300),
+    ("scripts/tests/test_step07_followup_recruitment_and_ranges.py", 495),
     ("setup_leafmachine3.sh", 120), ("install_r_packages.R", 200),
 )
 
