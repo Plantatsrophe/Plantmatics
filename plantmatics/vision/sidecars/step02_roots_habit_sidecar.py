@@ -30,7 +30,11 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 
-from plantmatics.vision.lm3.onnx_provider_utils import build_onnx_session_options, resolve_onnx_providers
+from plantmatics.vision.lm3.onnx_provider_utils import (
+    create_optimized_onnx_session,
+    resolve_onnx_providers,
+    run_onnx_with_oom_backoff,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_ROOTS_DIR = PROJECT_ROOT / "models" / "packera_roots"
@@ -73,11 +77,10 @@ def _load_roots_bundle(model_dir: Path = DEFAULT_ROOTS_DIR) -> Optional[Dict[str
         avail = set(ort.get_available_providers())
         use_cpu = os.environ.get("PLANTMATICS_ROOTS_SIDECAR_CPU", "0").strip().lower() in ("1", "true", "yes")
         provs = resolve_onnx_providers(avail, force_cpu=use_cpu)
-        opts = build_onnx_session_options(ort, default_intra_threads=4)
         try:
             bundle = {
-                "cn": ort.InferenceSession(str(cn_p), sess_options=opts, providers=provs),
-                "rn": ort.InferenceSession(str(rn_p), sess_options=opts, providers=provs) if rn_p.is_file() else None,
+                "cn": create_optimized_onnx_session(ort, cn_p, provs, default_intra_threads=4),
+                "rn": create_optimized_onnx_session(ort, rn_p, provs, default_intra_threads=4) if rn_p.is_file() else None,
                 "cfg": cfg,
             }
         except Exception:
@@ -94,13 +97,26 @@ def _to_norm_tensor(bgr: np.ndarray, size: int = 224) -> np.ndarray:
 
 
 def _run_dihedral_tta_ort(sess: Any, xa: np.ndarray, xb: np.ndarray, keys: Tuple[str, str] = ("wide", "closeup")) -> np.ndarray:
-    """Exact 4x dihedral TTA (`id`, `hflip`, `vflip`, `rot180`) in batched ORT inference."""
+    """Exact 4x dihedral TTA (`id`, `hflip`, `vflip`, `rot180`) packed into batched ORT inference."""
     ka, kb = keys
-    l0 = sess.run(None, {ka: xa, kb: xb})[0]
-    l1 = sess.run(None, {ka: xa[:, :, :, ::-1].copy(), kb: xb[:, :, :, ::-1].copy()})[0]
-    l2 = sess.run(None, {ka: xa[:, :, ::-1, :].copy(), kb: xb[:, :, ::-1, :].copy()})[0]
-    l3 = sess.run(None, {ka: xa[:, :, ::-1, ::-1].copy(), kb: xb[:, :, ::-1, ::-1].copy()})[0]
-    return 0.25 * (l0 + l1 + l2 + l3)
+    n = int(xa.shape[0])
+    if n <= 0:
+        return np.empty((0, 0), dtype=np.float32)
+    raw_bs = int(os.environ.get("PLANTMATICS_GPU_BATCH_SIZE", "16") or "16")
+    chunk_n = max(1, min(n, max(4, raw_bs // 4)))
+
+    def _infer_chunk(indices: Sequence[int], _force_cpu: bool) -> List[np.ndarray]:
+        idx_arr = np.asarray(indices, dtype=np.int64)
+        ca, cb = xa[idx_arr], xb[idx_arr]
+        m = len(indices)
+        a_cat = np.concatenate((ca, ca[:, :, :, ::-1], ca[:, :, ::-1, :], ca[:, :, ::-1, ::-1]), axis=0)
+        b_cat = np.concatenate((cb, cb[:, :, :, ::-1], cb[:, :, ::-1, :], cb[:, :, ::-1, ::-1]), axis=0)
+        lg_all = sess.run(None, {ka: np.ascontiguousarray(a_cat), kb: np.ascontiguousarray(b_cat)})[0]
+        avg = 0.25 * (lg_all[0:m] + lg_all[m : 2 * m] + lg_all[2 * m : 3 * m] + lg_all[3 * m : 4 * m])
+        return [avg[j] for j in range(m)]
+
+    rows = run_onnx_with_oom_backoff(list(range(n)), _infer_chunk, initial_batch_size=chunk_n)
+    return np.stack(rows, axis=0)
 
 
 def compute_underground_roi_xyxy(

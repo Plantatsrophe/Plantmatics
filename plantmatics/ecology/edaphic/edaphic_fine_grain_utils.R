@@ -277,6 +277,10 @@ extract_uncertainty_buffered_predictors <- function(df, env_dir = "data/environm
       lon_c <- lon_v[v_idx]; lat_c <- lat_v[v_idx]
       w_buf <- pmax(100.0, pmin(1000.0, as.numeric(df$buffer_radius_m[v_idx])))
       w_bed <- clamp_bedrock_buffer_radius_m(df$buffer_radius_m[v_idx], min_r = 100.0, max_bedrock_r = 300.0)
+      # Deduplicate identical (lat, lon, buffer_radius_m) sites before raster extraction and broadcast back
+      u_key <- sprintf("%.5f_%.5f_%.1f_%.1f", round(lon_c, 5), round(lat_c, 5), round(w_buf, 1), round(w_bed, 1))
+      u_first <- !duplicated(u_key); u_map <- match(u_key, u_key[u_first])
+      lon_u <- lon_c[u_first]; lat_u <- lat_c[u_first]; w_buf_u <- w_buf[u_first]; w_bed_u <- w_bed[u_first]; n_u <- length(lon_u)
       ph_tifs <- c(pol_files[grepl("^ph_", basename(pol_files), ignore.case = TRUE)],
                    sol_files[grepl("^ph1to1h2o.*_5_cm_p|^ph1to1h2o|^ph_", basename(sol_files), ignore.case = TRUE)])
       # Read strictly lithic/paralithic bedrock contact GeoTIFF (anylithicdpt_cm_p.tif)
@@ -287,11 +291,11 @@ extract_uncertainty_buffered_predictors <- function(df, env_dir = "data/environm
       for (rt_p in res_tifs) tasks[[length(tasks) + 1L]] <- list(kind = "bed", path = rt_p)
       for (cf_p in cf_tifs) tasks[[length(tasks) + 1L]] <- list(kind = "cf", path = cf_p)
       run_buf_task <- function(tk) tryCatch({
-        pts_w <- terra::vect(data.frame(longitude = lon_c, latitude = lat_c), geom = c("longitude", "latitude"), crs = "EPSG:4326")
+        pts_w <- terra::vect(data.frame(longitude = lon_u, latitude = lat_u), geom = c("longitude", "latitude"), crs = "EPSG:4326")
         if (identical(tk$kind, "ph")) {
-          buf_ph <- .project_vect_to_rast(terra::buffer(pts_w, width = w_buf), r_ph <- terra::rast(tk$path))
+          buf_ph <- .project_vect_to_rast(terra::buffer(pts_w, width = w_buf_u), r_ph <- terra::rast(tk$path))
           ex_df <- terra::extract(r_ph, buf_ph)
-          q10 <- rep(NA_real_, length(v_idx)); q90 <- rep(NA_real_, length(v_idx))
+          q10 <- rep(NA_real_, n_u); q90 <- rep(NA_real_, n_u)
           if (is.data.frame(ex_df) && nrow(ex_df) > 0L && ncol(ex_df) >= 2L) {
             sp_v <- split(suppressWarnings(as.numeric(ex_df[[2L]])), as.integer(ex_df[[1L]]))
             for (nm in names(sp_v)) {
@@ -299,16 +303,16 @@ extract_uncertainty_buffered_predictors <- function(df, env_dir = "data/environm
               if (length(xv) > 0L) { qs <- stats::quantile(xv, probs = c(0.10, 0.90), names = FALSE); ii <- as.integer(nm); q10[ii] <- qs[1L]; q90[ii] <- qs[2L] }
             }
           }
-          return(list(kind = "ph", q10 = round(as.numeric(.rescale_solus_ph_vec(q10)), 2), q90 = round(as.numeric(.rescale_solus_ph_vec(q90)), 2)))
+          return(list(kind = "ph", q10 = round(as.numeric(.rescale_solus_ph_vec(q10)), 2)[u_map], q90 = round(as.numeric(.rescale_solus_ph_vec(q90)), 2)[u_map]))
         }
         if (identical(tk$kind, "bed")) {
-          buf_bd <- .project_vect_to_rast(terra::buffer(pts_w, width = w_bed), r_bd <- terra::rast(tk$path))
+          buf_bd <- .project_vect_to_rast(terra::buffer(pts_w, width = w_bed_u), r_bd <- terra::rast(tk$path))
           ex_m <- suppressWarnings(as.numeric(terra::extract(r_bd, buf_bd, fun = function(x) { xf <- x[is.finite(x)]; if (length(xf) == 0L) NA_real_ else min(xf) })[[2L]]))
-          return(list(kind = "bed", vals = ex_m))
+          return(list(kind = "bed", vals = ex_m[u_map]))
         }
-        buf_cf <- .project_vect_to_rast(terra::buffer(pts_w, width = w_buf), r_cf <- terra::rast(tk$path))
+        buf_cf <- .project_vect_to_rast(terra::buffer(pts_w, width = w_buf_u), r_cf <- terra::rast(tk$path))
         ex_c <- suppressWarnings(as.numeric(terra::extract(r_cf, buf_cf, fun = function(x) { xf <- x[is.finite(x)]; if (length(xf) == 0L) NA_real_ else max(xf) })[[2L]]))
-        list(kind = "cf", vals = ex_c)
+        list(kind = "cf", vals = ex_c[u_map])
       }, error = function(e) NULL)
       if (length(tasks) > 0L) {
         nw_b <- if (length(tasks) >= 2L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(tasks)) else 1L

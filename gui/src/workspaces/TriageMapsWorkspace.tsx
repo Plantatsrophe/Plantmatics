@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { FilterX, Image as ImageIcon, Layers, Map as MapIcon, Microscope, RotateCcw, Sparkles, ZoomIn, ZoomOut } from "lucide-react";
 import { AdaptivePlateCustomizerTab } from "../components/AdaptivePlateCustomizerTab";
 import { GlossaryTip } from "../components/GlossaryTip";
+import { HighNScatterCanvas, buildScatterSpatialGrid, pickFromScatterGrid } from "../components/HighNScatterCanvas";
 import { NovelTaxaSynthesisTab } from "../components/NovelTaxaSynthesisTab";
 import { TriageQueueTableCard } from "../components/TriageQueueTableCard";
 import { useAdaptiveSynthesis } from "../hooks/useAdaptiveSynthesis";
@@ -76,16 +77,22 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
   const colorOf = (tx: string) =>
     colorOverrides[tx] || synth.figurePlan?.taxon_palette?.[tx] || OKABE_ITO[Math.max(0, taxa.indexOf(tx)) % OKABE_ITO.length];
 
-  const pc1Vals = props.vouchers.map((v) => v.PC1);
-  const pc2Vals = props.vouchers.map((v) => v.PC2);
-  const minX = Math.min(...pc1Vals, -3) - 0.5;
-  const maxX = Math.max(...pc1Vals, 3) + 0.5;
-  const minY = Math.min(...pc2Vals, -2) - 0.5;
-  const maxY = Math.max(...pc2Vals, 3) + 0.5;
+  const useHighNCanvas = props.vouchers.length > 400;
 
-  const globalBounds = computeGlobalMapBounds(
-    props.vouchers.map((v) => v.decimalLongitude),
-    props.vouchers.map((v) => v.decimalLatitude),
+  const { minX, maxX, minY, maxY } = useMemo(() => {
+    let x0 = -3, x1 = 3, y0 = -2, y1 = 3;
+    for (const v of props.vouchers) {
+      if (v.PC1 < x0) x0 = v.PC1;
+      if (v.PC1 > x1) x1 = v.PC1;
+      if (v.PC2 < y0) y0 = v.PC2;
+      if (v.PC2 > y1) y1 = v.PC2;
+    }
+    return { minX: x0 - 0.5, maxX: x1 + 0.5, minY: y0 - 0.5, maxY: y1 + 0.5 };
+  }, [props.vouchers]);
+
+  const globalBounds = useMemo(
+    () => computeGlobalMapBounds(props.vouchers.map((v) => v.decimalLongitude), props.vouchers.map((v) => v.decimalLatitude)),
+    [props.vouchers],
   );
   const midLon = (globalBounds.minLon + globalBounds.maxLon) / 2;
   const midLat = (globalBounds.minLat + globalBounds.maxLat) / 2;
@@ -139,12 +146,28 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
     return [...list].sort((a, b) => a.catalogNumber.localeCompare(b.catalogNumber));
   }, [props.vouchers, brushedSet, searchQ, sortBy]);
 
-  const halos = taxa.map((tx) => {
+  const halos = useMemo(() => taxa.map((tx) => {
     const pts = props.vouchers.filter((v) => v.species_standardized === tx && v.triage_status !== "Likely_Misidentification");
     const cx = pts.length ? pts.reduce((a, p) => a + sx(p.PC1), 0) / pts.length : 200;
     const cy = pts.length ? pts.reduce((a, p) => a + sy(p.PC2), 0) / pts.length : 120;
     return { tx, cx, cy, color: colorOf(tx) };
-  });
+  }), [taxa, props.vouchers, minX, maxX, minY, maxY, colorOverrides, synth.figurePlan]);
+
+  const highNPoints = useMemo(() => {
+    if (!useHighNCanvas) return [];
+    return props.vouchers.map((v) => ({
+      catalogNumber: v.catalogNumber,
+      x: sx(v.PC1),
+      y: sy(v.PC2),
+      color: colorOf(v.species_standardized),
+      dimmed: Boolean(brushedSet && !brushedSet.has(v.catalogNumber)),
+      isType: Boolean(v.is_type_specimen),
+      isMisid: v.triage_status === "Likely_Misidentification",
+      selected: v.catalogNumber === props.selectedCatalog,
+    }));
+  }, [useHighNCanvas, props.vouchers, props.selectedCatalog, brushedSet, minX, maxX, minY, maxY, colorOverrides, synth.figurePlan]);
+
+  const highNGrid = useMemo(() => (useHighNCanvas ? buildScatterSpatialGrid(highNPoints, 14) : null), [useHighNCanvas, highNPoints]);
 
   const activeVoucher =
     props.vouchers.find((v) => v.catalogNumber === (hoverCatalog || props.selectedCatalog)) || tableVouchers[0] || props.vouchers[0];
@@ -223,69 +246,81 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
                     ))}
                   </div>
                 </div>
-                <svg
-                  viewBox="0 0 400 245"
-                  style={{ width: "100%", height: 245, background: "var(--bg-canvas)", borderRadius: 10, cursor: "crosshair", userSelect: "none" }}
-                  onMouseDown={(e) => {
-                    const pt = toSvgPoint(e);
-                    setBrushing(true);
-                    setBrushBox({ x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y });
-                  }}
-                  onMouseMove={(e) => {
-                    if (!brushing) return;
-                    const pt = toSvgPoint(e);
-                    setBrushBox((prev) => (prev ? { ...prev, x1: pt.x, y1: pt.y } : null));
-                  }}
-                  onMouseUp={() => setBrushing(false)}
-                  onMouseLeave={() => setBrushing(false)}
-                >
-                  {[60, 110, 160].map((y) => (
-                    <line key={y} x1="42" y1={y} x2="365" y2={y} stroke="var(--plot-grid)" strokeDasharray="4 4" />
-                  ))}
-                  {[120, 200, 280].map((x) => (
-                    <line key={x} x1={x} y1="22" x2={x} y2="210" stroke="var(--plot-grid)" strokeDasharray="4 4" />
-                  ))}
-                  {halos.map((h) => (
-                    <ellipse key={h.tx} cx={h.cx} cy={h.cy} rx="42" ry="26" fill={h.color} fillOpacity="0.11" stroke={h.color} strokeOpacity="0.35" strokeDasharray="3 3" />
-                  ))}
-                  <line x1="42" y1="210" x2="365" y2="210" stroke="var(--plot-axis)" strokeWidth="1" />
-                  <line x1="42" y1="22" x2="42" y2="210" stroke="var(--plot-axis)" strokeWidth="1" />
-                  <text x="175" y="236" fill="var(--plot-label)" fontSize="10" fontFamily="sans-serif">MFA PC1 (Outline + ECT + Micro)</text>
-                  <text x="14" y="122" fill="var(--plot-label)" fontSize="10" fontFamily="sans-serif" transform="rotate(-90 14 122)">MFA PC2</text>
-                  {brushBox && (
-                    <rect
-                      x={Math.min(brushBox.x0, brushBox.x1)}
-                      y={Math.min(brushBox.y0, brushBox.y1)}
-                      width={Math.abs(brushBox.x1 - brushBox.x0)}
-                      height={Math.abs(brushBox.y1 - brushBox.y0)}
-                      fill="rgba(56, 178, 126, 0.14)"
-                      stroke="var(--accent-botanical)"
-                      strokeWidth="1.4"
-                      strokeDasharray="4 3"
-                    />
-                  )}
-                  {props.vouchers.map((v) => {
-                    const sel = v.catalogNumber === props.selectedCatalog;
-                    const dimmed = Boolean(brushedSet && !brushedSet.has(v.catalogNumber));
-                    const col = colorOf(v.species_standardized);
-                    const cx = sx(v.PC1);
-                    const cy = sy(v.PC2);
-                    return (
-                      <g
-                        key={v.catalogNumber}
-                        data-testid={`plot-pt-${v.catalogNumber}`}
-                        style={{ cursor: "pointer", opacity: dimmed ? 0.22 : 1 }}
-                        onMouseEnter={() => setHoverCatalog(v.catalogNumber)}
-                        onMouseLeave={() => setHoverCatalog("")}
-                        onClick={(ev) => { ev.stopPropagation(); props.onSelectCatalog(v.catalogNumber); }}
-                      >
-                        {sel && <circle cx={cx} cy={cy} r="11" fill="none" stroke="var(--text-primary)" strokeWidth="2" />}
-                        {v.is_type_specimen && <circle cx={cx} cy={cy} r="8.5" fill="none" stroke="#D8A95B" strokeWidth="2" />}
-                        <circle cx={cx} cy={cy} r="5.5" fill={v.triage_status === "Likely_Misidentification" ? "#D55E00" : "none"} stroke={col} strokeWidth="2.2" />
-                      </g>
-                    );
-                  })}
-                </svg>
+                <div style={{ position: "relative", width: "100%", height: 245, background: "var(--bg-canvas)", borderRadius: 10 }}>
+                  {useHighNCanvas && <HighNScatterCanvas points={highNPoints} />}
+                  <svg
+                    viewBox="0 0 400 245"
+                    style={{ position: "relative", width: "100%", height: 245, background: "transparent", borderRadius: 10, cursor: "crosshair", userSelect: "none" }}
+                    onMouseDown={(e) => {
+                      const pt = toSvgPoint(e);
+                      setBrushing(true);
+                      setBrushBox({ x0: pt.x, y0: pt.y, x1: pt.x, y1: pt.y });
+                    }}
+                    onMouseMove={(e) => {
+                      const pt = toSvgPoint(e);
+                      if (brushing) {
+                        setBrushBox((prev) => (prev ? { ...prev, x1: pt.x, y1: pt.y } : null));
+                      } else if (highNGrid) {
+                        setHoverCatalog(pickFromScatterGrid(highNGrid, pt.x, pt.y, 10));
+                      }
+                    }}
+                    onMouseUp={(e) => {
+                      setBrushing(false);
+                      if (highNGrid && brushBox && Math.abs(brushBox.x1 - brushBox.x0) < 6 && Math.abs(brushBox.y1 - brushBox.y0) < 6) {
+                        const hit = pickFromScatterGrid(highNGrid, toSvgPoint(e).x, toSvgPoint(e).y, 10);
+                        if (hit) props.onSelectCatalog(hit);
+                      }
+                    }}
+                    onMouseLeave={() => { setBrushing(false); if (useHighNCanvas) setHoverCatalog(""); }}
+                  >
+                    {[60, 110, 160].map((y) => (
+                      <line key={y} x1="42" y1={y} x2="365" y2={y} stroke="var(--plot-grid)" strokeDasharray="4 4" />
+                    ))}
+                    {[120, 200, 280].map((x) => (
+                      <line key={x} x1={x} y1="22" x2={x} y2="210" stroke="var(--plot-grid)" strokeDasharray="4 4" />
+                    ))}
+                    {halos.map((h) => (
+                      <ellipse key={h.tx} cx={h.cx} cy={h.cy} rx="42" ry="26" fill={h.color} fillOpacity="0.11" stroke={h.color} strokeOpacity="0.35" strokeDasharray="3 3" />
+                    ))}
+                    <line x1="42" y1="210" x2="365" y2="210" stroke="var(--plot-axis)" strokeWidth="1" />
+                    <line x1="42" y1="22" x2="42" y2="210" stroke="var(--plot-axis)" strokeWidth="1" />
+                    <text x="175" y="236" fill="var(--plot-label)" fontSize="10" fontFamily="sans-serif">MFA PC1 (Outline + ECT + Micro)</text>
+                    <text x="14" y="122" fill="var(--plot-label)" fontSize="10" fontFamily="sans-serif" transform="rotate(-90 14 122)">MFA PC2</text>
+                    {brushBox && (
+                      <rect
+                        x={Math.min(brushBox.x0, brushBox.x1)}
+                        y={Math.min(brushBox.y0, brushBox.y1)}
+                        width={Math.abs(brushBox.x1 - brushBox.x0)}
+                        height={Math.abs(brushBox.y1 - brushBox.y0)}
+                        fill="rgba(56, 178, 126, 0.14)"
+                        stroke="var(--accent-botanical)"
+                        strokeWidth="1.4"
+                        strokeDasharray="4 3"
+                      />
+                    )}
+                    {!useHighNCanvas && props.vouchers.map((v) => {
+                      const sel = v.catalogNumber === props.selectedCatalog;
+                      const dimmed = Boolean(brushedSet && !brushedSet.has(v.catalogNumber));
+                      const col = colorOf(v.species_standardized);
+                      const cx = sx(v.PC1);
+                      const cy = sy(v.PC2);
+                      return (
+                        <g
+                          key={v.catalogNumber}
+                          data-testid={`plot-pt-${v.catalogNumber}`}
+                          style={{ cursor: "pointer", opacity: dimmed ? 0.22 : 1 }}
+                          onMouseEnter={() => setHoverCatalog(v.catalogNumber)}
+                          onMouseLeave={() => setHoverCatalog("")}
+                          onClick={(ev) => { ev.stopPropagation(); props.onSelectCatalog(v.catalogNumber); }}
+                        >
+                          {sel && <circle cx={cx} cy={cy} r="11" fill="none" stroke="var(--text-primary)" strokeWidth="2" />}
+                          {v.is_type_specimen && <circle cx={cx} cy={cy} r="8.5" fill="none" stroke="#D8A95B" strokeWidth="2" />}
+                          <circle cx={cx} cy={cy} r="5.5" fill={v.triage_status === "Likely_Misidentification" ? "#D55E00" : "none"} stroke={col} strokeWidth="2.2" />
+                        </g>
+                      );
+                    })}
+                  </svg>
+                </div>
               </section>
 
               <section className="panel-card" data-testid="brushing-map">
@@ -368,7 +403,7 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
                   </span>
                 </div>
                 <div style={{ height: 158, borderRadius: 10, overflow: "hidden", background: "#0B0D10", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <img src={activeVoucher.sheet_image_uri} alt={activeVoucher.catalogNumber} style={{ height: "100%", objectFit: "contain" }} />
+                  <img src={activeVoucher.thumb_image_uri || activeVoucher.sheet_image_uri} alt={activeVoucher.catalogNumber} loading="lazy" decoding="async" style={{ height: "100%", objectFit: "contain" }} />
                 </div>
                 <div>
                   <div className="taxon-serif" style={{ fontSize: 16, fontWeight: 600 }}>{activeVoucher.species_standardized}</div>

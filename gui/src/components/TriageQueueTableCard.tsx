@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Microscope, Search } from "lucide-react";
 import type { EvidencePill, SandboxVoucher } from "../types/plantmatics";
 import { formatTriageBadge } from "../utils/formatters";
@@ -15,6 +16,10 @@ interface TriageQueueTableCardProps {
   onInspectVoucher: (cat: string) => void;
 }
 
+const ROW_HEIGHT = 40;
+const VIEWPORT_HEIGHT = 360;
+const OVERSCAN = 6;
+
 function streamGlyph(status: EvidencePill["status"]): string {
   if (status === "pass") return "✓";
   if (status === "conflict") return "▲";
@@ -24,6 +29,16 @@ function streamGlyph(status: EvidencePill["status"]): string {
 }
 
 export function TriageQueueTableCard(props: TriageQueueTableCardProps) {
+  const [scrollTop, setScrollTop] = useState(0);
+  const totalRows = props.tableVouchers.length;
+  const useWindowing = totalRows > 60;
+  const startIdx = useWindowing ? Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN) : 0;
+  const visibleCount = Math.ceil(VIEWPORT_HEIGHT / ROW_HEIGHT) + OVERSCAN * 2;
+  const endIdx = useWindowing ? Math.min(totalRows, startIdx + visibleCount) : totalRows;
+  const topPadPx = useWindowing ? startIdx * ROW_HEIGHT : 0;
+  const bottomPadPx = useWindowing ? Math.max(0, (totalRows - endIdx) * ROW_HEIGHT) : 0;
+  const visibleRows = props.tableVouchers.slice(startIdx, endIdx);
+
   return (
     <section className="panel-card">
       <div className="panel-title" style={{ flexWrap: "wrap" }}>
@@ -37,7 +52,10 @@ export function TriageQueueTableCard(props: TriageQueueTableCardProps) {
               style={{ padding: "5px 9px 5px 28px", fontSize: 12, width: 210 }}
               placeholder="Filter catalog, taxon, county..."
               value={props.searchQ}
-              onChange={(e) => props.onChangeSearch(e.target.value)}
+              onChange={(e) => {
+                setScrollTop(0);
+                props.onChangeSearch(e.target.value);
+              }}
             />
           </div>
           <select
@@ -45,7 +63,10 @@ export function TriageQueueTableCard(props: TriageQueueTableCardProps) {
             aria-label="Sort triage table"
             style={{ padding: "5px 8px", fontSize: 12 }}
             value={props.sortBy}
-            onChange={(e) => props.onChangeSort(e.target.value as "status" | "taxon" | "catalog")}
+            onChange={(e) => {
+              setScrollTop(0);
+              props.onChangeSort(e.target.value as "status" | "taxon" | "catalog");
+            }}
           >
             <option value="status">Sort: MisID First</option>
             <option value="taxon">Sort: Taxon A to Z</option>
@@ -53,7 +74,10 @@ export function TriageQueueTableCard(props: TriageQueueTableCardProps) {
           </select>
         </div>
       </div>
-      <div style={{ overflowX: "auto", maxHeight: 360, overflowY: "auto" }}>
+      <div
+        style={{ overflowX: "auto", maxHeight: VIEWPORT_HEIGHT, overflowY: "auto" }}
+        onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+      >
         <table className="data-table" data-testid="triage-queue-table">
           <thead>
             <tr>
@@ -66,7 +90,12 @@ export function TriageQueueTableCard(props: TriageQueueTableCardProps) {
             </tr>
           </thead>
           <tbody>
-            {props.tableVouchers.slice(0, 200).map((v) => {
+            {topPadPx > 0 && (
+              <tr aria-hidden="true">
+                <td colSpan={6} style={{ height: topPadPx, padding: 0, border: "none" }} />
+              </tr>
+            )}
+            {visibleRows.map((v) => {
               const badge = formatTriageBadge(v.triage_status);
               return (
                 <tr
@@ -75,7 +104,7 @@ export function TriageQueueTableCard(props: TriageQueueTableCardProps) {
                   onMouseEnter={() => props.onHoverCatalog(v.catalogNumber)}
                   onMouseLeave={() => props.onHoverCatalog("")}
                   onClick={() => props.onSelectCatalog(v.catalogNumber)}
-                  style={{ cursor: "pointer" }}
+                  style={{ cursor: "pointer", height: ROW_HEIGHT }}
                 >
                   <td className="mono-num">{v.catalogNumber}</td>
                   <td className="taxon-serif">{v.species_standardized}</td>
@@ -87,7 +116,7 @@ export function TriageQueueTableCard(props: TriageQueueTableCardProps) {
                   </td>
                   <td>
                     <span style={{ display: "inline-flex", gap: 5 }}>
-                      {v.pills.map((p) => (
+                      {(v.pills || []).map((p) => (
                         <span
                           key={p.stream}
                           title={`${p.stream}: ${p.status}`}
@@ -124,6 +153,11 @@ export function TriageQueueTableCard(props: TriageQueueTableCardProps) {
                 </tr>
               );
             })}
+            {bottomPadPx > 0 && (
+              <tr aria-hidden="true">
+                <td colSpan={6} style={{ height: bottomPadPx, padding: 0, border: "none" }} />
+              </tr>
+            )}
           </tbody>
         </table>
       </div>

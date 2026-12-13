@@ -30,6 +30,23 @@ class _WorkerPipeCtx:
 
 
 _W_STATE: Dict[str, Any] = {}
+_COW_SPEC_BY_STEM: Dict[str, Dict[str, Any]] = {}
+_COW_SPEC_DB_KEY: str = ""
+
+
+def _preload_cow_specimens(lm3_db_str: str) -> None:
+    """Load LM3 `specimen` rows once on parent before POSIX `fork()` for OS copy-on-write sharing."""
+    global _COW_SPEC_BY_STEM, _COW_SPEC_DB_KEY
+    if os.name == "nt":
+        _COW_SPEC_BY_STEM = {}
+        _COW_SPEC_DB_KEY = ""
+        return
+    conn = open_sqlite_readonly(lm3_db_str, row_factory=sqlite3.Row)
+    try:
+        _COW_SPEC_BY_STEM = {str(r["image_stem"]): dict(r) for r in conn.execute("SELECT * FROM specimen").fetchall()}
+        _COW_SPEC_DB_KEY = str(Path(lm3_db_str).resolve())
+    finally:
+        conn.close()
 
 
 def _mem_available_gib() -> float:
@@ -47,7 +64,11 @@ def _init_parcel_worker(
         for _k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "PLANTMATICS_IN_FORK_WORKER"):
             os.environ[_k] = "1"
     conn = open_sqlite_readonly(lm3_db_str, row_factory=sqlite3.Row)
-    spec_by_stem = {str(r["image_stem"]): r for r in conn.execute("SELECT * FROM specimen").fetchall()}
+    resolved_db = str(Path(lm3_db_str).resolve())
+    use_cow = bool(_COW_SPEC_BY_STEM and _COW_SPEC_DB_KEY == resolved_db)
+    spec_by_stem: Optional[Dict[str, Any]] = _COW_SPEC_BY_STEM if use_cow else None
+    if not is_worker and spec_by_stem is None:
+        spec_by_stem = {str(r["image_stem"]): dict(r) for r in conn.execute("SELECT * FROM specimen").fetchall()}
     _W_STATE.clear()
     _W_STATE.update({
         "conn": conn,
@@ -69,7 +90,12 @@ def _parcel_and_readout_worker(item: Tuple[str, Dict[str, str]]) -> Tuple[str, s
     cat = str(meta["catalogNumber"])
     img_s = str(meta["image_path"])
     taxon = str(meta.get("taxon", ""))
-    s_row = _W_STATE["spec_by_stem"].get(stem)
+    spec_map = _W_STATE.get("spec_by_stem")
+    if spec_map is not None:
+        s_row = spec_map.get(stem)
+    else:
+        r_pt = _W_STATE["conn"].execute("SELECT * FROM specimen WHERE image_stem = ? LIMIT 1", (stem,)).fetchone()
+        s_row = dict(r_pt) if r_pt is not None else None
     if s_row is None:
         inv_d: Path = _W_STATE["invalid_dir"]
         q_files = list(inv_d.glob(f"{stem}_*.txt")) if inv_d.is_dir() else []
@@ -176,30 +202,34 @@ def run_parallel_lm3_parcel_and_readout(
         _flush_sql_batch()
         return processed_count
 
+    _preload_cow_specimens(str(lm3_db_p))
     logger.info(f"Launching {n_workers}-worker parallel LM3 parceler across {len(items)} sheets (min_free_ram={min_free_gib:.1f} GiB)...")
-    with ProcessPoolExecutor(
-        max_workers=n_workers,
-        initializer=_init_parcel_worker,
-        initargs=(
-            str(lm3_db_p), str(rep_dir), str(pipe.output_dir), bool(pipe.ect_enabled),
-            int(pipe.ect_num_dirs), int(pipe.ect_num_thetas), pipe.ruler_calibrations,
-            pipe.config, bool(pipe.save_debug_crops), str(pipe.capitula_patches_dir),
-        ),
-    ) as pool:
-        inflight: Dict[Future[Any], int] = {}
-        ready: Dict[int, Any] = {}
-        idx = next_emit = 0
-        while idx < len(items) or inflight:
-            while idx < len(items) and (len(inflight) + len(ready)) < max_inflight and (_mem_available_gib() >= min_free_gib or len(inflight) < n_workers):
-                inflight[pool.submit(_parcel_and_readout_worker, items[idx])] = idx
-                idx += 1
-            if inflight:
-                done, _ = wait(inflight, return_when=FIRST_COMPLETED)
-                for fut in done:
-                    ready[inflight.pop(fut)] = fut.result()
-                while next_emit in ready:
-                    _consume(ready.pop(next_emit))
-                    next_emit += 1
+    try:
+        with ProcessPoolExecutor(
+            max_workers=n_workers,
+            initializer=_init_parcel_worker,
+            initargs=(
+                str(lm3_db_p), str(rep_dir), str(pipe.output_dir), bool(pipe.ect_enabled),
+                int(pipe.ect_num_dirs), int(pipe.ect_num_thetas), pipe.ruler_calibrations,
+                pipe.config, bool(pipe.save_debug_crops), str(pipe.capitula_patches_dir),
+            ),
+        ) as pool:
+            inflight: Dict[Future[Any], int] = {}
+            ready: Dict[int, Any] = {}
+            idx = next_emit = 0
+            while idx < len(items) or inflight:
+                while idx < len(items) and (len(inflight) + len(ready)) < max_inflight and (_mem_available_gib() >= min_free_gib or len(inflight) < n_workers):
+                    inflight[pool.submit(_parcel_and_readout_worker, items[idx])] = idx
+                    idx += 1
+                if inflight:
+                    done, _ = wait(inflight, return_when=FIRST_COMPLETED)
+                    for fut in done:
+                        ready[inflight.pop(fut)] = fut.result()
+                    while next_emit in ready:
+                        _consume(ready.pop(next_emit))
+                        next_emit += 1
+    finally:
+        _COW_SPEC_BY_STEM.clear()
     _flush_sql_batch()
     return processed_count
 

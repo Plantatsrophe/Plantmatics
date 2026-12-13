@@ -68,7 +68,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/vision/morphology/organ_crown_metrics.py", 180),
     ("plantmatics/vision/sidecars/capitulum_phenology_classifier.py", 360), ("plantmatics/vision/lm3/lm3_compat.py", 410),
     ("plantmatics/vision/lm3/lm3_data_loader.py", 350), ("plantmatics/vision/lm3/step02_lm3_native_runner.py", 440),
-    ("plantmatics/vision/lm3/step02_lm3_asset_utils.py", 180), ("plantmatics/vision/lm3/step02_lm3_db_parceler.py", 420), ("plantmatics/vision/lm3/step02_lm3_parallel_parceler.py", 220),
+    ("plantmatics/vision/lm3/step02_lm3_asset_utils.py", 180), ("plantmatics/vision/lm3/step02_lm3_db_parceler.py", 420), ("plantmatics/vision/lm3/step02_lm3_parallel_parceler.py", 250),
     ("plantmatics/vision/morphology/step02_rosette_organismal_readout.py", 460), ("plantmatics/vision/morphology/step02_bauplan_router.py", 410), ("plantmatics/vision/morphology/step02_plant_cluster_attach.py", 320),
     ("plantmatics/vision/morphology/step02_plant_cluster_merge.py", 270), ("plantmatics/vision/morphology/step02_rosette_crown_pose.py", 410),
     ("plantmatics/vision/morphology/step02_rosette_crown_solver.py", 330), ("plantmatics/vision/morphology/step02_petiole_scape_metrics.py", 390),
@@ -84,7 +84,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/vision/morphology/step02_conservative_quality_gate.py", 390), ("plantmatics/vision/morphology/step02_dissected_leaf_rescue.py", 290), ("plantmatics/figures/vision_plates/step02_fig_plate02c.py", 400), ("plantmatics/figures/vision_plates/step02_fig_plate02c_helpers.py", 335),
     ("plantmatics/vision/morphology/step02_geodesic_plant_height.py", 380), ("plantmatics/vision/sidecars/step02_stem_field_decoder.py", 240), ("plantmatics/vision/sidecars/step02_stem_field_sidecar.py", 375), ("plantmatics/vision/lm3/step02_lm3_petiole_reconcile.py", 250),
     ("plantmatics/vision/sidecars/step02_vestiture_resolution_gate.py", 460), ("plantmatics/vision/sidecars/step02_vestiture_sidecar.py", 415),
-    ("plantmatics/vision/sidecars/step02_roots_habit_sidecar.py", 270),
+    ("plantmatics/vision/sidecars/step02_roots_habit_sidecar.py", 295),
     ("tests/step02/test_step02_capitulum_phenology.py", 360), ("tests/step02/test_step02_petiole_contracts.py", 440),
     # Step 02B pipeline, rescorer, figure facades, submodules, & split test suites
     ("plantmatics/pipeline/cli/02_segment_and_extract.py", 340), ("plantmatics/vision/rescore_and_audit/rescore_step02_qc_and_zones.py", 200),
@@ -110,7 +110,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/figures/shared/pub_synthesis_plates.R", 120), ("plantmatics/figures/morph_plates/step04_figures.R", 80), ("plantmatics/figures/morph_plates/step04a_allometry_figures.R", 280), ("plantmatics/figures/morph_plates/step04c_batch_ecoregion_figures.R", 260),
     ("plantmatics/morphometrics/gmm_cda/step04_batch_quarantine_utils.R", 425), ("plantmatics/morphometrics/gmm_cda/step04_hgb_student_t_bridge.py", 460),
     ("plantmatics/morphometrics/gmm_cda/step04_student_t_gmm.py", 190), ("plantmatics/figures/morph_plates/step04d_diagnostic_figures.R", 295),
-    ("plantmatics/morphometrics/gmm_cda/step04_conformal_osr_utils.R", 240), ("plantmatics/morphometrics/gmm_cda/step04_student_t_weights_utils.R", 180), ("plantmatics/morphometrics/gmm_cda/step04_audit_zscore_ramet_utils.R", 220),
+    ("plantmatics/morphometrics/gmm_cda/step04_conformal_osr_utils.R", 240), ("plantmatics/morphometrics/gmm_cda/step04_student_t_weights_utils.R", 180), ("plantmatics/morphometrics/gmm_cda/step04_audit_zscore_ramet_utils.R", 240),
     ("plantmatics/morphometrics/gmm_cda/step04_dual_stream_utils.R", 460),
     # Step 05 macroecology, data prep, & tests
     ("plantmatics/ecology/niche_and_sdm/05_multimodal_spatial_rf.R", 500), ("plantmatics/ecology/edaphic/step05_env_raster_extract_utils.R", 420),
@@ -269,10 +269,10 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/genomics/ingest/step06_rad_paraloss_homology.py", 460), ("plantmatics/genomics/ingest/step06_query_paraloss_affinity.py", 280), ("plantmatics/genomics/phylo/step06_organellar_homology_utils.R", 260),
     ("plantmatics/genomics/phylo/step06_sampling_gap_utils.R", 240), ("plantmatics/genomics/phylo/step06_sensitivity_and_regen_utils.R", 240), ("plantmatics/pipeline/campaigns/step07_monograph_gap_roadmap.py", 200),
     # Pipeline performance, Warm-R pool, LPT DAG scheduler, & two-tier cache helpers
-    ("plantmatics/core/runtime/r_stage_worker.R", 255), ("plantmatics/core/runtime/r_stage_daemon.py", 495),
+    ("plantmatics/core/runtime/r_stage_worker.R", 320), ("plantmatics/core/runtime/r_stage_daemon.py", 495),
     ("plantmatics/core/runtime/r_stage_os_transport.py", 295), ("plantmatics/core/db/schema/db_v2_curation_micro_schema.py", 335),
-    ("plantmatics/vision/lm3/onnx_provider_utils.py", 145), ("plantmatics/pipeline/dag/engine_dag_plan.py", 290),
-    ("plantmatics/pipeline/dag/engine_dag_stages.py", 320), ("plantmatics/pipeline/dag/engine_dag.py", 498),
+    ("plantmatics/vision/lm3/onnx_provider_utils.py", 225), ("plantmatics/pipeline/dag/engine_dag_plan.py", 290),
+    ("plantmatics/pipeline/dag/engine_dag_stages.py", 365), ("plantmatics/pipeline/dag/engine_dag.py", 498),
     ("plantmatics/pipeline/dag/step01_07_adaptive_bridge.py", 300),
     ("tests/integration/test_cross_platform_dag_and_v2_schema.py", 360),
     # Phase 2 vascular-plant generalization modules (8 Bauplans, micro-organs, global COGs, all-biome pheno, backbones, 4 evo modes)
@@ -286,7 +286,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     # Phase 3 FastAPI/WebSocket backend, vouchered curation, multi-style keys/protologues, IUCN redaction, & RO-Crate
     ("plantmatics/gui_backend/__init__.py", 40), ("plantmatics/gui_backend/app.py", 340),
     ("plantmatics/gui_backend/curation_service.py", 420), ("plantmatics/gui_backend/curation_exporters.py", 310),
-    ("plantmatics/gui_backend/job_runner.py", 210), ("plantmatics/gui_backend/routes_curation_export.py", 380),
+    ("plantmatics/gui_backend/job_runner.py", 225), ("plantmatics/gui_backend/routes_curation_export.py", 380),
     ("plantmatics/gui_backend/install_manager.py", 365),
     ("plantmatics/gui_backend/routes_studio_tutorials.py", 270), ("plantmatics/gui_backend/sandbox_tutorials.py", 350),
     ("plantmatics/gui_backend/sidecar_plugin_service.py", 300), ("plantmatics/gui_backend/pmplugin_hub_catalog.py", 240),
@@ -297,7 +297,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     # Phase 5 dual-flavor cross-OS packaging, resumable asset manager, auto-updater, and cold-boot smoke harness
     ("plantmatics/core/config/version.py", 80),
     ("plantmatics/gui_backend/update_manager.py", 375), ("plantmatics/gui_backend/routes_updates.py", 90),
-    ("plantmatics/gui_backend/routes_projects.py", 320), ("plantmatics/gui_backend/study_hydration.py", 310),
+    ("plantmatics/gui_backend/routes_projects.py", 385), ("plantmatics/gui_backend/study_hydration.py", 380),
     ("plantmatics/gui_backend/byo_table_importer.py", 410), ("plantmatics/core/runtime/hpc_script_exporter.py", 290),
     ("plantmatics/packaging_tools/__init__.py", 30), ("plantmatics/packaging_tools/resumable_downloader.py", 360),
     ("plantmatics/packaging_tools/bundle_packager.py", 410), ("plantmatics/packaging_tools/cold_boot_smoke.py", 280),
@@ -314,7 +314,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/core/r_bridge/pm_source.R", 140), ("plantmatics/__init__.py", 40),
     # Adaptive hardware profiling, cross-OS compute presets, & Studio Compute API
     ("plantmatics/core/runtime/hardware_probes.py", 330), ("plantmatics/core/runtime/hardware_profiler.py", 240),
-    ("plantmatics/core/config/compute_profiles.py", 455), ("plantmatics/gui_backend/routes_compute.py", 250),
+    ("plantmatics/core/config/compute_profiles.py", 475), ("plantmatics/gui_backend/routes_compute.py", 290),
     ("tests/core/test_hardware_adaptive_compute.py", 310),
     # Universal genetic intake, 21-analysis registry, selective R dispatch, & Genomics Studio API
     ("plantmatics/genomics/intake/__init__.py", 45), ("plantmatics/genomics/intake/format_sniffer.py", 400),
@@ -375,6 +375,11 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/synthesis/adaptive/tracheophyta12_cohorts.py", 240),
     ("plantmatics/synthesis/adaptive/tracheophyta12_benchmark.py", 340),
     ("tests/step07/test_tracheophyta12_benchmark.py", 160),
+    # Waves 1-5 performance, persistent Warm-R pool, stage memoization, columnar cache, & WebP thumbnail pyramid
+    ("plantmatics/core/runtime/warm_r_app_pool.py", 245), ("plantmatics/pipeline/dag/stage_memoization.py", 300),
+    ("plantmatics/vision/lm3/step02_microbatch_pipeline.py", 210), ("plantmatics/core/db/store/db_columnar_cache.py", 130),
+    ("plantmatics/gui_backend/media_thumb_cache.py", 180), ("tools/bench_plantmatics_perf.py", 190),
+    ("tests/core/test_perf_warm_r_cache_and_thumbs.py", 285),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (

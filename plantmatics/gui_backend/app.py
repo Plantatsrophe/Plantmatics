@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 import hmac
 import os
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, AsyncIterator, Callable, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -18,6 +20,7 @@ from plantmatics.core.config.bauplan_registry import list_bauplan_profiles, reso
 from plantmatics.core.config.config import PROJECT_ROOT
 from plantmatics.core.db.store.db import fetch_run_scoped_master_view_rows, get_db_connection
 from plantmatics.core.config.version import PLANTMATICS_VERSION
+from plantmatics.core.runtime.warm_r_app_pool import AppWarmRManager
 from plantmatics.gui_backend.job_runner import JobManager
 from plantmatics.gui_backend.routes_compute import router as compute_router
 from plantmatics.gui_backend.routes_curation_export import router as curation_export_router
@@ -81,12 +84,22 @@ def create_plantmatics_app(
     job_executor: Optional[Callable[[Dict[str, Any], Callable[[Dict[str, Any]], None]], Dict[str, Any]]] = None,
 ) -> FastAPI:
     """Instantiate the Plantmatics 2.0 FastAPI application for local desktop or SSH HPC attach."""
+    eff_ws = Path(workspace_root).resolve()
+    warm_r_mgr = AppWarmRManager(eff_ws, idle_ttl_sec=900.0, min_prewarm_ram_gib=16.0)
+
+    @asynccontextmanager
+    async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            warm_r_mgr.close()
+
     app = FastAPI(
         title="Plantmatics 2.0 Backend",
         version=PLANTMATICS_VERSION,
         description="Cross-platform vascular-plant systematics API, curation ledger, and WebSocket job server.",
+        lifespan=_lifespan,
     )
-    eff_ws = Path(workspace_root).resolve()
     eff_db = Path(db_path).resolve() if db_path else (eff_ws / "data" / "plantmatics.sqlite")
     eff_db.parent.mkdir(parents=True, exist_ok=True)
     get_db_connection(db_path=eff_db, init_schema=True).close()
@@ -97,8 +110,11 @@ def create_plantmatics_app(
     app.state.db_path = eff_db
     app.state.active_study = None
     app.state.api_token = eff_token
-    app.state.jobs = JobManager(eff_ws, db_path=eff_db, executor_fn=job_executor)
+    app.state.warm_r_manager = warm_r_mgr
+    app.state.jobs = JobManager(eff_ws, db_path=eff_db, executor_fn=job_executor, warm_r_manager=warm_r_mgr)
     app.state.updater = AppUpdateManager(eff_ws, current_version=PLANTMATICS_VERSION)
+
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
 
     app.add_middleware(
         CORSMiddleware,

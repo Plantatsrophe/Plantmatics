@@ -26,6 +26,7 @@ from plantmatics.figures.vision_plates.step02_figures import (
 )
 from plantmatics.vision.lm3.step02_lm3_db_parceler import parcel_lm3_project_db
 from plantmatics.vision.lm3.step02_lm3_parallel_parceler import run_parallel_lm3_parcel_and_readout
+from plantmatics.vision.lm3.step02_microbatch_pipeline import run_microbatch_lm3_and_parcel
 from plantmatics.vision.lm3.step02_lm3_native_runner import (
     execute_native_machine3,
     resolve_voucher_image_path,
@@ -280,15 +281,15 @@ def run_segment_pipeline(
     skipped_count = processed_count = 0
     unskipped_rows: List[Dict[str, Any]] = []
 
-    for _, row in df_vouchers.iterrows():
-        cat_num = str(row["catalogNumber"]).strip()
+    for row_d in df_vouchers.to_dict("records"):
+        cat_num = str(row_d["catalogNumber"]).strip()
         if should_skip_voucher(pipe, cat_num, state, manifest_path, total_vouchers):
             skipped_count = retire_skipped_voucher(
                 pipe, cat_num, state, all_extracted_records, all_failed_records,
                 processed_count, skipped_count, total_vouchers,
             )
         else:
-            unskipped_rows.append(row.to_dict())
+            unskipped_rows.append(row_d)
 
     facade = facade_mod or sys.modules.get("plantmatics.pipeline.cli.02_segment_and_extract")
     db_conn = state["db_conn"]
@@ -301,33 +302,22 @@ def run_segment_pipeline(
             if pipe.force:
                 _batch_purge_vouchers(pipe, [str(r_u["catalogNumber"]).strip() for r_u in unskipped_rows], facade)
             full_restart = bool(pipe.force and skipped_count == 0 and not getattr(pipe, "resume_lm3", False))
-            input_dir, active_map, pre_fails = stage_voucher_inputs_for_lm3(
-                unskipped_rows, pipe.lm3_work_root, project_root=PROJECT_ROOT,
-                output_dir=pipe.output_dir, prune_unlisted=full_restart,
+            exec_fn = getattr(facade, "execute_native_machine3", execute_native_machine3)
+            processed_count = run_microbatch_lm3_and_parcel(
+                pipe=pipe,
+                unskipped_rows=unskipped_rows,
+                full_restart=full_restart,
+                exec_fn=exec_fn,
+                project_root=PROJECT_ROOT,
+                db_conn=db_conn,
+                state=state,
+                all_extracted_records=all_extracted_records,
+                all_failed_records=all_failed_records,
+                commit_fn=_commit_voucher_to_db,
+                processed_count=processed_count,
+                skipped_count=skipped_count,
+                total_vouchers=total_vouchers,
             )
-            for pf in pre_fails:
-                processed_count += 1
-                all_failed_records.append(pf)
-                _commit_voucher_to_db(pipe, db_conn, str(pf["catalogNumber"]), str(pf.get("image_path", "")), [], pf)
-
-            if active_map:
-                settings_yaml = write_plantmatics_lm3_settings_yaml(
-                    pipe.lm3_work_root, input_dir, run_name=pipe.lm3_run_name, device=pipe.device, overwrite=full_restart,
-                    include_partial=bool(getattr(pipe.config.segmentation, "segment_partial_leaves", False)),
-                    use_cf_predicted_by_mp=bool(pipe.use_cf_predicted_by_mp), ect_enabled=bool(pipe.ect_enabled),
-                    ect_num_dirs=int(pipe.ect_num_dirs), threads=pipe.threads,
-                )
-                exec_fn = getattr(facade, "execute_native_machine3", execute_native_machine3)
-                lm3_db_p, rep_dir = exec_fn(
-                    settings_yaml, input_dir, pipe.lm3_work_root, run_name=pipe.lm3_run_name,
-                    overwrite=full_restart, project_root=PROJECT_ROOT,
-                )
-                processed_count = run_parallel_lm3_parcel_and_readout(
-                    pipe=pipe, lm3_db_p=lm3_db_p, rep_dir=rep_dir, active_map=active_map,
-                    db_conn=db_conn, state=state, all_extracted_records=all_extracted_records,
-                    all_failed_records=all_failed_records, commit_fn=_commit_voucher_to_db,
-                    processed_count=processed_count, skipped_count=skipped_count, total_vouchers=total_vouchers,
-                )
     finally:
         if db_conn is not None:
             try:

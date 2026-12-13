@@ -22,7 +22,6 @@ import signal
 import socketserver
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -32,15 +31,11 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from plantmatics.core.runtime.r_stage_os_transport import (
-    build_warm_r_server,
-    default_warm_r_endpoint,
-    is_warm_r_endpoint_active,
-    parse_warm_r_endpoint,
-    pid_is_alive,
-    read_process_rss_bytes,
-    resolve_rscript_binary,
-    send_warm_r_rpc,
+    build_warm_r_server, default_warm_r_endpoint, is_warm_r_endpoint_active,
+    parse_warm_r_endpoint, pid_is_alive, read_process_rss_bytes,
+    resolve_rscript_binary, send_warm_r_rpc,
 )
+from plantmatics.core.runtime.warm_r_app_pool import format_pipe_rpc_request, read_pipe_rpc_response
 
 WORKER_R_PATH = Path(__file__).resolve().parent / "r_stage_worker.R"
 
@@ -69,6 +64,7 @@ MANAGED_ENV_KEYS: Tuple[str, ...] = (
     "PLANTMATICS_SKIP_STEP04_PY_BRIDGE", "PLANTMATICS_SKIP_SDM_PROJECTION",
     "PLANTMATICS_CACHE_DIR", "PLANTMATICS_BIO_BIN_DIR", "PLANTMATICS_DISABLE_STEP06_CACHE",
     "PLANTMATICS_BAUPLAN_ID", "PLANTMATICS_EVOLUTIONARY_MODE", "PLANTMATICS_BENCH_TRAITS_CSV", "PLANTMATICS_GEOGRAPHIC_SCOPE",
+    "PLANTMATICS_STAT_MODE", "PLANTMATICS_LAZY_CSV_EXPORTS", "PLANTMATICS_ONNX_FP16",
     "RUN_ID", "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
     "VECLIB_MAXIMUM_THREADS", "RCPP_PARALLEL_NUM_THREADS",
 )
@@ -88,7 +84,6 @@ class _WarmRWorker:
         self.busy = False
         self.job_count = 0
         self.last_used = time.monotonic()
-        self._tmp_dir: Optional[tempfile.TemporaryDirectory[str]] = None
         self._proc: Optional[subprocess.Popen[str]] = None
 
     def start(self) -> None:
@@ -96,7 +91,6 @@ class _WarmRWorker:
         r_bin = resolve_rscript_binary()
         if not r_bin:
             raise RuntimeError("Rscript binary not found on PATH or standard OS install directories.")
-        self._tmp_dir = tempfile.TemporaryDirectory(prefix=f"pm_warmr_{self.stage_key}_")
         boot_env = os.environ.copy()
         boot_env["PLANTMATICS_PRELOAD_R_SCRIPT"] = str((self.workspace_root / self.preload_rel).resolve())
         for k in MANAGED_ENV_KEYS:
@@ -138,79 +132,47 @@ class _WarmRWorker:
     def execute(self, mode: str, script_path: str, cli_args: Sequence[str], cwd: str, env_map: Mapping[str, str]) -> Tuple[int, str, str]:
         if not self.is_alive():
             self.start()
-        assert self._proc is not None and self._proc.stdin is not None and self._proc.stdout is not None and self._tmp_dir is not None
+        assert self._proc is not None and self._proc.stdin is not None and self._proc.stdout is not None
         self.job_count += 1
         jid = f"{self.job_count:05d}"
-        jdir = Path(self._tmp_dir.name)
-        args_f, envk_f, envv_f = jdir / f"j{jid}.args", jdir / f"j{jid}.envk", jdir / f"j{jid}.envv"
-        out_f, err_f, stat_f, spec_f = jdir / f"j{jid}.out", jdir / f"j{jid}.err", jdir / f"j{jid}.st", jdir / f"j{jid}.spec"
         done_tok = f"<<<PLANTMATICS_RPC_DONE_{jid}>>>"
-
-        args_f.write_text("\n".join(str(a) for a in cli_args) + ("\n" if cli_args else ""), encoding="utf-8")
-        keys = [k for k in MANAGED_ENV_KEYS] + [k for k in env_map if k not in MANAGED_ENV_KEYS and "\n" not in k and "\n" not in str(env_map[k])]
-        vals = [str(env_map[k]) if k in env_map else "__UNSET__" for k in keys]
-        envk_f.write_text("\n".join(keys) + "\n", encoding="utf-8")
-        envv_f.write_text("\n".join(vals) + "\n", encoding="utf-8")
-        out_f.write_text("", encoding="utf-8")
-        err_f.write_text("", encoding="utf-8")
-        spec_f.write_text("\n".join([
-            mode, self.entry_fn if mode == "cli" else "", cwd, script_path,
-            str(args_f), str(envk_f), str(envv_f), str(out_f), str(err_f), str(stat_f), done_tok,
-        ]) + "\n", encoding="utf-8")
-
-        self._proc.stdin.write(str(spec_f) + "\n")
+        payload = format_pipe_rpc_request(
+            mode=mode, entry_fn=self.entry_fn, cwd=cwd, script_path=script_path,
+            done_token=done_tok, cli_args=cli_args, managed_keys=MANAGED_ENV_KEYS, env_map=env_map,
+        )
+        self._proc.stdin.write(payload)
         self._proc.stdin.flush()
-        passthrough: List[str] = []
-        while True:
-            line = self._proc.stdout.readline()
-            if not line:
-                rc = self._proc.wait() or 1
-                out_t = out_f.read_text(encoding="utf-8", errors="replace") if out_f.exists() else ""
-                err_t = (err_f.read_text(encoding="utf-8", errors="replace") if err_f.exists() else "") + "".join(passthrough)
-                self.close()
-                return rc, out_t, err_t
-            if done_tok in line:
-                break
-            passthrough.append(line)
-        rc = 0 if (stat_f.exists() and stat_f.read_text(encoding="utf-8").strip() == "0") else 1
-        out_t = out_f.read_text(encoding="utf-8", errors="replace") if out_f.exists() else ""
-        err_t = "".join(passthrough) + (err_f.read_text(encoding="utf-8", errors="replace") if err_f.exists() else "")
-        for p_rm in (args_f, envk_f, envv_f, out_f, err_f, stat_f, spec_f):
-            try:
-                p_rm.unlink(missing_ok=True)
-            except OSError:
-                pass
+        rc_val, out_t, err_t, completed = read_pipe_rpc_response(self._proc.stdout, jid, done_tok)
+        if not completed:
+            rc = self._proc.wait() or 1
+            self.close()
+            return rc, out_t, err_t
         self.last_used = time.monotonic()
-        return rc, out_t, err_t
+        return int(rc_val or 0), out_t, err_t
 
     def close(self) -> None:
-        if self._proc is not None:
-            try:
-                if self._proc.poll() is None and self._proc.stdin is not None:
-                    try:
-                        self._proc.stdin.write("__QUIT__\n")
-                        self._proc.stdin.flush()
-                        self._proc.stdin.close()
-                    except OSError:
-                        pass
-                    try:
-                        self._proc.wait(timeout=4)
-                    except subprocess.TimeoutExpired:
-                        self._proc.kill()
-                        self._proc.wait(timeout=2)
-            finally:
-                if self._proc.stdout is not None:
-                    try:
-                        self._proc.stdout.close()
-                    except OSError:
-                        pass
-                self._proc = None
-        if self._tmp_dir is not None:
-            try:
-                self._tmp_dir.cleanup()
-            except OSError:
-                pass
-            self._tmp_dir = None
+        if self._proc is None:
+            return
+        try:
+            if self._proc.poll() is None and self._proc.stdin is not None:
+                try:
+                    self._proc.stdin.write("__QUIT__\n")
+                    self._proc.stdin.flush()
+                    self._proc.stdin.close()
+                except OSError:
+                    pass
+                try:
+                    self._proc.wait(timeout=4)
+                except subprocess.TimeoutExpired:
+                    self._proc.kill()
+                    self._proc.wait(timeout=2)
+        finally:
+            if self._proc.stdout is not None:
+                try:
+                    self._proc.stdout.close()
+                except OSError:
+                    pass
+            self._proc = None
 
 
 class WarmRWorkerPool:
@@ -277,6 +239,50 @@ class WarmRWorkerPool:
         finally:
             self._release(w)
 
+    def prewarm_stage(self, stage_key: str = "step03") -> bool:
+        """Speculatively boot 1 idle worker slot for `stage_key` if capacity permits."""
+        target = next((v for v in STAGE_DISPATCH_MAP.values() if v[0] == stage_key), None)
+        if target is None:
+            return False
+        s_key, preload_rel, entry_fn = target
+        with self._cond:
+            if self._closed:
+                return False
+            if any(w.stage_key == s_key and w.is_alive() for w in self._workers):
+                return True
+            if len(self._workers) >= self.max_slots:
+                return False
+            w_new = _WarmRWorker(s_key, preload_rel, entry_fn, self.workspace_root)
+            w_new.busy = True
+            self._workers.append(w_new)
+        try:
+            w_new.start()
+            return True
+        finally:
+            self._release(w_new)
+
+    def evict_idle(self, max_idle_sec: float = 900.0) -> int:
+        """Close idle workers untouched for more than `max_idle_sec` seconds."""
+        cutoff = time.monotonic() - max(30.0, float(max_idle_sec))
+        victims: List[_WarmRWorker] = []
+        with self._cond:
+            for w in list(self._workers):
+                if not w.busy and w.last_used < cutoff:
+                    self._workers.remove(w)
+                    victims.append(w)
+        for v in victims:
+            v.close()
+        return len(victims)
+
+    def stats(self) -> Dict[str, Any]:
+        with self._cond:
+            return {
+                "workers": len(self._workers),
+                "busy": sum(1 for w in self._workers if w.busy),
+                "max_slots": self.max_slots,
+                "stages": [w.stage_key for w in self._workers],
+            }
+
     def close_all(self) -> None:
         with self._cond:
             self._closed = True
@@ -306,6 +312,9 @@ class _WarmRRequestHandler(socketserver.StreamRequestHandler):
         action = str(req.get("action") or "exec")
         if action == "ping":
             resp = {"rc": 0, "status": "ok"}
+        elif action == "prewarm":
+            ok = srv.pool.prewarm_stage(str(req.get("stage_key") or "step03"))
+            resp = {"rc": 0 if ok else 1, "status": "warm" if ok else "skipped"}
         elif action == "stop":
             resp = {"rc": 0, "status": "stopping"}
             srv.stop_event.set()
@@ -328,16 +337,7 @@ class _WarmRRequestHandler(socketserver.StreamRequestHandler):
 class WarmRStageDaemon:
     """In-process context manager hosting an ephemeral `AF_UNIX` or authenticated loopback TCP Warm-R daemon."""
 
-    def __init__(
-        self,
-        workspace_root: Path = PROJECT_ROOT,
-        max_slots: int = 8,
-        max_rss_gb: float = 4.5,
-        max_jobs: int = 15,
-        socket_path: Optional[str] = None,
-        max_workers: Optional[int] = None,
-        transport: Optional[str] = None,
-    ) -> None:
+    def __init__(self, workspace_root: Path = PROJECT_ROOT, max_slots: int = 8, max_rss_gb: float = 4.5, max_jobs: int = 15, socket_path: Optional[str] = None, max_workers: Optional[int] = None, transport: Optional[str] = None) -> None:
         self.workspace_root = Path(workspace_root).resolve()
         eff_slots = max_workers if max_workers is not None else max_slots
         self.socket_path = socket_path or default_warm_r_endpoint(transport=transport)
@@ -385,12 +385,9 @@ send_daemon_rpc = send_warm_r_rpc
 
 def _cli_serve(args: argparse.Namespace) -> int:
     daemon = WarmRStageDaemon(
-        workspace_root=Path(args.workspace_root).resolve(),
-        max_slots=args.max_slots,
-        max_rss_gb=args.max_rss_gb,
-        max_jobs=args.max_jobs,
-        socket_path=args.socket or None,
-        transport=args.transport or None,
+        workspace_root=Path(args.workspace_root).resolve(), max_slots=args.max_slots,
+        max_rss_gb=args.max_rss_gb, max_jobs=args.max_jobs,
+        socket_path=args.socket or None, transport=args.transport or None,
     )
     bound_ep = daemon.start()
     if args.endpoint_file:
@@ -456,26 +453,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p = argparse.ArgumentParser(description="Run-scoped cross-platform Warm-R stage daemon and RPC client.")
     sub = p.add_subparsers(dest="subcmd", required=True)
     ps = sub.add_parser("serve")
-    ps.add_argument("--socket", default="")
-    ps.add_argument("--transport", choices=("auto", "unix", "tcp"), default="auto")
-    ps.add_argument("--endpoint-file", default="")
-    ps.add_argument("--workspace-root", default=str(PROJECT_ROOT))
-    ps.add_argument("--max-slots", type=int, default=8)
-    ps.add_argument("--max-rss-gb", type=float, default=4.5)
-    ps.add_argument("--max-jobs", type=int, default=15)
-    ps.add_argument("--parent-pid", type=int, default=0)
-    ps.add_argument("--keep-warm-r", action="store_true")
+    for flag, kw in (
+        ("--socket", {"default": ""}), ("--transport", {"choices": ("auto", "unix", "tcp"), "default": "auto"}),
+        ("--endpoint-file", {"default": ""}), ("--workspace-root", {"default": str(PROJECT_ROOT)}),
+        ("--max-slots", {"type": int, "default": 8}), ("--max-rss-gb", {"type": float, "default": 4.5}),
+        ("--max-jobs", {"type": int, "default": 15}), ("--parent-pid", {"type": int, "default": 0}),
+        ("--keep-warm-r", {"action": "store_true"}),
+    ):
+        ps.add_argument(flag, **kw)  # type: ignore[arg-type]
     pe = sub.add_parser("exec")
-    pe.add_argument("--socket", default="")
-    pe.add_argument("--script", default="")
-    pe.add_argument("--cwd", default="")
+    for flag in ("--socket", "--script", "--cwd"):
+        pe.add_argument(flag, default="")
     pe.add_argument("cmd", nargs=argparse.REMAINDER)
-    px = sub.add_parser("stop")
-    px.add_argument("--socket", required=True)
+    sub.add_parser("stop").add_argument("--socket", required=True)
     args = p.parse_args(list(argv) if argv is not None else None)
     if args.subcmd == "serve":
-        if args.transport == "auto":
-            args.transport = ""
+        args.transport = "" if args.transport == "auto" else args.transport
         return _cli_serve(args)
     if args.subcmd == "exec":
         return _cli_exec(args)

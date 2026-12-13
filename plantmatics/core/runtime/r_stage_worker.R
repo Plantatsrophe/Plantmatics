@@ -2,9 +2,9 @@
 # ==============================================================================
 # Module: plantmatics/core/runtime/r_stage_worker.R
 # Persistent Warm-R worker loop for `plantmatics/core/runtime/r_stage_daemon.py`.
-# Preloads one stage's package and helper graph once at boot, executes isolated
-# jobs with deterministic RNG/env cleanup, preserves read-only static caches,
-# and releases terra temp files and heap memory between jobs. Pure POSIX ERE.
+# Supports zero-temp-file pipe-framed RPC (`__PIPE_RPC__`) with legacy file-spec
+# fallback, O(1) incremental global state reset, read-only static cache retention,
+# and bounded periodic heap release. Pure POSIX ERE compliant.
 # ==============================================================================
 
 local({
@@ -55,20 +55,27 @@ local({
     ".na_sub_sf_cache",
     ".org11_ref_mem_cache",
     ".plantmatics_psock_pool_env",
-    ".pm_source_cache_env"
+    ".pm_source_cache_env",
+    ".step04_anchor_cache_env"
   )
 
   boot_snapshot <- as.list.environment(.GlobalEnv, all.names = TRUE)
   boot_names <- names(boot_snapshot)
+  boot_non_preserved <- setdiff(boot_names, preserved_cache_envs)
+  boot_is_fn <- vapply(boot_non_preserved, function(nm) is.function(boot_snapshot[[nm]]), logical(1))
+  boot_val_names <- boot_non_preserved[!boot_is_fn]
+  boot_fn_names <- boot_non_preserved[boot_is_fn]
   boot_rng_kind <- RNGkind()
   boot_has_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+  rpc_counter <- 0L
 
-  restore_worker_state <- function() {
+  restore_worker_state <- function(force_full_fn_check = FALSE) {
+    rpc_counter <<- rpc_counter + 1L
     while (grDevices::dev.cur() > 1L) {
       tryCatch(grDevices::dev.off(), error = function(e) break)
     }
     if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
-    tryCatch(setwd(boot_wd), error = function(e) NULL)
+    if (!identical(getwd(), boot_wd)) tryCatch(setwd(boot_wd), error = function(e) NULL)
     tryCatch(do.call(RNGkind, as.list(boot_rng_kind)), error = function(e) NULL)
 
     cur_names <- ls(envir = .GlobalEnv, all.names = TRUE)
@@ -76,10 +83,26 @@ local({
     if (length(extra_names) > 0L) {
       rm(list = extra_names, envir = .GlobalEnv)
     }
-    for (nm in setdiff(boot_names, preserved_cache_envs)) {
+    for (nm in boot_val_names) {
       if (!exists(nm, envir = .GlobalEnv, inherits = FALSE) ||
           !identical(get(nm, envir = .GlobalEnv, inherits = FALSE), boot_snapshot[[nm]])) {
         assign(nm, boot_snapshot[[nm]], envir = .GlobalEnv)
+      }
+    }
+    if (isTRUE(force_full_fn_check)) {
+      for (nm in boot_fn_names) {
+        if (!exists(nm, envir = .GlobalEnv, inherits = FALSE) ||
+            !identical(get(nm, envir = .GlobalEnv, inherits = FALSE), boot_snapshot[[nm]])) {
+          assign(nm, boot_snapshot[[nm]], envir = .GlobalEnv)
+        }
+      }
+    } else {
+      for (nm in c("q", "quit", "commandArgs")) {
+        if (nm %in% boot_names) {
+          assign(nm, boot_snapshot[[nm]], envir = .GlobalEnv)
+        } else if (exists(nm, envir = .GlobalEnv, inherits = FALSE)) {
+          rm(list = nm, envir = .GlobalEnv)
+        }
       }
     }
     if (!boot_has_seed && exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
@@ -102,7 +125,9 @@ local({
     if (requireNamespace("terra", quietly = TRUE)) {
       tryCatch(terra::tmpFiles(current = TRUE, orphan = FALSE, old = FALSE, remove = TRUE), error = function(e) NULL)
     }
-    invisible(gc(FALSE))
+    if (length(extra_names) >= 12L || (rpc_counter %% 4L == 0L)) {
+      invisible(gc(FALSE))
+    }
   }
 
   cat("<<<PLANTMATICS_BOOT_READY>>>\n")
@@ -123,48 +148,65 @@ local({
     if (!nzchar(spec_line)) next
     if (identical(spec_line, "__QUIT__")) break
 
-    hdr <- readLines(spec_line, warn = FALSE, encoding = "UTF-8")
-    mode <- hdr[1L]
-    entry_fn <- hdr[2L]
-    req_cwd <- hdr[3L]
-    script_path <- hdr[4L]
-    args_file <- hdr[5L]
-    env_keys_file <- hdr[6L]
-    env_vals_file <- hdr[7L]
-    out_file <- hdr[8L]
-    err_file <- hdr[9L]
-    status_file <- hdr[10L]
-    done_token <- hdr[11L]
-
-    cli_args <- if (nzchar(args_file) && file.exists(args_file)) {
-      readLines(args_file, warn = FALSE, encoding = "UTF-8")
+    is_pipe_rpc <- identical(spec_line, "__PIPE_RPC__")
+    out_file <- ""
+    err_file <- ""
+    status_file <- ""
+    if (is_pipe_rpc) {
+      hdr <- readLines(con_in, n = 6L, warn = FALSE)
+      if (length(hdr) < 6L) break
+      mode <- hdr[1L]
+      entry_fn <- hdr[2L]
+      req_cwd <- hdr[3L]
+      script_path <- hdr[4L]
+      done_token <- hdr[5L]
+      n_args <- suppressWarnings(as.integer(hdr[6L]))
+      if (is.na(n_args) || n_args < 0L) n_args <- 0L
+      cli_args <- if (n_args > 0L) readLines(con_in, n = n_args, warn = FALSE) else character(0)
+      n_env_ln <- readLines(con_in, n = 1L, warn = FALSE)
+      n_env <- suppressWarnings(as.integer(n_env_ln[1L]))
+      if (is.na(n_env) || n_env < 0L) n_env <- 0L
+      env_raw <- if (n_env > 0L) readLines(con_in, n = n_env, warn = FALSE) else character(0)
+      eq_pos <- regexpr("=", env_raw, fixed = TRUE)
+      valid_e <- eq_pos > 1L
+      env_keys <- ifelse(valid_e, substr(env_raw, 1L, eq_pos - 1L), "")
+      env_vals <- ifelse(valid_e, substr(env_raw, eq_pos + 1L, nchar(env_raw)), "__UNSET__")
+      keep_e <- nzchar(env_keys)
+      env_keys <- env_keys[keep_e]
+      env_vals <- env_vals[keep_e]
     } else {
-      character(0)
-    }
-    env_keys <- if (nzchar(env_keys_file) && file.exists(env_keys_file)) {
-      readLines(env_keys_file, warn = FALSE, encoding = "UTF-8")
-    } else {
-      character(0)
-    }
-    env_vals <- if (nzchar(env_vals_file) && file.exists(env_vals_file)) {
-      readLines(env_vals_file, warn = FALSE, encoding = "UTF-8")
-    } else {
-      character(0)
+      hdr <- readLines(spec_line, warn = FALSE, encoding = "UTF-8")
+      mode <- hdr[1L]
+      entry_fn <- hdr[2L]
+      req_cwd <- hdr[3L]
+      script_path <- hdr[4L]
+      args_file <- hdr[5L]
+      env_keys_file <- hdr[6L]
+      env_vals_file <- hdr[7L]
+      out_file <- hdr[8L]
+      err_file <- hdr[9L]
+      status_file <- hdr[10L]
+      done_token <- hdr[11L]
+      cli_args <- if (nzchar(args_file) && file.exists(args_file)) readLines(args_file, warn = FALSE, encoding = "UTF-8") else character(0)
+      env_keys <- if (nzchar(env_keys_file) && file.exists(env_keys_file)) readLines(env_keys_file, warn = FALSE, encoding = "UTF-8") else character(0)
+      env_vals <- if (nzchar(env_vals_file) && file.exists(env_vals_file)) readLines(env_vals_file, warn = FALSE, encoding = "UTF-8") else character(0)
     }
 
     prev_env <- stats::setNames(vector("list", length(env_keys)), env_keys)
     for (idx in seq_along(env_keys)) {
       k <- env_keys[idx]
-      prev_env[[k]] <- Sys.getenv(k, unset = NA_character_)
+      cur_v <- Sys.getenv(k, unset = NA_character_)
+      prev_env[[k]] <- cur_v
       v <- if (idx <= length(env_vals)) env_vals[idx] else "__UNSET__"
       if (identical(v, "__UNSET__")) {
-        Sys.unsetenv(k)
-      } else {
+        if (!is.na(cur_v)) Sys.unsetenv(k)
+      } else if (!identical(cur_v, v)) {
         do.call(Sys.setenv, stats::setNames(list(v), k))
       }
     }
 
     err_chunks <- character(0)
+    out_captured <- character(0)
     job_rc <- 0L
     .warm_r_quit <- function(save = "default", status = 0L, runLast = TRUE) {
       cond <- structure(
@@ -176,29 +218,37 @@ local({
     }
     assign("q", .warm_r_quit, envir = .GlobalEnv)
     assign("quit", .warm_r_quit, envir = .GlobalEnv)
+    run_body <- function() {
+      if (nzchar(req_cwd) && !identical(getwd(), req_cwd)) setwd(req_cwd)
+      if (identical(mode, "cli")) {
+        fn_obj <- get(entry_fn, envir = .GlobalEnv, mode = "function")
+        if (entry_fn %in% c("main", "main_stage06_diagnosability", "main_regen", "main_orphan_swarm_discovery", "main_orphan_swarm_figures")) {
+          fn_obj(cli_args)
+        } else {
+          opts_obj <- parse_args_robust(cli_args)
+          fn_obj(opts_obj)
+        }
+      } else {
+        assign("commandArgs", function(trailingOnly = FALSE) {
+          if (isTRUE(trailingOnly)) cli_args else base::commandArgs(FALSE)
+        }, envir = .GlobalEnv)
+        exprs <- parse(file = script_path, encoding = "UTF-8")
+        if (length(exprs) > 0L) {
+          eval(as.call(c(quote(`{`), as.list(exprs))), envir = .GlobalEnv)
+        }
+      }
+      invisible(NULL)
+    }
+
     tryCatch(
       withCallingHandlers(
-        utils::capture.output({
-          if (nzchar(req_cwd)) setwd(req_cwd)
-          if (identical(mode, "cli")) {
-            fn_obj <- get(entry_fn, envir = .GlobalEnv, mode = "function")
-            if (entry_fn %in% c("main", "main_stage06_diagnosability", "main_regen", "main_orphan_swarm_discovery", "main_orphan_swarm_figures")) {
-              fn_obj(cli_args)
-            } else {
-              opts_obj <- parse_args_robust(cli_args)
-              fn_obj(opts_obj)
-            }
+        {
+          if (is_pipe_rpc) {
+            out_captured <- utils::capture.output(run_body())
           } else {
-            assign("commandArgs", function(trailingOnly = FALSE) {
-              if (isTRUE(trailingOnly)) cli_args else base::commandArgs(FALSE)
-            }, envir = .GlobalEnv)
-            exprs <- parse(file = script_path, encoding = "UTF-8")
-            if (length(exprs) > 0L) {
-              eval(as.call(c(quote(`{`), as.list(exprs))), envir = .GlobalEnv)
-            }
+            utils::capture.output(run_body(), file = out_file)
           }
-          invisible(NULL)
-        }, file = out_file),
+        },
         message = function(m) {
           if (sink.number(type = "message") == 2L) {
             err_chunks <<- c(err_chunks, conditionMessage(m))
@@ -224,17 +274,33 @@ local({
 
     for (k in names(prev_env)) {
       pv <- prev_env[[k]]
+      cur_v <- Sys.getenv(k, unset = NA_character_)
       if (is.na(pv)) {
-        Sys.unsetenv(k)
-      } else {
+        if (!is.na(cur_v)) Sys.unsetenv(k)
+      } else if (!identical(cur_v, pv)) {
         do.call(Sys.setenv, stats::setNames(list(pv), k))
       }
     }
-    restore_worker_state()
+    restore_worker_state(force_full_fn_check = !identical(mode, "cli"))
 
-    writeLines(paste(err_chunks, collapse = ""), con = err_file, sep = "")
-    writeLines(as.character(as.integer(job_rc)), con = status_file)
-    cat(done_token, "\n", sep = "")
+    if (is_pipe_rpc) {
+      jid <- sub("^<<<PLANTMATICS_RPC_DONE_([^>]+)>>>$", "\\1", done_token)
+      cat(sprintf("<<<PLANTMATICS_RPC_META_%s>>>:%d\n", jid, as.integer(job_rc)))
+      if (length(out_captured) > 0L) {
+        cat(sprintf("<<<PLANTMATICS_RPC_OUT_%s>>>\n", jid))
+        cat(paste(out_captured, collapse = "\n"), "\n", sep = "")
+      }
+      if (length(err_chunks) > 0L) {
+        cat(sprintf("<<<PLANTMATICS_RPC_ERR_%s>>>\n", jid))
+        err_txt <- paste(err_chunks, collapse = "")
+        cat(err_txt, if (!grepl("\n$", err_txt)) "\n" else "", sep = "")
+      }
+      cat(done_token, "\n", sep = "")
+    } else {
+      writeLines(paste(err_chunks, collapse = ""), con = err_file, sep = "")
+      writeLines(as.character(as.integer(job_rc)), con = status_file)
+      cat(done_token, "\n", sep = "")
+    }
     flush(stdout())
   }
 })

@@ -5,9 +5,10 @@
 # Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
 # ==============================================================================
 suppressPackageStartupMessages({
-  for (.pkg in c("soilDB", "geodata", "ranger", "adespatial", "blockCV", "digest", "spatialRF", "vegan", "terra", "sf", "randomForest", "MASS", "ggridges", "dplyr", "readr", "tibble", "ggplot2", "gridExtra", "optparse")) {
-    if (requireNamespace(.pkg, quietly = TRUE)) suppressMessages(library(.pkg, character.only = TRUE))
-  }
+  .s05_core_pkgs <- c("soilDB", "geodata", "ranger", "adespatial", "blockCV", "digest", "spatialRF", "vegan", "terra", "sf", "MASS", "dplyr", "readr", "tibble", "optparse")
+  if (!requireNamespace("ranger", quietly = TRUE)) .s05_core_pkgs <- c(.s05_core_pkgs, "randomForest")
+  if (!identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", ""), "1") && !identical(Sys.getenv("PLANTMATICS_DEFER_FIGURES", ""), "1")) .s05_core_pkgs <- c(.s05_core_pkgs, "ggplot2", "ggridges", "gridExtra")
+  for (.pkg in .s05_core_pkgs) if (requireNamespace(.pkg, quietly = TRUE)) suppressMessages(library(.pkg, character.only = TRUE))
 })
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 
@@ -61,8 +62,7 @@ parse_args_robust <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
     pheno_summary = rp("outputs/reports/phenological_anomaly_summary.csv"), pheno_plot = rp("outputs/figures/fig05b_hopkins_circular_phenology.png"),
     sdm_plot = rp("outputs/figures/fig05c_sdm_suitability_and_distribution_map.png"),
     ssurgo_cache = "data/environmental/ssurgo_cache", ssurgo_table = rp("data/tables/ssurgo_edaphic_validation.csv"),
-    contingency_table = rp("outputs/reports/micro_edaphic_outcrop_contingency.csv"), batch_size = 75L,
-    permutations = 100L, n_trees = 500L, intraspecific_mode = FALSE, focal_taxon = "", ecology_plan = "", ecology_stage_dir = "", demo = FALSE
+    contingency_table = rp("outputs/reports/micro_edaphic_outcrop_contingency.csv"), batch_size = 75L, permutations = if (identical(tolower(trimws(Sys.getenv("PLANTMATICS_STAT_MODE", ""))), "exploratory_fast")) 39L else 100L, n_trees = if (identical(tolower(trimws(Sys.getenv("PLANTMATICS_STAT_MODE", ""))), "exploratory_fast")) 250L else 500L, intraspecific_mode = FALSE, focal_taxon = "", ecology_plan = "", ecology_stage_dir = "", demo = FALSE
   )
   raw_args <- sub("^--batch-size($|=)", "--ssurgo-batch-size\\1", cli_args)
   if (requireNamespace("optparse", quietly = TRUE)) {

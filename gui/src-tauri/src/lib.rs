@@ -2,9 +2,9 @@ use serde::{Deserialize, Serialize};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BackendConfig {
@@ -17,7 +17,7 @@ pub struct BackendConfig {
 
 struct BackendState {
     config: Mutex<BackendConfig>,
-    sidecar: Mutex<Option<Child>>,
+    sidecar: Arc<Mutex<Option<Child>>>,
 }
 
 #[tauri::command]
@@ -64,7 +64,10 @@ fn find_dev_workspace_root() -> Option<PathBuf> {
         }
     }
     for cand in candidates {
-        if cand.join("main.py").is_file() && cand.join("scripts").join("gui_backend").is_dir() {
+        if cand.join("main.py").is_file()
+            && (cand.join("plantmatics").join("gui_backend").is_dir()
+                || cand.join("scripts").join("gui_backend").is_dir())
+        {
             return Some(cand);
         }
     }
@@ -149,13 +152,6 @@ fn try_spawn_local_backend(
         cmd.env("PLANTMATICS_OFFLINE_BUNDLE_DIR", off);
     }
     let child = cmd.spawn().ok()?;
-    let deadline = Instant::now() + Duration::from_secs(6);
-    while Instant::now() < deadline {
-        if port_is_listening(port) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
     Some(child)
 }
 
@@ -175,29 +171,43 @@ pub fn run() {
             let data_dir = app.path().app_data_dir().ok();
             let (py_exe, main_script, offline_dir, embedded) = resolve_embedded_paths(res_dir.as_deref());
             let flavor = if offline_dir.is_some() { "offline" } else { "core" }.to_string();
-            let child = if autostart {
-                try_spawn_local_backend(
-                    port,
-                    &py_exe,
-                    &main_script,
-                    offline_dir.as_deref(),
-                    &flavor,
-                    data_dir.as_deref(),
-                )
-            } else {
-                None
-            };
+            let sidecar_slot: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(None));
             let initial = BackendConfig {
                 base_url: format!("http://127.0.0.1:{}", port),
                 mode: "local_desktop".to_string(),
                 api_token: std::env::var("PLANTMATICS_API_TOKEN").ok(),
-                app_flavor: flavor,
+                app_flavor: flavor.clone(),
                 embedded_runtime: embedded,
             };
             app.manage(BackendState {
                 config: Mutex::new(initial),
-                sidecar: Mutex::new(child),
+                sidecar: Arc::clone(&sidecar_slot),
             });
+
+            if autostart {
+                let app_handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    let spawned = try_spawn_local_backend(
+                        port,
+                        &py_exe,
+                        &main_script,
+                        offline_dir.as_deref(),
+                        &flavor,
+                        data_dir.as_deref(),
+                    );
+                    if let Ok(mut guard) = sidecar_slot.lock() {
+                        *guard = spawned;
+                    }
+                    let deadline = Instant::now() + Duration::from_secs(10);
+                    while Instant::now() < deadline {
+                        if port_is_listening(port) {
+                            let _ = app_handle.emit("backend-ready", port);
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(80));
+                    }
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![get_backend_config, set_remote_ssh_backend])

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Undo2 } from "lucide-react";
 import { apiClient } from "./api/client";
 import { studyIntakeHpcApi, type ByoTableDraft } from "./api/studyIntakeHpcApi";
@@ -12,16 +12,17 @@ import { usePipelineRunner, useStudioHotkeys, useStudioUndoAndProjects } from ".
 import { applyLocalVoucherMutation, buildStudioPaletteCommands } from "./utils/commands";
 import type { BauplanProfile, CommunityPlugin, EcologySessionResponse, GenomicsSessionResponse, GoalRecipe, HarvestSessionSummary, MorphSessionResponse, SandboxVoucher, SettingsTabId, TutorialCohort, TutorialSummary, WorkspaceId } from "./types/plantmatics";
 import type { CaptionMethodsBundle } from "./types/synthesis";
-import { AnalysisComposer } from "./workspaces/AnalysisComposer";
-import { EcologyStudioWorkspace } from "./workspaces/EcologyStudioWorkspace";
-import { GenomicsStudioWorkspace } from "./workspaces/GenomicsStudioWorkspace";
-import { MorphometricsStudioWorkspace } from "./workspaces/MorphometricsStudioWorkspace";
-import { PublicationStudio } from "./workspaces/PublicationStudio";
-import { SidecarPluginStudio } from "./workspaces/SidecarPluginStudio";
-import { SpecimenBench } from "./workspaces/SpecimenBench";
-import { TriageMapsWorkspace } from "./workspaces/TriageMapsWorkspace";
-import { VoucherHarvesterWorkspace } from "./workspaces/VoucherHarvesterWorkspace";
 import { WelcomeHub } from "./workspaces/WelcomeHub";
+
+const AnalysisComposer = lazy(() => import("./workspaces/AnalysisComposer").then((m) => ({ default: m.AnalysisComposer })));
+const EcologyStudioWorkspace = lazy(() => import("./workspaces/EcologyStudioWorkspace").then((m) => ({ default: m.EcologyStudioWorkspace })));
+const GenomicsStudioWorkspace = lazy(() => import("./workspaces/GenomicsStudioWorkspace").then((m) => ({ default: m.GenomicsStudioWorkspace })));
+const MorphometricsStudioWorkspace = lazy(() => import("./workspaces/MorphometricsStudioWorkspace").then((m) => ({ default: m.MorphometricsStudioWorkspace })));
+const PublicationStudio = lazy(() => import("./workspaces/PublicationStudio").then((m) => ({ default: m.PublicationStudio })));
+const SidecarPluginStudio = lazy(() => import("./workspaces/SidecarPluginStudio").then((m) => ({ default: m.SidecarPluginStudio })));
+const SpecimenBench = lazy(() => import("./workspaces/SpecimenBench").then((m) => ({ default: m.SpecimenBench })));
+const TriageMapsWorkspace = lazy(() => import("./workspaces/TriageMapsWorkspace").then((m) => ({ default: m.TriageMapsWorkspace })));
+const VoucherHarvesterWorkspace = lazy(() => import("./workspaces/VoucherHarvesterWorkspace").then((m) => ({ default: m.VoucherHarvesterWorkspace })));
 
 export function App() {
   const [session, setSession] = useSessionPersistence();
@@ -68,15 +69,8 @@ export function App() {
     const t = window.setTimeout(() => setToast(null), toast.undoable ? 5200 : 3600);
     return () => window.clearTimeout(t);
   }, [toast]);
-
-  useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-  }, [theme]);
-
-  const handleUndoLast = useCallback(
-    () => popUndo(setVouchers, curator.curatorName, curator.curatorOrcid),
-    [popUndo, curator.curatorName, curator.curatorOrcid],
-  );
+  useEffect(() => { document.documentElement.setAttribute("data-theme", theme); }, [theme]);
+  const handleUndoLast = useCallback(() => popUndo(setVouchers, curator.curatorName, curator.curatorOrcid), [popUndo, curator.curatorName, curator.curatorOrcid]);
 
   useStudioHotkeys({
     onTogglePalette: useCallback(() => setModals((m) => ({ ...m, palette: !m.palette })), []),
@@ -102,14 +96,8 @@ export function App() {
         if (!mounted) return;
         setBackendHealthy(true);
         const [bp, rc, tu, hb, , defTut] = await Promise.all([
-          apiClient.listBauplans(),
-          apiClient.listRecipes(),
-          apiClient.listTutorials(),
-          apiClient.listPluginHub(),
-          refreshInstallStatus(true),
-          apiClient.getTutorial("packera_flatrock"),
-          refreshProjects(),
-          refreshHistory(),
+          apiClient.listBauplans(), apiClient.listRecipes(), apiClient.listTutorials(), apiClient.listPluginHub(),
+          refreshInstallStatus(true), apiClient.getTutorial("packera_flatrock"), refreshProjects(), refreshHistory(),
         ]);
         if (!mounted) return;
         setBauplans(bp.bauplans);
@@ -136,14 +124,24 @@ export function App() {
 
   useEffect(() => {
     if (backendHealthy) return;
-    const id = window.setInterval(() => {
+    let attempts = 0;
+    let timer = 0;
+    let active = true;
+    const probe = () => {
+      if (!active) return;
       void apiClient.health().then(() => {
+        if (!active) return;
         setBackendHealthy(true);
         void refreshProjects();
         void refreshInstallStatus(false);
-      }).catch(() => undefined);
-    }, 4000);
-    return () => window.clearInterval(id);
+      }).catch(() => {
+        if (!active) return;
+        attempts += 1;
+        timer = window.setTimeout(probe, attempts < 8 ? 600 : 3500);
+      });
+    };
+    timer = window.setTimeout(probe, 500);
+    return () => { active = false; window.clearTimeout(timer); };
   }, [backendHealthy, refreshProjects, refreshInstallStatus]);
 
   const openSettingsAt = useCallback((settingsTab: SettingsTabId) => {
@@ -329,6 +327,7 @@ export function App() {
         />
 
         <main className="workspace-body" role="main">
+          <Suspense fallback={<div className="panel-card muted" style={{ maxWidth: 420, margin: "40px auto", textAlign: "center", fontSize: 13 }}>Loading workspace...</div>}>
           {workspace === "welcome_hub" && (
             <WelcomeHub
               locale={locale}
@@ -451,6 +450,7 @@ export function App() {
               onToast={showToast}
             />
           )}
+          </Suspense>
         </main>
       </div>
 

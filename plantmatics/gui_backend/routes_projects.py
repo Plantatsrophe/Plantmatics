@@ -11,17 +11,24 @@ import subprocess
 import sys
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from plantmatics.core.config.bauplan_registry import resolve_bauplan_profile
+from plantmatics.core.config.compute_profiles import load_compute_settings
 from plantmatics.core.db.store.db import get_db_connection
 from plantmatics.gui_backend.byo_table_importer import (
     import_mapped_voucher_table,
     preview_voucher_spreadsheet,
 )
 from plantmatics.gui_backend.curation_service import import_local_herbarium_scans
+from plantmatics.gui_backend.media_thumb_cache import (
+    clear_thumb_cache,
+    compute_file_etag,
+    get_or_build_thumbnail,
+    get_thumb_cache_stats,
+)
 from plantmatics.gui_backend.study_hydration import (
     load_study_vouchers,
     resolve_safe_study_media_path,
@@ -145,7 +152,12 @@ def api_create_project(body: ProjectCreateRequest, request: Request) -> Dict[str
 
 
 @router.get("/projects/{study_id}/vouchers")
-def api_get_project_vouchers(study_id: str, request: Request, limit: int = 2000) -> Dict[str, Any]:
+def api_get_project_vouchers(
+    study_id: str,
+    request: Request,
+    limit: int = 2000,
+    mode: str = "full",
+) -> Dict[str, Any]:
     root = _studies_root(request)
     try:
         study_dir = resolve_study_dir(root, study_id)
@@ -153,7 +165,23 @@ def api_get_project_vouchers(study_id: str, request: Request, limit: int = 2000)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return load_study_vouchers(study_dir, study_id, limit=limit)
+    return load_study_vouchers(study_dir, study_id, limit=limit, mode=mode)
+
+
+@router.get("/projects/{study_id}/vouchers/{catalog_number}")
+def api_get_single_project_voucher(study_id: str, catalog_number: str, request: Request) -> Dict[str, Any]:
+    root = _studies_root(request)
+    try:
+        study_dir = resolve_study_dir(root, study_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    full = load_study_vouchers(study_dir, study_id, limit=20000, mode="full")
+    hit = next((v for v in full.get("vouchers", []) if str(v.get("catalogNumber")) == catalog_number), None)
+    if hit is None:
+        raise HTTPException(status_code=404, detail=f"Voucher '{catalog_number}' not found in study '{study_id}'.")
+    return hit
 
 
 @router.post("/projects/{study_id}/activate")
@@ -184,7 +212,13 @@ def api_deactivate_project(request: Request) -> Dict[str, Any]:
 
 
 @router.get("/projects/{study_id}/media/{rel_path:path}")
-def api_get_project_media(study_id: str, rel_path: str, request: Request) -> FileResponse:
+def api_get_project_media(
+    study_id: str,
+    rel_path: str,
+    request: Request,
+    w: Optional[int] = None,
+    fmt: str = "webp",
+) -> Response:
     root = _studies_root(request)
     try:
         study_dir = resolve_study_dir(root, study_id)
@@ -195,7 +229,58 @@ def api_get_project_media(study_id: str, rel_path: str, request: Request) -> Fil
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return FileResponse(path=str(media_p))
+
+    serve_p = media_p
+    media_type: Optional[str] = None
+    if w is not None and int(w) > 0:
+        max_mb = load_compute_settings().thumb_cache_max_mb
+        serve_p, media_type = get_or_build_thumbnail(
+            study_dir, media_p, width=int(w), fmt=fmt, max_cache_mb=max_mb
+        )
+    etag = compute_file_etag(serve_p)
+    headers = {"ETag": etag, "Cache-Control": "public, max-age=31536000, immutable"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    return FileResponse(path=str(serve_p), media_type=media_type, headers=headers)
+
+
+@router.get("/projects/{study_id}/thumb-cache")
+def api_get_thumb_cache(study_id: str, request: Request) -> Dict[str, Any]:
+    root = _studies_root(request)
+    try:
+        study_dir = resolve_study_dir(root, study_id)
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return get_thumb_cache_stats(study_dir, max_mb=load_compute_settings().thumb_cache_max_mb)
+
+
+@router.delete("/projects/{study_id}/thumb-cache")
+def api_clear_thumb_cache(study_id: str, request: Request) -> Dict[str, Any]:
+    root = _studies_root(request)
+    try:
+        study_dir = resolve_study_dir(root, study_id)
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return clear_thumb_cache(study_dir)
+
+
+@router.get("/compute/thumb-cache")
+def api_get_active_thumb_cache(request: Request) -> Dict[str, Any]:
+    max_mb = load_compute_settings().thumb_cache_max_mb
+    act = getattr(request.app.state, "active_study", None)
+    if isinstance(act, dict) and act.get("study_dir"):
+        return get_thumb_cache_stats(Path(str(act["study_dir"])), max_mb=max_mb)
+    ws = Path(request.app.state.workspace_root).resolve()
+    return get_thumb_cache_stats(ws / "data", max_mb=max_mb)
+
+
+@router.delete("/compute/thumb-cache")
+def api_clear_active_thumb_cache(request: Request) -> Dict[str, Any]:
+    act = getattr(request.app.state, "active_study", None)
+    if isinstance(act, dict) and act.get("study_dir"):
+        return clear_thumb_cache(Path(str(act["study_dir"])))
+    ws = Path(request.app.state.workspace_root).resolve()
+    return clear_thumb_cache(ws / "data")
 
 
 @router.post("/projects/reveal")

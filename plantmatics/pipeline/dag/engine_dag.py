@@ -124,6 +124,7 @@ class CrossPlatformDAGEngine:
         cli_args: Optional[Sequence[str]] = None,
         progress_callback: Optional[Any] = None,
         pause_wait_fn: Optional[Any] = None,
+        warm_r_sock: str = "",
     ) -> None:
         self.workspace_root = Path(workspace_root).resolve()
         raw_rid = str(run_id or os.environ.get("RUN_ID") or generate_default_run_id()).strip()
@@ -182,6 +183,7 @@ class CrossPlatformDAGEngine:
         self.harvester_config = dict(harvester_config) if isinstance(harvester_config, Mapping) else None
         self.progress_callback = progress_callback
         self.cli_args = list(cli_args or [])
+        self._explicit_warm_r_sock = str(warm_r_sock or "").strip()
         self.effective_geographic_scope = resolve_auto_geographic_scope(self)
         self.py_main, self.py_lm3 = resolve_cross_os_python_executables(self.workspace_root)
         self.reuse_canonical = self._detect_canonical_step02_reuse()
@@ -309,7 +311,7 @@ class CrossPlatformDAGEngine:
         start_ts = _utc_now()
         git_sha = _git_head_sha(self.workspace_root)
         timings: Dict[str, float] = {}
-        ext_sock = os.environ.get("PLANTMATICS_WARM_R_SOCK", "").strip()
+        ext_sock = self._explicit_warm_r_sock or os.environ.get("PLANTMATICS_WARM_R_SOCK", "").strip()
         need_r = any(s in self.plan.active_steps for s in (3, 4, 5, 6, 7))
         own_daemon: Optional[WarmRStageDaemon] = None
         active_sock = ext_sock if is_warm_r_endpoint_active(ext_sock) else ""

@@ -58,6 +58,21 @@ select_adaptive_reference_anchors <- function(
     }
   }
   is_open_hyb_non_type <- .identify_open_or_hybrid_concept_mask(df) & !(type_rank >= 1L)
+  .anc_cache_key <- NULL
+  if (n >= 12L && requireNamespace("digest", quietly = TRUE)) {
+    if (!exists(".step04_anchor_cache_env", envir = .GlobalEnv, inherits = FALSE)) {
+      assign(".step04_anchor_cache_env", new.env(parent = emptyenv()), envir = .GlobalEnv)
+    }
+    .anc_ce <- get(".step04_anchor_cache_env", envir = .GlobalEnv, inherits = FALSE)
+    .anc_cache_key <- tryCatch(digest::digest(list(
+      n, taxa_vec, det_tier, type_rank, is_t1_pure, X_use, extralimital_mask, is_open_hyb_non_type,
+      min_anc, min_gold_p, mahal_q_gold_silver, mahal_q_bronze_promo,
+      df[["concept_synonymy_status"]], df[["reassigned_from_taxon"]], df[["triage_status"]]
+    ), algo = "xxhash64"), error = function(e) NULL)
+    if (!is.null(.anc_cache_key) && exists(.anc_cache_key, envir = .anc_ce, inherits = FALSE)) {
+      return(get(.anc_cache_key, envir = .anc_ce, inherits = FALSE))
+    }
+  }
   is_het_syn_non_type <- .is_heterotypic_synonym_mask(df) & !(type_rank >= 1L)
   is_reass_passive <- .is_reassigned_passive_mask(df) & !(type_rank >= 1L)
   anchor_pool <- valid_pool & !extralimital_mask & !is_open_hyb_non_type & !is_reass_passive
@@ -308,7 +323,7 @@ select_adaptive_reference_anchors <- function(
   )
 
   clustering_active_mask <- as.logical(active_mask | (passive_het_type_mask & valid_pool & !extralimital_mask & !is_open_hyb_non_type & !is_reass_passive))
-  list(
+  res_out <- list(
     active_mask = as.logical(active_mask),
     clustering_active_mask = clustering_active_mask,
     is_type_anchor = as.logical(is_type_valid & active_mask),
@@ -319,4 +334,10 @@ select_adaptive_reference_anchors <- function(
     anchor_tier_source = as.character(anchor_tier_source),
     anchor_student_t_weight = as.numeric(anchor_st_w)
   )
+  if (!is.null(.anc_cache_key) && exists(".step04_anchor_cache_env", envir = .GlobalEnv, inherits = FALSE)) {
+    .anc_ce <- get(".step04_anchor_cache_env", envir = .GlobalEnv, inherits = FALSE)
+    if (length(ls(envir = .anc_ce, all.names = TRUE)) >= 32L) rm(list = ls(envir = .anc_ce, all.names = TRUE), envir = .anc_ce)
+    assign(.anc_cache_key, res_out, envir = .anc_ce)
+  }
+  res_out
 }

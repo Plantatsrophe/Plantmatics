@@ -2,9 +2,9 @@
 # Script: 04_gmm_morphotools.R - Packera Morphometrics Pipeline (NCU)
 if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 suppressPackageStartupMessages({
-  for (pkg in c("MASS", "mclust", "clustvarsel", "RRPP", "vegan", "dplyr", "readr", "tibble", "ggplot2", "optparse")) {
-    if (requireNamespace(pkg, quietly = TRUE)) library(pkg, character.only = TRUE)
-  }
+  .s04_pkgs <- c("MASS", "mclust", "clustvarsel", "RRPP", "vegan", "dplyr", "readr", "tibble", "optparse")
+  if (!identical(Sys.getenv("PLANTMATICS_SKIP_FIGURES", ""), "1")) .s04_pkgs <- c(.s04_pkgs, "ggplot2")
+  for (pkg in .s04_pkgs) if (requireNamespace(pkg, quietly = TRUE)) library(pkg, character.only = TRUE)
 })
 
 # 1. Source Step 04 Modules & CLI Argument Parsing

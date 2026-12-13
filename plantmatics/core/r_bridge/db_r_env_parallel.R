@@ -63,11 +63,13 @@ if (!exists(".plantmatics_psock_pool_env", envir = .GlobalEnv, inherits = FALSE)
   .plantmatics_psock_pool_env <- new.env(parent = emptyenv())
   .plantmatics_psock_pool_env$cl <- NULL
   .plantmatics_psock_pool_env$size <- 0L
+  .plantmatics_psock_pool_env$loaded_pkgs <- character(0)
   reg.finalizer(.plantmatics_psock_pool_env, function(e) {
     if (!is.null(e$cl)) {
       tryCatch(parallel::stopCluster(e$cl), error = function(err) NULL)
       e$cl <- NULL
       e$size <- 0L
+      e$loaded_pkgs <- character(0)
     }
   }, onexit = TRUE)
 }
@@ -79,6 +81,7 @@ close_plantmatics_psock_pool <- function() {
       tryCatch(parallel::stopCluster(pe$cl), error = function(e) NULL)
       pe$cl <- NULL
       pe$size <- 0L
+      pe$loaded_pkgs <- character(0)
     }
   }
   invisible(NULL)
@@ -149,23 +152,27 @@ close_plantmatics_psock_pool <- function() {
   if (is.null(cl)) {
     return(lapply(X, FUN))
   }
-  pkgs <- rev(.packages())
+  pe <- get(".plantmatics_psock_pool_env", envir = .GlobalEnv, inherits = FALSE)
+  pkgs <- setdiff(rev(.packages()), "base")
+  prev_pkgs <- if (is.character(pe$loaded_pkgs)) pe$loaded_pkgs else character(0)
+  new_pkgs <- setdiff(pkgs, prev_pkgs)
   g_bundle <- .collect_psock_globals_r(FUN)
   wd_now <- getwd()
   parent_rng_kind <- RNGkind()
   parallel::clusterCall(cl, function(pkg_vec, globals_list, wd_target, rng_vec) {
-    tryCatch(setwd(wd_target), error = function(e) NULL)
+    if (!identical(getwd(), wd_target)) tryCatch(setwd(wd_target), error = function(e) NULL)
     tryCatch(do.call(RNGkind, as.list(rng_vec)), error = function(e) NULL)
     for (pk in pkg_vec) {
-      if (!identical(pk, "base")) {
-        suppressPackageStartupMessages(tryCatch(library(pk, character.only = TRUE), error = function(e) NULL))
-      }
+      suppressPackageStartupMessages(tryCatch(library(pk, character.only = TRUE), error = function(e) NULL))
     }
     if (length(globals_list) > 0L) {
       list2env(globals_list, envir = .GlobalEnv)
     }
     TRUE
-  }, pkgs, g_bundle, wd_now, parent_rng_kind)
+  }, new_pkgs, g_bundle, wd_now, parent_rng_kind)
+  if (length(new_pkgs) > 0L) {
+    pe$loaded_pkgs <- unique(c(prev_pkgs, new_pkgs))
+  }
   safe_fn <- function(item) try(FUN(item), silent = TRUE)
   res <- tryCatch(
     if (isTRUE(mc.preschedule)) parallel::parLapply(cl, X, safe_fn) else parallel::parLapplyLB(cl, X, safe_fn),
@@ -241,13 +248,32 @@ plantmatics_par_lapply <- function(X, FUN, mc.cores = 1L, mc.preschedule = TRUE)
   if (is.null(conn)) {
     return(invisible(NULL))
   }
+  max_ram_gb <- suppressWarnings(as.numeric(trimws(Sys.getenv("PLANTMATICS_MAX_MEMORY_GB", unset = ""))))
+  cache_kib <- if (!is.na(max_ram_gb) && is.finite(max_ram_gb) && max_ram_gb <= 10.0) {
+    32768L
+  } else if (!is.na(max_ram_gb) && is.finite(max_ram_gb) && max_ram_gb <= 24.0) {
+    65536L
+  } else if (!is.na(max_ram_gb) && is.finite(max_ram_gb) && max_ram_gb <= 48.0) {
+    131072L
+  } else {
+    262144L
+  }
+  mmap_bytes <- if (cache_kib <= 32768L) {
+    268435456
+  } else if (cache_kib <= 65536L) {
+    536870912
+  } else if (cache_kib <= 131072L) {
+    1073741824
+  } else {
+    2147483648
+  }
   tryCatch(
     {
       DBI::dbExecute(conn, "PRAGMA busy_timeout = 30000;")
       DBI::dbExecute(conn, "PRAGMA foreign_keys = ON;")
-      DBI::dbExecute(conn, "PRAGMA cache_size = -262144;")
+      DBI::dbExecute(conn, sprintf("PRAGMA cache_size = -%d;", cache_kib))
       DBI::dbExecute(conn, "PRAGMA temp_store = MEMORY;")
-      tryCatch(DBI::dbExecute(conn, "PRAGMA mmap_size = 2147483648;"), error = function(e) NULL)
+      tryCatch(DBI::dbExecute(conn, sprintf("PRAGMA mmap_size = %.0f;", mmap_bytes)), error = function(e) NULL)
       if (!isTRUE(read_only)) {
         DBI::dbExecute(conn, "PRAGMA journal_mode = WAL;")
         DBI::dbExecute(conn, "PRAGMA synchronous = NORMAL;")

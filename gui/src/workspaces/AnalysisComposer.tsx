@@ -78,6 +78,10 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
   }, [props.isLiveStudy, props.voucherCount, userPickedMode]);
 
   useEffect(() => {
+    apiClient.prewarmCompute("step03").catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
     let active = true;
     apiClient
       .estimateCompute({ n_vouchers: Math.max(15, props.voucherCount || 15), modalities: props.modalities })

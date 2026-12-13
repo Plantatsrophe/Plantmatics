@@ -109,6 +109,7 @@ extract_derived_background_m_predictors <- function(bg_coords, pred_cols, env_di
 }
 
 run_accessible_m_clustering_null <- function(ord_coords, coords_geo, g_sel, obs_delta_icl, env_dir = NULL, num_cols = character(0), B = 39L, seed = 42L, model_names = NULL, clamp_bounds = NULL) {
+  if (identical(tolower(trimws(Sys.getenv("PLANTMATICS_STAT_MODE", unset = "publication_exact"))), "exploratory_fast")) B <- min(as.integer(B), 19L)
   ord_coords <- as.matrix(ord_coords); n <- nrow(ord_coords); d <- ncol(ord_coords); g_sel <- max(2L, as.integer(g_sel))
   if (n < 16L || d < 1L || !requireNamespace("mclust", quietly = TRUE)) {
     return(list(delta_icl_obs = obs_delta_icl, delta_icl_q95 = NA_real_, null_p = NA_real_, null_source = "Unavailable", passes = FALSE))

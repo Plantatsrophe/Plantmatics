@@ -49,11 +49,11 @@ compute_efourier_coords_pure <- function(coo, nb_h = 12, norm = FALSE, start = F
   if (coo[1, 1] != coo[nrow(coo), 1] || coo[1, 2] != coo[nrow(coo), 2]) coo <- rbind(coo, coo[1, ])
   dx <- diff(coo[, 1]); dy <- diff(coo[, 2]); dt <- sqrt(dx^2 + dy^2); v <- dt > 1e-7; if (sum(v) < 5) return(rep(NA_real_, nb_h * 4))
   dx <- dx[v]; dy <- dy[v]; dt <- dt[v]; tv <- c(0, cumsum(dt)); Tp <- tv[length(tv)]; if (Tp <= 0) return(rep(NA_real_, nb_h * 4))
-  w0 <- 2 * pi / Tp; A <- B <- C <- D <- numeric(nb_h)
-  for (n in seq_len(nb_h)) {
-    cf <- Tp / (2 * (n^2) * (pi^2)); cd <- cos(n * w0 * tv[-1]) - cos(n * w0 * tv[-length(tv)]); sd <- sin(n * w0 * tv[-1]) - sin(n * w0 * tv[-length(tv)])
-    A[n] <- cf * sum((dx / dt) * cd); B[n] <- cf * sum((dx / dt) * sd); C[n] <- cf * sum((dy / dt) * cd); D[n] <- cf * sum((dy / dt) * sd)
-  }
+  w0 <- 2 * pi / Tp; n_seq <- seq_len(nb_h); cf_v <- Tp / (2 * (n_seq^2) * (pi^2))
+  ang_m <- outer(n_seq, w0 * tv); c_m <- cos(ang_m); s_m <- sin(ang_m); nt <- ncol(ang_m)
+  cd_m <- c_m[, -1L, drop = FALSE] - c_m[, -nt, drop = FALSE]; sd_m <- s_m[, -1L, drop = FALSE] - s_m[, -nt, drop = FALSE]
+  ux <- dx / dt; uy <- dy / dt
+  A <- cf_v * as.numeric(cd_m %*% ux); B <- cf_v * as.numeric(sd_m %*% ux); C <- cf_v * as.numeric(cd_m %*% uy); D <- cf_v * as.numeric(sd_m %*% uy)
   if (!norm) return(as.vector(rbind(A, B, C, D)))
   th1 <- if (start) 0.5 * atan2(2 * (A[1] * B[1] + C[1] * D[1]), (A[1]^2 + C[1]^2 - B[1]^2 - D[1]^2)) else 0.0
   a1s <- A[1] * cos(th1) + B[1] * sin(th1); c1s <- C[1] * cos(th1) + D[1] * sin(th1); psi1 <- atan2(c1s, a1s); E1 <- sqrt(a1s^2 + c1s^2); if (E1 < 1e-7) return(rep(NA_real_, nb_h * 4))

@@ -26,10 +26,12 @@ class JobManager:
         *,
         db_path: Optional[Path] = None,
         executor_fn: Optional[Callable[[Dict[str, Any], Callable[[Dict[str, Any]], None]], Dict[str, Any]]] = None,
+        warm_r_manager: Optional[Any] = None,
     ) -> None:
         self.workspace_root = Path(workspace_root).resolve()
         self.db_path = Path(db_path).resolve() if db_path else None
         self._executor_fn = executor_fn
+        self._warm_r_manager = warm_r_manager
         self._lock = threading.RLock()
         self._jobs: Dict[str, Dict[str, Any]] = {}
         self._events: Dict[str, List[Dict[str, Any]]] = {}
@@ -49,6 +51,12 @@ class JobManager:
 
     def _default_execute(self, params: Dict[str, Any], emit_fn: Callable[[Dict[str, Any]], None]) -> Dict[str, Any]:
         emit_fn({"type": "progress", "stage": "dag_init", "pct": 8, "progress_pct": 8, "message": "Building cross-platform DAG plan"})
+        app_sock = ""
+        if self._warm_r_manager is not None and not bool(params.get("demo", False)):
+            try:
+                app_sock = str(self._warm_r_manager.get_or_start_endpoint() or "")
+            except Exception:
+                app_sock = ""
         engine = CrossPlatformDAGEngine(
             self.workspace_root,
             run_id=params.get("run_id"),
@@ -70,6 +78,7 @@ class JobManager:
             morph_plan_path=str(params.get("morph_plan_path") or ""), morph_inputs=params.get("morph_inputs"),
             harvester_plan_path=str(params.get("harvester_plan_path") or ""), harvester_config=params.get("harvester_config"),
             progress_callback=emit_fn, pause_wait_fn=params.get("_pause_wait_fn"),
+            warm_r_sock=app_sock,
         )
         dry_run = bool(params.get("dry_run", False))
         emit_fn({

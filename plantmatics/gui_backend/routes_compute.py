@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -38,6 +39,10 @@ class ComputeSettingsUpdate(BaseModel):
     background_priority: bool = True
     throttle_on_battery: bool = True
     data_root_dir: str = ""
+    fp16_fast_gpu: bool = False
+    stat_mode: str = "publication_exact"
+    thumb_cache_max_mb: int = 500
+    lazy_csv_exports: bool = True
 
 
 class ComputeEstimateRequest(BaseModel):
@@ -140,13 +145,62 @@ def api_run_compute_benchmark(request: Request) -> Dict[str, Any]:
 
 @router.get("/api/v2/compute/telemetry")
 def api_compute_telemetry(request: Request) -> Dict[str, Any]:
-    """Return lightweight live CPU/RAM/power telemetry for the Studio Activity drawer."""
+    """Return lightweight live CPU/RAM/power telemetry plus Warm-R pool state."""
     settings = load_compute_settings()
     active_w = request.app.state.jobs.active_worker_count()
-    return get_live_resource_telemetry(
+    out = get_live_resource_telemetry(
         storage_path=_resolve_storage_dir(request, settings),
         active_workers=active_w,
     )
+    mgr = getattr(request.app.state, "warm_r_manager", None)
+    out["warm_r_pool"] = mgr.status() if mgr is not None else {"active": False, "workers": 0}
+    return out
+
+
+@router.post("/api/v2/compute/prewarm")
+def api_prewarm_compute(request: Request, stage_key: str = "step03") -> Dict[str, Any]:
+    """Speculatively pre-warm 1 Warm-R slot when Composer opens (strictly >= 16 GB RAM)."""
+    mgr = getattr(request.app.state, "warm_r_manager", None)
+    if mgr is None:
+        return {"status": "skipped", "reason": "no_pool"}
+    return mgr.speculative_prewarm(stage_key=stage_key)
+
+
+@router.get("/api/v2/compute/waterfall")
+def api_compute_waterfall(request: Request) -> Dict[str, Any]:
+    """Return latest run stage-by-stage timing waterfall and memoization savings."""
+    ws = Path(request.app.state.workspace_root).resolve()
+    runs_dir = ws / "runs"
+    candidates: List[Path] = []
+    if runs_dir.is_dir():
+        for meta_p in runs_dir.glob("*/outputs/reports/run_metadata.json"):
+            if meta_p.is_file():
+                candidates.append(meta_p)
+    candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    if not candidates:
+        return {"run_id": "", "stages": [], "total_sec": 0.0, "saved_sec": 0.0}
+    try:
+        meta = json.loads(candidates[0].read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"run_id": "", "stages": [], "total_sec": 0.0, "saved_sec": 0.0}
+    timings = meta.get("step_timings") or {}
+    stages: List[Dict[str, Any]] = []
+    total_sec = 0.0
+    saved_sec = 0.0
+    for key in ("preflight", "step02", "step03", "step04", "step05", "step06", "step07"):
+        sec_k = f"{key}_sec"
+        if sec_k in timings:
+            dur = round(float(timings[sec_k] or 0.0), 3)
+            sav = round(float(timings.get(f"{key}_saved_sec") or 0.0), 3)
+            stages.append({"stage": key, "elapsed_sec": dur, "saved_sec": sav, "cache_hit": sav > 0.0})
+            total_sec += dur
+            saved_sec += sav
+    return {
+        "run_id": str(meta.get("run_id") or candidates[0].parents[2].name),
+        "stages": stages,
+        "total_sec": round(total_sec, 3),
+        "saved_sec": round(saved_sec, 3),
+    }
 
 
 @router.post("/api/v2/compute/export-hpc")

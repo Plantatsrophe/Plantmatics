@@ -22,6 +22,9 @@ chisq_wilson_hilferty_z_r <- function(d2_vec, df_vec) {
 
 .compute_step04_allometry_anova_r <- function(Y, gold_df, permutations = 999L) {
   anova_df <- NULL; pw_df <- NULL
+  if (identical(tolower(trimws(Sys.getenv("PLANTMATICS_STAT_MODE", unset = "publication_exact"))), "exploratory_fast")) {
+    permutations <- min(as.integer(permutations), 199L)
+  }
   rr_par <- if (nrow(gold_df) >= 96L && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, ceiling(permutations / 25L)) else FALSE
   if (is.numeric(rr_par) && rr_par <= 1L) rr_par <- FALSE
   if (requireNamespace("RRPP", quietly = TRUE) && nlevels(gold_df$scientificName) >= 2L) {
@@ -44,15 +47,24 @@ chisq_wilson_hilferty_z_r <- function(d2_vec, df_vec) {
     if (!is.null(af)) { anova_df <- as.data.frame(af); anova_df$Term <- rownames(anova_df); rownames(anova_df) <- NULL; if ("F.Model" %in% names(anova_df)) anova_df$F <- anova_df$F.Model; if ("Pr(>F)" %in% names(anova_df)) anova_df$p_value <- anova_df[["Pr(>F)"]] }
   }
   if (is.null(anova_df)) {
+    # Fast weighted QR hat-matrix projection (mathematically identical to sequential stats::lm fits)
     Yc <- scale(Y, center = TRUE, scale = FALSE); SSt <- sum(Yc^2); No <- nrow(gold_df)
-    f1 <- stats::lm(Yc ~ log_centsize, data = gold_df, weights = eff_weight); SSz <- sum(stats::fitted(f1)^2); dz <- f1$rank - 1L
+    sw <- sqrt(pmax(as.numeric(gold_df$eff_weight), 1e-12))
+    qr_fit_ss <- function(X_des) {
+      q_obj <- qr(X_des * sw); rk <- q_obj$rank
+      if (rk < 1L) return(list(ss = 0.0, rank = 0L))
+      Q_m <- qr.Q(q_obj)[, seq_len(rk), drop = FALSE]
+      fitted_mat <- (Q_m %*% crossprod(Q_m, Yc * sw)) / sw
+      list(ss = sum(fitted_mat^2), rank = rk)
+    }
+    r1 <- qr_fit_ss(stats::model.matrix(~ log_centsize, data = gold_df)); SSz <- r1$ss; dz <- r1$rank - 1L
     if (nlevels(gold_df$scientificName) >= 2L) {
-      f2 <- stats::lm(Yc ~ log_centsize + scientificName, data = gold_df, weights = eff_weight); S12 <- sum(stats::fitted(f2)^2); SStx <- S12 - SSz; dtx <- f2$rank - f1$rank
-      f3 <- stats::lm(Yc ~ log_centsize * scientificName, data = gold_df, weights = eff_weight); S123 <- sum(stats::fitted(f3)^2); SSi <- S123 - S12; di <- f3$rank - f2$rank
-      SSr <- SSt - S123; dr <- No - f3$rank; MSr <- SSr / max(dr, 1L); Fz <- (SSz / max(dz, 1L)) / MSr; Ftx <- (SStx / max(dtx, 1L)) / MSr; Fi <- (SSi / max(di, 1L)) / MSr
+      r2 <- qr_fit_ss(stats::model.matrix(~ log_centsize + scientificName, data = gold_df)); S12 <- r2$ss; SStx <- S12 - SSz; dtx <- r2$rank - r1$rank
+      r3 <- qr_fit_ss(stats::model.matrix(~ log_centsize * scientificName, data = gold_df)); S123 <- r3$ss; SSi <- S123 - S12; di <- r3$rank - r2$rank
+      SSr <- SSt - S123; dr <- No - r3$rank; MSr <- SSr / max(dr, 1L); Fz <- (SSz / max(dz, 1L)) / MSr; Ftx <- (SStx / max(dtx, 1L)) / MSr; Fi <- (SSi / max(di, 1L)) / MSr
       ptx <- round(stats::pf(Ftx, dtx, dr, lower.tail = FALSE), 5); pi <- round(stats::pf(Fi, di, dr, lower.tail = FALSE), 5)
     } else {
-      SStx <- 0.0; dtx <- 0L; SSi <- 0.0; di <- 0L; SSr <- SSt - SSz; dr <- No - f1$rank; MSr <- SSr / max(dr, 1L)
+      SStx <- 0.0; dtx <- 0L; SSi <- 0.0; di <- 0L; SSr <- SSt - SSz; dr <- No - r1$rank; MSr <- SSr / max(dr, 1L)
       Fz <- (SSz / max(dz, 1L)) / MSr; Ftx <- NA_real_; Fi <- NA_real_; ptx <- NA_real_; pi <- NA_real_
     }
     anova_df <- data.frame(Term = c("log_centsize", "scientificName", "log_centsize:scientificName", "Residual", "Total"), Df = c(dz, dtx, di, dr, No - 1L), SumOfSqs = round(c(SSz, SStx, SSi, SSr, SSt), 4), R2 = round(c(SSz / SSt, SStx / SSt, SSi / SSt, SSr / SSt, 1.0), 6), F = c(round(Fz, 4), round(Ftx, 4), round(Fi, 4), NA_real_, NA_real_), p_value = c(round(stats::pf(Fz, dz, dr, lower.tail = FALSE), 5), ptx, pi, NA_real_, NA_real_), stringsAsFactors = FALSE)

@@ -22,6 +22,7 @@ import type {
   ComputeEstimateResponse,
   ComputeHardwareResponse,
   ComputeUserSettings,
+  ComputeWaterfallResponse,
   DownloadAsset,
   EcologyAnalysisPlan,
   EcologyCatalogResponse,
@@ -36,6 +37,7 @@ import type {
   MorphCatalogResponse,
   MorphSessionResponse,
   SidecarAuditResult,
+  ThumbCacheStats,
   TutorialCohort,
   TutorialSummary,
 } from "../types/plantmatics";
@@ -442,6 +444,22 @@ export class PlantmaticsApiClient {
 
   exportPlotDataBundle(payload: Record<string, unknown>): Promise<ExportPlotDataResponse> {
     return this.req("/api/v2/figures/export-data", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  prewarmCompute(stageKey = "step03"): Promise<{ status: string; stage_key?: string; reason?: string }> {
+    return this.req(`/api/v2/compute/prewarm?stage_key=${encodeURIComponent(stageKey)}`, { method: "POST", body: "{}" });
+  }
+
+  getComputeWaterfall(): Promise<ComputeWaterfallResponse> {
+    return this.req("/api/v2/compute/waterfall");
+  }
+
+  getThumbCacheStats(): Promise<ThumbCacheStats> {
+    return this.req("/api/v2/compute/thumb-cache");
+  }
+
+  clearThumbCache(): Promise<{ removed_files: number; freed_mb: number }> {
+    return this.req("/api/v2/compute/thumb-cache", { method: "DELETE" });
   }
 
   openJobWebSocket(jobId: string, onEvent: (ev: Record<string, unknown>) => void): WebSocket {

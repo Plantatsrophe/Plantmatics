@@ -12,6 +12,13 @@ from typing import Any, Dict, List, Mapping
 
 from plantmatics.core.config.config import resolve_target_genus
 from plantmatics.pipeline.dag.engine_dag_plan import link_or_copy_path_safe
+from plantmatics.pipeline.dag.stage_memoization import (
+    compute_cohort_fingerprint,
+    compute_stage_fingerprint,
+    record_stage_fingerprint,
+    run_concurrent_preflight_enrichment,
+    try_reuse_stage_outputs,
+)
 from plantmatics.pipeline.dag.step01_07_adaptive_bridge import (
     emit_step07_manifest_and_adaptive_plate,
     resolve_auto_geographic_scope,
@@ -55,11 +62,12 @@ def prepare_run_workspace_and_preflight(engine: Any, env: Mapping[str, str]) -> 
             "voucher_reproductive_metrics.csv",
             "voucher_phenological_states.csv",
         )
+        lazy_csv = str(env.get("PLANTMATICS_LAZY_CSV_EXPORTS", "0")).strip() == "1"
         for tbl in seed_tables:
             src_t = root_data / "tables" / tbl
             dst_t = engine.run_dir / "data" / "tables" / tbl
             if src_t.is_file() and not dst_t.is_file():
-                if engine.start_step >= 3 and tbl == "extracted_leaf_manifest.csv":
+                if lazy_csv or (engine.start_step >= 3 and tbl == "extracted_leaf_manifest.csv"):
                     link_or_copy_path_safe(src_t, dst_t)
                 else:
                     shutil.copy2(str(src_t), str(dst_t))
@@ -115,20 +123,23 @@ def prepare_run_workspace_and_preflight(engine: Any, env: Mapping[str, str]) -> 
     engine.run_py("plantmatics/pipeline/cli/preflight_cohort.py", pf_args, env)
 
     if not engine.demo:
+        per_w = str(max(1, min(8, engine.eff_threads // 2)))
+        pf_tasks: List[Any] = []
         if not engine.skip_env_download and 5 in engine.plan.active_steps:
             from plantmatics.ecology.layers.download_environmental_layers import classify_cohort_env_region
 
             env_reg = classify_cohort_env_region(vouchers_csv=run_v_csv, db_path=engine.db_path)
-            env_args = ["--env-dir", str(root_data / "environmental"), "--vouchers", str(run_v_csv), "--workers", str(engine.eff_threads)]
-            engine.run_py("plantmatics/ecology/layers/download_environmental_layers.py", env_args, env, allow_fail=True)
+            env_args = ["--env-dir", str(root_data / "environmental"), "--vouchers", str(run_v_csv), "--workers", per_w]
+            pf_tasks.append(("env_layers", lambda a=env_args: engine.run_py("plantmatics/ecology/layers/download_environmental_layers.py", a, env, allow_fail=True)))
             if env_reg.get("is_conus", True):
                 gc_args = [*env_args, *(["--skip-nwi-network"] if engine.skip_nwi_network else [])]
-                engine.run_py("plantmatics/ecology/layers/download_geochem_wetland_layers.py", gc_args, env, allow_fail=True)
+                pf_tasks.append(("geochem_wetland", lambda a=gc_args: engine.run_py("plantmatics/ecology/layers/download_geochem_wetland_layers.py", a, env, allow_fail=True)))
         if not engine.skip_cytology_download and (6 in engine.plan.active_steps or 7 in engine.plan.active_steps):
-            cyto_args = ["--cytology-dir", str(root_data / "cytology"), "--sync-db-only", "--workers", str(engine.eff_threads)]
-            engine.run_py("plantmatics/genomics/download/download_public_cytology.py", cyto_args, env, allow_fail=True)
+            cyto_args = ["--cytology-dir", str(root_data / "cytology"), "--sync-db-only", "--workers", per_w]
+            pf_tasks.append(("cytology_sync", lambda a=cyto_args: engine.run_py("plantmatics/genomics/download/download_public_cytology.py", a, env, allow_fail=True)))
         if not engine.skip_backbone_download:
-            engine.run_py("plantmatics/harvest/authority/download_taxonomic_backbone.py", ["--sync-db-only", "--workers", str(engine.eff_threads)], env, allow_fail=True)
+            pf_tasks.append(("backbone_sync", lambda: engine.run_py("plantmatics/harvest/authority/download_taxonomic_backbone.py", ["--sync-db-only", "--workers", per_w], env, allow_fail=True)))
+        run_concurrent_preflight_enrichment(engine, env, run_v_csv=run_v_csv, root_data=root_data, tasks_override=pf_tasks)
 
 
 def execute_dag_step(
@@ -138,8 +149,34 @@ def execute_dag_step(
     warm_r_sock: str,
     timings: Dict[str, float],
 ) -> None:
-    """Dispatch one active pipeline stage (`2..7`) and record its elapsed duration."""
+    """Dispatch one active pipeline stage (`2..7`) with content-addressed memoization."""
     t0 = time.monotonic()
+    rdir = engine.run_dir
+    memo_fp = ""
+    if step_num >= 3 and not engine.demo and not engine.force and not engine.resegment:
+        cohort_h = getattr(engine, "_cohort_fingerprint", "")
+        if not cohort_h:
+            cohort_h = compute_cohort_fingerprint(rdir / "data/tables/curated_vouchers.csv", engine.db_path)
+            engine._cohort_fingerprint = cohort_h
+        fp_map = getattr(engine, "_stage_fingerprints", {})
+        up_steps = {3: (), 4: (3,), 5: (), 6: (), 7: (3, 4, 5, 6)}.get(step_num, ())
+        up_fps = {u: fp_map[u] for u in up_steps if u in fp_map}
+        stage_params = {
+            "focal": engine.focal_taxon, "intra": engine.intraspecific_mode,
+            "bauplan": engine.bauplan_id, "evo": engine.evolutionary_mode,
+            "stat_mode": env.get("PLANTMATICS_STAT_MODE", "publication_exact"),
+            "morph_plan": env.get("PLANTMATICS_MORPH_PLAN", ""), "eco_plan": env.get("PLANTMATICS_ECOLOGY_PLAN", ""),
+            "geno_plan": env.get("PLANTMATICS_GENOMICS_PLAN", ""), "defer_figs": engine.defer_figures,
+        }
+        memo_fp = compute_stage_fingerprint(step_num, cohort_hash=cohort_h, upstream_fps=up_fps, params=stage_params)
+        fp_map[step_num] = memo_fp
+        engine._stage_fingerprints = fp_map
+        reused = try_reuse_stage_outputs(engine.db_path, stage_num=step_num, fingerprint=memo_fp, target_run_dir=rdir)
+        if reused is not None:
+            timings[f"step0{step_num}_sec"] = round(time.monotonic() - t0, 3)
+            timings[f"step0{step_num}_saved_sec"] = float(reused.get("saved_sec", 0.0))
+            return
+
     common_flags: List[str] = []
     if engine.focal_taxon:
         common_flags.extend(["--focal-taxon", engine.focal_taxon])
@@ -147,8 +184,6 @@ def execute_dag_step(
         common_flags.append("--intraspecific-mode")
     if engine.demo:
         common_flags.append("--demo")
-
-    rdir = engine.run_dir
     if step_num == 2:
         s2_args = [
             "--vouchers", str(rdir / "data/tables/curated_vouchers.csv"),
@@ -173,6 +208,8 @@ def execute_dag_step(
             "--figures-dir", str(rdir / "outputs/figures"),
         ], env, warm_r_sock)
         timings["step03_sec"] = round(time.monotonic() - t0, 3)
+        if memo_fp:
+            record_stage_fingerprint(engine.db_path, stage_num=3, fingerprint=memo_fp, run_id=engine.run_id, run_dir=rdir, elapsed_sec=timings["step03_sec"])
     elif step_num == 4:
         morph_plan = str(env.get("PLANTMATICS_MORPH_PLAN") or "").strip()
         morph_in = str(env.get("PLANTMATICS_MORPH_INPUTS") or "").strip()
@@ -198,6 +235,8 @@ def execute_dag_step(
             s4_args.extend(["--morph-plan", morph_plan, "--morph-stage-dir", str(morph_stage)])
         engine.run_r("plantmatics/morphometrics/gmm_cda/04_gmm_morphotools.R", s4_args, env, warm_r_sock)
         timings["step04_sec"] = round(time.monotonic() - t0, 3)
+        if memo_fp:
+            record_stage_fingerprint(engine.db_path, stage_num=4, fingerprint=memo_fp, run_id=engine.run_id, run_dir=rdir, elapsed_sec=timings["step04_sec"])
     elif step_num == 5:
         eco_plan = str(env.get("PLANTMATICS_ECOLOGY_PLAN") or "").strip()
         eco_inputs_env = str(env.get("PLANTMATICS_ECOLOGY_INPUTS") or "").strip()
@@ -227,6 +266,8 @@ def execute_dag_step(
             s5_args.extend(["--ecology-plan", eco_plan, "--ecology-stage-dir", str(eco_stage_dir)])
         engine.run_r("plantmatics/ecology/niche_and_sdm/05_multimodal_spatial_rf.R", s5_args, env, warm_r_sock)
         timings["step05_sec"] = round(time.monotonic() - t0, 3)
+        if memo_fp:
+            record_stage_fingerprint(engine.db_path, stage_num=5, fingerprint=memo_fp, run_id=engine.run_id, run_dir=rdir, elapsed_sec=timings["step05_sec"])
     elif step_num == 6:
         geno_dir = Path(env.get("PLANTMATICS_GENOMICS_DIR") or (engine.workspace_root / "data/genomics"))
         plan_json = str(env.get("PLANTMATICS_GENOMICS_PLAN") or "").strip()
@@ -265,6 +306,8 @@ def execute_dag_step(
                 s6_args.extend(["--genomics-plan", plan_json])
             engine.run_r("plantmatics/genomics/phylo/06_genomic_phylogenomics.R", s6_args, env, warm_r_sock)
         timings["step06_sec"] = round(time.monotonic() - t0, 3)
+        if memo_fp:
+            record_stage_fingerprint(engine.db_path, stage_num=6, fingerprint=memo_fp, run_id=engine.run_id, run_dir=rdir, elapsed_sec=timings["step06_sec"])
     elif step_num == 7:
         if engine.lineage_diagnosability_source:
             src_dir = engine.workspace_root / "runs" / engine.lineage_diagnosability_source
@@ -276,6 +319,8 @@ def execute_dag_step(
             ]
             engine.run_r("plantmatics/synthesis/discovery/step07_lineage_diagnosability.R", diag_args, env, warm_r_sock)
             timings["step07_sec"] = round(time.monotonic() - t0, 3)
+            if memo_fp:
+                record_stage_fingerprint(engine.db_path, stage_num=7, fingerprint=memo_fp, run_id=engine.run_id, run_dir=rdir, elapsed_sec=timings["step07_sec"])
             return
         genus_slug = re.sub(r"[^A-Za-z0-9]+", "_", engine.focal_taxon or resolve_target_genus()).strip("_") or "Taxon"
         rep_md = rdir / "outputs/reports" / f"{genus_slug}_Taxonomic_Revision_Summary.md"
@@ -301,3 +346,5 @@ def execute_dag_step(
         engine.run_r("plantmatics/synthesis/triage/07_triage_dashboard_synthesis.R", s7_args, env, warm_r_sock)
         emit_step07_manifest_and_adaptive_plate(engine, env, warm_r_sock)
         timings["step07_sec"] = round(time.monotonic() - t0, 3)
+        if memo_fp:
+            record_stage_fingerprint(engine.db_path, stage_num=7, fingerprint=memo_fp, run_id=engine.run_id, run_dir=rdir, elapsed_sec=timings["step07_sec"])

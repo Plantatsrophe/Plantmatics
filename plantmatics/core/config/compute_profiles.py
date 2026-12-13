@@ -26,6 +26,7 @@ from plantmatics.vision.lm3.onnx_provider_utils import resolve_onnx_providers
 
 VALID_PRESETS = ("eco", "balanced", "max_performance", "custom")
 VALID_PROVIDERS = ("auto", "cuda", "coreml", "directml", "rocm", "cpu")
+VALID_STAT_MODES = ("publication_exact", "exploratory_fast")
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,10 @@ class ComputeUserSettings:
     background_priority: bool = True
     throttle_on_battery: bool = True
     data_root_dir: str = ""
+    fp16_fast_gpu: bool = False
+    stat_mode: str = "publication_exact"
+    thumb_cache_max_mb: int = 500
+    lazy_csv_exports: bool = True
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -90,6 +95,14 @@ class ComputeUserSettings:
             background_priority=bool(raw.get("background_priority", True)),
             throttle_on_battery=bool(raw.get("throttle_on_battery", True)),
             data_root_dir=str(raw.get("data_root_dir") or "").strip(),
+            fp16_fast_gpu=bool(raw.get("fp16_fast_gpu", False)),
+            stat_mode=(
+                str(raw.get("stat_mode") or "publication_exact").strip().lower()
+                if str(raw.get("stat_mode") or "publication_exact").strip().lower() in VALID_STAT_MODES
+                else "publication_exact"
+            ),
+            thumb_cache_max_mb=max(50, min(4096, int(_opt_int("thumb_cache_max_mb", 50, 4096) or 500))),
+            lazy_csv_exports=bool(raw.get("lazy_csv_exports", True)),
         )
 
 
@@ -121,18 +134,24 @@ class ResolvedComputePlan:
     low_ram_streaming_mode: bool
     background_priority: bool
     data_root_dir: str
+    fp16_fast_gpu: bool = False
+    stat_mode: str = "publication_exact"
+    thumb_cache_max_mb: int = 500
+    lazy_csv_exports: bool = True
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
 
     def to_runtime_env(self) -> Dict[str, str]:
         """Serialize safe bounded runtime controls to `PLANTMATICS_*` environment variables."""
+        use_fp16 = bool(self.fp16_fast_gpu and self.onnx_provider != "CPUExecutionProvider")
         env: Dict[str, str] = {
             "PLANTMATICS_COMPUTE_PRESET": self.effective_preset,
             "PLANTMATICS_MAX_WORKERS": str(self.cpu_workers),
             "PLANTMATICS_R_MAX_WORKERS": str(self.r_parallel_workers),
             "PLANTMATICS_R_PARALLEL_BACKEND": self.r_parallel_backend,
             "PLANTMATICS_ONNX_PROVIDER": self.onnx_provider,
+            "PLANTMATICS_ONNX_FP16": "1" if use_fp16 else "0",
             "PLANTMATICS_GPU_BATCH_SIZE": str(self.gpu_batch_size),
             "PLANTMATICS_AUTO_OOM_BACKOFF": "1" if self.auto_oom_backoff else "0",
             "PLANTMATICS_LM3_WORKERS": str(self.lm3_internal_workers),
@@ -146,6 +165,9 @@ class ResolvedComputePlan:
             "PLANTMATICS_SPECIES_JOBS": str(self.species_jobs),
             "PLANTMATICS_LOW_RAM_STREAMING": "1" if self.low_ram_streaming_mode else "0",
             "PLANTMATICS_BACKGROUND_PRIORITY": "1" if self.background_priority else "0",
+            "PLANTMATICS_STAT_MODE": self.stat_mode,
+            "PLANTMATICS_THUMB_CACHE_MAX_MB": str(self.thumb_cache_max_mb),
+            "PLANTMATICS_LAZY_CSV_EXPORTS": "1" if self.lazy_csv_exports else "0",
         }
         if self.data_root_dir:
             env["PLANTMATICS_DATA_ROOT"] = self.data_root_dir
@@ -295,6 +317,10 @@ def resolve_compute_plan(
         low_ram_streaming_mode=low_ram_mode,
         background_priority=bool(cfg.background_priority or eff_preset == "eco"),
         data_root_dir=cfg.data_root_dir,
+        fp16_fast_gpu=bool(cfg.fp16_fast_gpu and eff_provider != "CPUExecutionProvider"),
+        stat_mode=cfg.stat_mode,
+        thumb_cache_max_mb=cfg.thumb_cache_max_mb,
+        lazy_csv_exports=bool(cfg.lazy_csv_exports),
     )
 
 

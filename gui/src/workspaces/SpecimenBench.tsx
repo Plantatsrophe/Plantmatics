@@ -41,6 +41,7 @@ export function SpecimenBench(props: SpecimenBenchProps) {
   const [toolMode, setToolMode] = useState<"pan" | "caliper" | "landmark" | "mask_qc">("pan");
   const [showMask, setShowMask] = useState(true);
   const [compareType, setCompareType] = useState(false);
+  const [filmScrollTop, setFilmScrollTop] = useState(0);
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -105,6 +106,36 @@ export function SpecimenBench(props: SpecimenBenchProps) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [filtered, active, props.onSelectCatalog]);
+
+  // Predictive next-3 neighbor prefetch on browser idle time so J / K flips feel instant
+  useEffect(() => {
+    if (!active || filtered.length < 2) return;
+    const idx = filtered.findIndex((v) => v.catalogNumber === active.catalogNumber);
+    if (idx < 0) return;
+    const neighbors = [
+      filtered[(idx + 1) % filtered.length],
+      filtered[(idx - 1 + filtered.length) % filtered.length],
+      filtered[(idx + 2) % filtered.length],
+    ].filter((v): v is SandboxVoucher => Boolean(v && v.catalogNumber !== active.catalogNumber));
+
+    const runPrefetch = () => {
+      for (const nv of neighbors) {
+        const uri = nv.thumb_image_uri || nv.sheet_image_uri;
+        if (uri) {
+          const img = new Image();
+          img.decoding = "async";
+          img.src = uri;
+        }
+      }
+    };
+    const wAny = window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
+    if (typeof wAny.requestIdleCallback === "function") {
+      const id = wAny.requestIdleCallback(runPrefetch, { timeout: 600 });
+      return () => wAny.cancelIdleCallback?.(id);
+    }
+    const tid = window.setTimeout(runPrefetch, 120);
+    return () => window.clearTimeout(tid);
+  }, [active, filtered]);
 
   function maybeAdvance() {
     if (!props.autoAdvance || !active) return;
@@ -197,40 +228,56 @@ export function SpecimenBench(props: SpecimenBenchProps) {
           </div>
         </div>
 
-        <div className="filmstrip-list">
-          {filtered.map((v) => {
-            const sel = v.catalogNumber === active.catalogNumber;
-            const isMisid = v.triage_status === "Likely_Misidentification";
+        <div className="filmstrip-list" onScroll={(e) => setFilmScrollTop(e.currentTarget.scrollTop)}>
+          {(() => {
+            const CARD_H = 74;
+            const useWin = filtered.length > 120;
+            const startI = useWin ? Math.max(0, Math.floor(filmScrollTop / CARD_H) - 6) : 0;
+            const endI = useWin ? Math.min(filtered.length, startI + 24) : filtered.length;
+            const slice = filtered.slice(startI, endI);
+            const topPad = useWin ? startI * CARD_H : 0;
+            const botPad = useWin ? Math.max(0, (filtered.length - endI) * CARD_H) : 0;
             return (
-              <button
-                key={v.catalogNumber}
-                type="button"
-                className={`voucher-card ${sel ? "selected" : ""}`}
-                data-testid={`filmstrip-item-${v.catalogNumber}`}
-                onClick={() => props.onSelectCatalog(v.catalogNumber)}
-              >
-                <img
-                  src={v.sheet_image_uri}
-                  loading="lazy"
-                  alt={`Thumbnail of ${v.catalogNumber}`}
-                  style={{ width: 42, height: 56, borderRadius: 6, objectFit: "cover", flexShrink: 0, background: "#0D1014" }}
-                />
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div className="mono-num" style={{ fontSize: 11, fontWeight: 600, display: "flex", justifyContent: "space-between", gap: 4 }}>
-                    <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{v.catalogNumber}</span>
-                    {isMisid && <span style={{ color: "var(--stream-conflict)" }}>MisID</span>}
-                    {v.is_type_specimen && <span style={{ color: "var(--accent-type-gold)" }}>TYPE</span>}
-                  </div>
-                  <div className="taxon-serif" style={{ fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {v.species_standardized}
-                  </div>
-                  <div className="muted" style={{ fontSize: 11, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                    {v.institutionCode} • {v.county || v.stateProvince}
-                  </div>
-                </div>
-              </button>
+              <>
+                {topPad > 0 && <div style={{ height: topPad, flexShrink: 0 }} aria-hidden="true" />}
+                {slice.map((v) => {
+                  const sel = v.catalogNumber === active.catalogNumber;
+                  const isMisid = v.triage_status === "Likely_Misidentification";
+                  return (
+                    <button
+                      key={v.catalogNumber}
+                      type="button"
+                      className={`voucher-card ${sel ? "selected" : ""}`}
+                      data-testid={`filmstrip-item-${v.catalogNumber}`}
+                      onClick={() => props.onSelectCatalog(v.catalogNumber)}
+                    >
+                      <img
+                        src={v.thumb_image_uri || v.sheet_image_uri}
+                        loading="lazy"
+                        decoding="async"
+                        alt={`Thumbnail of ${v.catalogNumber}`}
+                        style={{ width: 42, height: 56, borderRadius: 6, objectFit: "cover", flexShrink: 0, background: "#0D1014" }}
+                      />
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div className="mono-num" style={{ fontSize: 11, fontWeight: 600, display: "flex", justifyContent: "space-between", gap: 4 }}>
+                          <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{v.catalogNumber}</span>
+                          {isMisid && <span style={{ color: "var(--stream-conflict)" }}>MisID</span>}
+                          {v.is_type_specimen && <span style={{ color: "var(--accent-type-gold)" }}>TYPE</span>}
+                        </div>
+                        <div className="taxon-serif" style={{ fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {v.species_standardized}
+                        </div>
+                        <div className="muted" style={{ fontSize: 11, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {v.institutionCode} • {v.county || v.stateProvince}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+                {botPad > 0 && <div style={{ height: botPad, flexShrink: 0 }} aria-hidden="true" />}
+              </>
             );
-          })}
+          })()}
           {filtered.length === 0 && <div className="muted" style={{ padding: 12, fontSize: 12 }}>No vouchers match this filter.</div>}
         </div>
       </aside>

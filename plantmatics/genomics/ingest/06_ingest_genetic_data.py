@@ -39,7 +39,8 @@ from plantmatics.genomics.ingest.step06_sample_metadata_utils import (
     evaluate_step06_sample_coordinates, normalize_taxon_name, parse_sample_code, sanitize_step06_sample_coordinates,
 )
 from plantmatics.genomics.ingest.step06_vcf_dosage_utils import (
-    _extract_cell_depths, _load_organellar_metadata, _parse_dosage_table, _parse_vcf_with_depths, align_vcf_depths_to_dosage_grid,  # noqa: F401
+    _extract_cell_depths, _load_organellar_metadata, _parse_dosage_table, _parse_vcf_with_depths,
+    align_vcf_depths_to_dosage_grid, load_genomic_vcf_cache_bundle, save_genomic_vcf_cache_bundle,  # noqa: F401
 )
 from plantmatics.genomics.ingest.step06_voucher_linker_utils import (
     _build_exsiccatae_index, _coerce_flag_int, _extract_meta_exsiccatae_keys, _link_sample_to_voucher, _load_db_cytology_priors,  # noqa: F401
@@ -118,8 +119,11 @@ def _resolve_sample_record(
     if not is_query and not is_heterotypic_type and tax_sp:
         tax_info = db_priors["by_taxon"].get(tax_sp)
         if tax_info is None:
-            eq = _canonical_taxon_equiv_key(tax_sp)
-            tax_info = next((v for k, v in db_priors["by_taxon"].items() if _canonical_taxon_equiv_key(k) == eq), None)
+            eq_idx = db_priors.get("_by_taxon_equiv")
+            if eq_idx is None:
+                eq_idx = {_canonical_taxon_equiv_key(k): v for k, v in db_priors["by_taxon"].items()}
+                db_priors["_by_taxon_equiv"] = eq_idx
+            tax_info = eq_idx.get(_canonical_taxon_equiv_key(tax_sp))
     sp_modal = tax_info.get("modal_ploidy_level") if tax_info else None
     sp_multi = bool(tax_info.get("is_multi_cytotype_taxon", 0)) if tax_info else False
 
@@ -274,15 +278,12 @@ def run_genomic_ingestion(
     exsiccatae_index, records, dos_df, n_loci_raw, n_loci_retained = _build_exsiccatae_index(vouchers), [], None, 0, 0
     cache_p = _global_vcf_cache_path(assets, vouchers, db_priors, min_hq_reads, max_missing_rate, paralog_ho_threshold, hdplot_d_threshold) if assets.has_genetic_payload else None
     loaded_cache = False
-    if cache_p is not None and cache_p.is_file():
-        try:
-            with cache_p.open("rb") as fh: c_obj = pickle.load(fh)
-            records, dos_df, hd_df, weights_df = [dict(r) for r in c_obj["records"]], c_obj["dos_df"], c_obj["hd_df"], c_obj["weights_df"]
-            n_loci_raw, n_loci_retained = int(c_obj["n_loci_raw"]), int(c_obj["n_loci_retained"])
-            if hd_df is not None: hd_df.to_csv(hdplot_out_path, sep="\t", index=False, na_rep="NA")
-            if weights_df is not None: weights_df.to_csv(weights_out_path, sep="\t", index=False, na_rep="NA")
-            loaded_cache = True
-        except Exception: loaded_cache = False
+    if cache_p is not None and (c_obj := load_genomic_vcf_cache_bundle(cache_p)) is not None:
+        records, dos_df, hd_df, weights_df = c_obj["records"], c_obj["dos_df"], c_obj["hd_df"], c_obj["weights_df"]
+        n_loci_raw, n_loci_retained = c_obj["n_loci_raw"], c_obj["n_loci_retained"]
+        if hd_df is not None: hd_df.to_csv(hdplot_out_path, sep="\t", index=False, na_rep="NA")
+        if weights_df is not None: weights_df.to_csv(weights_out_path, sep="\t", index=False, na_rep="NA")
+        loaded_cache = True
 
     if not loaded_cache and assets.has_genetic_payload:
         field_rows, direct_user_meta = _parse_field_metadata(assets.metadata_csvs)
@@ -398,13 +399,10 @@ def run_genomic_ingestion(
                     weights_df = hd_df.loc[hd_df["hdplot_keep"] == 1, ["locus_id", "paraloss_status", "locus_paralogy_weight", "is_paraloss1272_single_copy"]].reset_index(drop=True)
                     weights_df.to_csv(weights_out_path, sep="\t", index=False, na_rep="NA")
         if cache_p is not None and not demo:
-            try:
-                cache_p.parent.mkdir(parents=True, exist_ok=True)
-                tmp_cp = cache_p.with_name(f"{cache_p.name}.{os.getpid()}.tmp")
-                with tmp_cp.open("wb") as fh:
-                    pickle.dump({"records": records, "dos_df": dos_df, "hd_df": hd_df, "weights_df": weights_df, "n_loci_raw": n_loci_raw, "n_loci_retained": n_loci_retained}, fh)
-                os.replace(tmp_cp, cache_p)
-            except Exception: pass
+            save_genomic_vcf_cache_bundle(
+                cache_p, records=records, dos_df=dos_df, hd_df=hd_df, weights_df=weights_df,
+                n_loci_raw=n_loci_raw, n_loci_retained=n_loci_retained,
+            )
 
     active_tier = "Tier_1_NextRAD_PopGen"
     tier_manifest_path: Optional[Path] = None

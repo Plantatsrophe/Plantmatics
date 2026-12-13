@@ -117,9 +117,42 @@ def _read_latest_evidence_manifest(study_dir: Path) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _load_table_lookup(conn: sqlite3.Connection, sql: str) -> Dict[str, Dict[str, Any]]:
+def _format_study_thumb_uri(sheet_uri: str, width: int = 320) -> str:
+    if not sheet_uri or not sheet_uri.startswith("/api/v2/projects/"):
+        return sheet_uri
+    sep = "&" if "?" in sheet_uri else "?"
+    return f"{sheet_uri}{sep}w={int(width)}&fmt=webp"
+
+
+def _resolve_latest_run_id(conn: sqlite3.Connection) -> Optional[str]:
+    for sql in (
+        "SELECT run_id FROM pipeline_runs ORDER BY COALESCE(end_timestamp, start_timestamp) DESC, run_id DESC LIMIT 1;",
+        "SELECT MAX(run_id) FROM triage_queue;",
+        "SELECT MAX(run_id) FROM otu_morphometrics;",
+    ):
+        try:
+            row = conn.execute(sql).fetchone()
+            if row and row[0]:
+                return str(row[0]).strip()
+        except sqlite3.OperationalError:
+            continue
+    return None
+
+
+def _ensure_hydration_indexes(conn: sqlite3.Connection) -> None:
+    for ddl in (
+        "CREATE INDEX IF NOT EXISTS idx_triage_run_cat ON triage_queue(run_id, catalogNumber);",
+        "CREATE INDEX IF NOT EXISTS idx_micro_cat ON micro_organ_images(catalogNumber);",
+    ):
+        try:
+            conn.execute(ddl)
+        except sqlite3.OperationalError:
+            pass
+
+
+def _load_table_lookup(conn: sqlite3.Connection, sql: str, params: Sequence[Any] = ()) -> Dict[str, Dict[str, Any]]:
     try:
-        cur = conn.execute(sql)
+        cur = conn.execute(sql, tuple(params))
         cols = [d[0] for d in cur.description]
         out: Dict[str, Dict[str, Any]] = {}
         for row in cur.fetchall():
@@ -132,42 +165,64 @@ def _load_table_lookup(conn: sqlite3.Connection, sql: str) -> Dict[str, Dict[str
         return {}
 
 
-def load_study_vouchers(study_dir: Path, study_id: str, *, limit: int = 2000) -> Dict[str, Any]:
-    """Hydrate real SQLite vouchers, triage metrics, and study-scoped media URIs for the GUI."""
+def load_study_vouchers(
+    study_dir: Path,
+    study_id: str,
+    *,
+    limit: int = 2000,
+    mode: str = "full",
+) -> Dict[str, Any]:
+    """Hydrate run-scoped SQLite vouchers, triage metrics, and study-scoped media URIs."""
     meta_p = study_dir / "study.json"
     meta = json.loads(meta_p.read_text(encoding="utf-8"))
     db_path = Path(meta.get("db_path") or (study_dir / "plantmatics.sqlite"))
     conn = get_db_connection(db_path=db_path, init_schema=True)
+    is_summary = str(mode or "full").strip().lower() == "summary"
     try:
+        _ensure_hydration_indexes(conn)
+        latest_run = _resolve_latest_run_id(conn)
         cur = conn.execute("SELECT * FROM vouchers ORDER BY catalogNumber ASC LIMIT ?;", (int(limit),))
         v_cols = [d[0] for d in cur.description]
         v_rows = [dict(zip(v_cols, r)) for r in cur.fetchall()]
-        triage_by_cat = _load_table_lookup(
-            conn,
-            "SELECT * FROM triage_queue ORDER BY run_id DESC, catalogNumber ASC;",
-        )
-        morph_by_cat = _load_table_lookup(
-            conn,
-            "SELECT catalogNumber, PC1, PC2, mean_blade_length_cm AS blade_length_cm, "
-            "mean_blade_width_cm AS blade_width_cm, mean_lobe_depth_ratio AS lobe_depth_ratio, "
-            "mean_vest_density AS vest_density, capitula_count FROM otu_morphometrics ORDER BY run_id DESC;",
-        )
-        micro_map: Dict[str, List[Dict[str, Any]]] = {}
-        try:
-            m_cur = conn.execute(
-                "SELECT catalogNumber, organ_class, magnification_x, image_path FROM micro_organ_images ORDER BY micro_image_id;"
+        if latest_run:
+            triage_by_cat = _load_table_lookup(
+                conn,
+                "SELECT * FROM triage_queue WHERE run_id = ? ORDER BY catalogNumber ASC;",
+                (latest_run,),
             )
-            for cat, organ, mag, img_p in m_cur.fetchall():
-                uri = _format_study_image_uri(str(img_p or ""), study_dir, study_id)
-                if uri:
-                    mag_lbl = f"{float(mag):.0f}x" if safe_finite_float(mag) else "detail"
-                    micro_map.setdefault(str(cat), []).append({
-                        "organ": str(organ or "Micro Organ"),
-                        "magnification": mag_lbl,
-                        "image_uri": uri,
-                    })
-        except sqlite3.OperationalError:
-            pass
+            morph_by_cat = _load_table_lookup(
+                conn,
+                "SELECT catalogNumber, PC1, PC2, mean_blade_length_cm AS blade_length_cm, "
+                "mean_blade_width_cm AS blade_width_cm, mean_lobe_depth_ratio AS lobe_depth_ratio, "
+                "mean_vest_density AS vest_density, capitula_count FROM otu_morphometrics WHERE run_id = ?;",
+                (latest_run,),
+            )
+        else:
+            triage_by_cat = _load_table_lookup(conn, "SELECT * FROM triage_queue ORDER BY run_id DESC, catalogNumber ASC;")
+            morph_by_cat = _load_table_lookup(
+                conn,
+                "SELECT catalogNumber, PC1, PC2, mean_blade_length_cm AS blade_length_cm, "
+                "mean_blade_width_cm AS blade_width_cm, mean_lobe_depth_ratio AS lobe_depth_ratio, "
+                "mean_vest_density AS vest_density, capitula_count FROM otu_morphometrics ORDER BY run_id DESC;",
+            )
+        micro_map: Dict[str, List[Dict[str, Any]]] = {}
+        if not is_summary:
+            try:
+                m_cur = conn.execute(
+                    "SELECT catalogNumber, organ_class, magnification_x, image_path FROM micro_organ_images ORDER BY micro_image_id;"
+                )
+                for cat, organ, mag, img_p in m_cur.fetchall():
+                    uri = _format_study_image_uri(str(img_p or ""), study_dir, study_id)
+                    if uri:
+                        mag_lbl = f"{float(mag):.0f}x" if safe_finite_float(mag) else "detail"
+                        micro_map.setdefault(str(cat), []).append({
+                            "organ": str(organ or "Micro Organ"),
+                            "magnification": mag_lbl,
+                            "image_uri": uri,
+                            "thumb_uri": _format_study_thumb_uri(uri, 240),
+                        })
+            except sqlite3.OperationalError:
+                pass
     finally:
         conn.close()
 
@@ -182,9 +237,34 @@ def load_study_vouchers(study_dir: Path, study_id: str, *, limit: int = 2000) ->
         rec_tx = str(merged.get("recommended_taxon") or sp).strip()
         type_raw = str(merged.get("type_status") or "").strip()
         is_type = bool(type_raw and type_raw.lower() not in {"none", "not a type", "false", "0"})
-        pills = _to_gui_evidence_pills({**merged, "species_standardized": sp, "triage_status": t_stat, "recommended_taxon": rec_tx, "is_type_specimen": is_type})
         lat = safe_finite_float(merged.get("decimalLatitude"))
         lon = safe_finite_float(merged.get("decimalLongitude"))
+        sheet_uri = _format_study_image_uri(
+            str(merged.get("image_path") or merged.get("image_url") or ""), study_dir, study_id
+        )
+        thumb_uri = _format_study_thumb_uri(sheet_uri, 320)
+        if is_summary:
+            hydrated.append({
+                "catalogNumber": cat,
+                "plant_individual_id": int(merged.get("plant_individual_id") or 0),
+                "institutionCode": str(merged.get("institutionCode") or "LOCAL"),
+                "species_standardized": sp,
+                "recommended_taxon": rec_tx,
+                "triage_status": t_stat,
+                "determiner_tier": str(merged.get("determiner_tier") or ("Tier_0_Type_Anchor" if is_type else "Tier_2_Standard")),
+                "is_type_specimen": is_type,
+                "county": str(merged.get("county") or ""),
+                "stateProvince": str(merged.get("stateProvince") or ""),
+                "decimalLatitude": float(lat) if lat is not None else 0.0,
+                "decimalLongitude": float(lon) if lon is not None else 0.0,
+                "PC1": float(safe_finite_float(merged.get("PC1")) or 0.0),
+                "PC2": float(safe_finite_float(merged.get("PC2")) or 0.0),
+                "sheet_image_uri": sheet_uri,
+                "thumb_image_uri": thumb_uri,
+                "summary_only": True,
+            })
+            continue
+        pills = _to_gui_evidence_pills({**merged, "species_standardized": sp, "triage_status": t_stat, "recommended_taxon": rec_tx, "is_type_specimen": is_type})
         hydrated.append({
             "catalogNumber": cat,
             "plant_individual_id": int(merged.get("plant_individual_id") or 0),
@@ -212,9 +292,8 @@ def load_study_vouchers(study_dir: Path, study_id: str, *, limit: int = 2000) ->
             "vest_density": float(safe_finite_float(merged.get("vest_density")) or 0.0),
             "capitula_count": float(safe_finite_float(merged.get("capitula_count")) or 0.0),
             "pixels_per_mm": float(safe_finite_float(merged.get("pixels_per_mm")) or 0.0),
-            "sheet_image_uri": _format_study_image_uri(
-                str(merged.get("image_path") or merged.get("image_url") or ""), study_dir, study_id
-            ),
+            "sheet_image_uri": sheet_uri,
+            "thumb_image_uri": thumb_uri,
             "micro_images": micro_map.get(cat, []),
             "pills": pills,
             "pill_states": {p["stream"]: p["status"] for p in pills},

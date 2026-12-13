@@ -11,7 +11,7 @@ Description:
 
 from __future__ import annotations
 
-import gzip, math, re
+import gzip, math, os, pickle, re
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -270,7 +270,7 @@ def _load_organellar_metadata(organellar_files: Sequence[Path]) -> Dict[str, Dic
                 df = pd.read_csv(p, sep=("\t" if low.endswith(".tsv") else ","), dtype=str, keep_default_na=False)
             except Exception:
                 continue
-            for _, row in df.iterrows():
+            for row in df.to_dict("records"):
                 if not (sid := clean_sample_id(row.get("genetic_sample_id", ""))):
                     continue
                 rec = meta.setdefault(sid, {})
@@ -296,4 +296,66 @@ def _load_organellar_metadata(organellar_files: Sequence[Path]) -> Dict[str, Dic
                                 seq_map[seq] = f"{'cp' if target_col == 'plastid_clade' else 'ITS'}_H{len(seq_map) + 1}"
                             rec[target_col] = seq_map[seq]
     return meta
+
+
+def load_genomic_vcf_cache_bundle(cache_p: Path) -> Optional[Dict[str, Any]]:
+    """Load cached Step 06 genomic ingestion bundle (fast float32 `.npz` dosage sidecar + metadata)."""
+    if not cache_p.is_file():
+        return None
+    try:
+        npz_p = cache_p.with_suffix(".npz")
+        with cache_p.open("rb") as fh:
+            c_obj = pickle.load(fh)
+        if c_obj.get("dos_npz") and npz_p.is_file():
+            with np.load(npz_p, allow_pickle=False) as zf:
+                dos_df = pd.DataFrame(zf["mat"].astype(np.float32, copy=False), columns=list(c_obj["dos_cols"]))
+                dos_df.insert(0, "genetic_sample_id", list(c_obj["dos_ids"]))
+        else:
+            dos_df = c_obj["dos_df"]
+        return {
+            "records": [dict(r) for r in c_obj["records"]],
+            "dos_df": dos_df,
+            "hd_df": c_obj["hd_df"],
+            "weights_df": c_obj["weights_df"],
+            "n_loci_raw": int(c_obj["n_loci_raw"]),
+            "n_loci_retained": int(c_obj["n_loci_retained"]),
+        }
+    except Exception:
+        return None
+
+
+def save_genomic_vcf_cache_bundle(
+    cache_p: Path,
+    *,
+    records: List[Dict[str, Any]],
+    dos_df: Optional[pd.DataFrame],
+    hd_df: Optional[pd.DataFrame],
+    weights_df: Optional[pd.DataFrame],
+    n_loci_raw: int,
+    n_loci_retained: int,
+) -> None:
+    """Persist Step 06 genomic bundle atomically using binary float32 `.npz` matrix storage."""
+    try:
+        cache_p.parent.mkdir(parents=True, exist_ok=True)
+        use_npz = dos_df is not None and not dos_df.empty and "genetic_sample_id" in dos_df.columns
+        dos_payload: Dict[str, Any] = {"dos_df": None if use_npz else dos_df, "dos_npz": use_npz}
+        if use_npz and dos_df is not None:
+            npz_p = cache_p.with_suffix(".npz")
+            tmp_npz = cache_p.with_name(f"{cache_p.stem}.{os.getpid()}.tmp.npz")
+            np.savez(tmp_npz, mat=dos_df.iloc[:, 1:].to_numpy(dtype=np.float32))
+            os.replace(tmp_npz, npz_p)
+            dos_payload["dos_ids"] = dos_df["genetic_sample_id"].tolist()
+            dos_payload["dos_cols"] = list(dos_df.columns[1:])
+        tmp_cp = cache_p.with_name(f"{cache_p.name}.{os.getpid()}.tmp")
+        with tmp_cp.open("wb") as fh:
+            pickle.dump(
+                {
+                    "records": records, "hd_df": hd_df, "weights_df": weights_df,
+                    "n_loci_raw": n_loci_raw, "n_loci_retained": n_loci_retained, **dos_payload,
+                },
+                fh,
+            )
+        os.replace(tmp_cp, cache_p)
+    except Exception:
+        pass
 

@@ -137,14 +137,43 @@ def is_canonical_or_explicit_db_context(
     except OSError:
         return False
 
+def _resolve_sqlite_cache_and_mmap_pragmas() -> Tuple[int, int]:
+    """Scale SQLite per-handle page cache and mmap size cleanly to host RAM budget."""
+    raw_gb = os.environ.get("PLANTMATICS_MAX_MEMORY_GB", "").strip()
+    ram_gb: Optional[float] = None
+    if raw_gb:
+        try:
+            v = float(raw_gb)
+            if v > 0.0:
+                ram_gb = v
+        except ValueError:
+            pass
+    if ram_gb is None and hasattr(os, "sysconf"):
+        try:
+            pages = os.sysconf("SC_PHYS_PAGES")
+            pg_sz = os.sysconf("SC_PAGE_SIZE")
+            if pages > 0 and pg_sz > 0:
+                ram_gb = (pages * pg_sz) / float(1024 ** 3)
+        except (ValueError, OSError):
+            pass
+    if ram_gb is None or ram_gb > 48.0:
+        return 262144, 2147483648
+    if ram_gb > 24.0:
+        return 131072, 1073741824
+    if ram_gb > 10.0:
+        return 65536, 536870912
+    return 32768, 268435456
+
+
 def _apply_sqlite_pragmas(conn: sqlite3.Connection, read_only: bool = False) -> None:
-    """Apply high-throughput workstation SQLite PRAGMAs (256 MiB page cache, 2 GiB mmap, RAM temp store)."""
+    """Apply RAM-adaptive SQLite WAL PRAGMAs (`32 to 256 MiB` cache, `256 MiB to 2 GiB` mmap)."""
+    cache_kib, mmap_bytes = _resolve_sqlite_cache_and_mmap_pragmas()
     conn.execute("PRAGMA busy_timeout = 30000;")
     conn.execute("PRAGMA foreign_keys = ON;")
-    conn.execute("PRAGMA cache_size = -262144;")
+    conn.execute(f"PRAGMA cache_size = -{cache_kib};")
     conn.execute("PRAGMA temp_store = MEMORY;")
     try:
-        conn.execute("PRAGMA mmap_size = 2147483648;")
+        conn.execute(f"PRAGMA mmap_size = {mmap_bytes};")
     except sqlite3.Error:
         pass
     if not read_only:
@@ -294,6 +323,11 @@ def upsert_rows_generic(
 
     with conn:
         conn.executemany(sql, payload)
+    if len(payload) >= 100:
+        try:
+            conn.execute("PRAGMA optimize;")
+        except sqlite3.Error:
+            pass
     return len(payload)
 
 def _ensure_dynamic_table_migrated(conn: sqlite3.Connection, table_name: str) -> None:

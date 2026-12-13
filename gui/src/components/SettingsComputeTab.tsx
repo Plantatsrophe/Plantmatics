@@ -3,6 +3,7 @@ import { Battery, ChevronDown, ChevronUp, Cpu, Gauge, HardDrive, Link2, PackageP
 import { apiClient } from "../api/client";
 import type { ComputeBenchmarkResponse, ComputeHardwareResponse, ComputePresetId, ComputeUserSettings, LocaleCode, OnnxProviderPref } from "../types/plantmatics";
 import { SettingsHpcExportCard } from "./SettingsHpcExportCard";
+import { SettingsPerfWaterfallCard } from "./SettingsPerfWaterfallCard";
 
 interface SettingsComputeTabProps {
   locale?: LocaleCode;
@@ -424,6 +425,14 @@ export function SettingsComputeTab(props: SettingsComputeTabProps) {
             )}
           </div>
         </>
+      )}
+
+      {draft && (
+        <SettingsPerfWaterfallCard
+          draft={draft}
+          onSaveDraft={saveDraft}
+          onToast={props.onToast}
+        />
       )}
 
       <SettingsHpcExportCard

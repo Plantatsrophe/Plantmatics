@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import cv2
 import numpy as np
 
-from plantmatics.vision.lm3.onnx_provider_utils import build_onnx_session_options, resolve_onnx_providers
+from plantmatics.vision.lm3.onnx_provider_utils import create_optimized_onnx_session, resolve_onnx_providers
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_VESTITURE_DIR = PROJECT_ROOT / "models" / "packera_vestiture"
@@ -71,13 +71,12 @@ def _load_vestiture_bundle(model_dir: Path = DEFAULT_VESTITURE_DIR) -> Optional[
         avail = set(ort.get_available_providers())
         use_cpu = os.environ.get("PLANTMATICS_VESTITURE_SIDECAR_CPU", "0").strip().lower() in ("1", "true", "yes")
         provs = resolve_onnx_providers(avail, force_cpu=use_cpu)
-        opts = build_onnx_session_options(ort, default_intra_threads=4)
         try:
             bundle = {
-                "lc": ort.InferenceSession(str(lc_p), sess_options=opts, providers=provs) if lc_p.is_file() else None,
-                "lr": ort.InferenceSession(str(lr_p), sess_options=opts, providers=provs) if lr_p.is_file() else None,
-                "ac": ort.InferenceSession(str(ac_p), sess_options=opts, providers=provs) if ac_p.is_file() else None,
-                "ar": ort.InferenceSession(str(ar_p), sess_options=opts, providers=provs) if ar_p.is_file() else None,
+                "lc": create_optimized_onnx_session(ort, lc_p, provs, default_intra_threads=4) if lc_p.is_file() else None,
+                "lr": create_optimized_onnx_session(ort, lr_p, provs, default_intra_threads=4) if lr_p.is_file() else None,
+                "ac": create_optimized_onnx_session(ort, ac_p, provs, default_intra_threads=4) if ac_p.is_file() else None,
+                "ar": create_optimized_onnx_session(ort, ar_p, provs, default_intra_threads=4) if ar_p.is_file() else None,
                 "cfg": cfg,
             }
         except Exception:

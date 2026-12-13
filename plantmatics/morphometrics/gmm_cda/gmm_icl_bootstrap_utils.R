@@ -172,8 +172,10 @@ run_gmm_pair_bootstrap_lrt <- function(X_core, g_null = 1L, g_alt = 2L, modelNam
     ll1 <- as.numeric(bp$fit_null$loglik); ll2 <- as.numeric(bp$fit_alt$loglik)
     if (!is.finite(ll1) || !is.finite(ll2)) NA_real_ else max(0.0, 2.0 * (ll2 - ll1))
   }
-  # Exact Besag-Clifford seeded wave curtain stopping: halts once p < alpha is algebraically impossible
-  waves <- unique(c(min(B, 29L), min(B, 79L), B))
+  # Exact Besag-Clifford seeded wave curtain stopping (and faster curtains in exploratory_fast mode)
+  stat_mode <- tolower(trimws(Sys.getenv("PLANTMATICS_STAT_MODE", unset = "publication_exact")))
+  is_fast_mode <- identical(stat_mode, "exploratory_fast")
+  waves <- if (is_fast_mode) unique(c(min(B, 15L), min(B, 29L), B)) else unique(c(min(B, 29L), min(B, 79L), B))
   stop_exc <- if (is.finite(alpha) && alpha > 0.0 && alpha < 1.0 && B >= 30L) as.integer(ceiling(alpha * (B + 1.0))) - 1L else Inf
   lrt_boot <- numeric(0); b_prev <- 0L
   for (b_end in waves) {
@@ -181,7 +183,8 @@ run_gmm_pair_bootstrap_lrt <- function(X_core, g_null = 1L, g_alt = 2L, modelNam
     b_seq <- seq.int(b_prev + 1L, b_end)
     w_res <- if (exists("plantmatics_par_lapply", mode = "function")) plantmatics_par_lapply(b_seq, boot_worker, mc.cores = if (exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(b_seq)) else 1L, mc.preschedule = FALSE) else lapply(b_seq, boot_worker)
     lrt_boot <- c(lrt_boot, as.numeric(unlist(w_res))); b_prev <- b_end
-    if (sum(lrt_boot >= obs_lrt, na.rm = TRUE) >= stop_exc) break
+    n_exc <- sum(lrt_boot >= obs_lrt, na.rm = TRUE)
+    if (n_exc >= stop_exc || (is_fast_mode && b_end >= 29L && n_exc == 0L)) break
   }
   n_valid <- sum(is.finite(lrt_boot))
   boot_p <- if (n_valid > 0L) (1.0 + sum(lrt_boot >= obs_lrt, na.rm = TRUE)) / (n_valid + 1.0) else 1.0
@@ -233,7 +236,9 @@ apply_gmm_icl_bootstrap_gate <- function(X_core, X_pcs, bic_table, best_k, best_
   st_prev_map <- if (has_st && !is.null(student_t_res$delta_bic_prev_by_k)) student_t_res$delta_bic_prev_by_k else NULL
   if (has_st) { bic_table$student_t_gmm_k <- st_k; bic_table$student_t_2dbic <- round(st_bic, 3) }
   boot_b_env <- suppressWarnings(as.integer(Sys.getenv("PLANTMATICS_GMM_BOOT_B", unset = "")))
-  boot_b_eff <- if (is.finite(boot_b_env) && boot_b_env >= 9L) as.integer(boot_b_env) else 199L
+  stat_mode_g <- tolower(trimws(Sys.getenv("PLANTMATICS_STAT_MODE", unset = "publication_exact")))
+  boot_b_def <- if (identical(stat_mode_g, "exploratory_fast")) 49L else 199L
+  boot_b_eff <- if (is.finite(boot_b_env) && boot_b_env >= 9L) as.integer(boot_b_env) else boot_b_def
   boot_p <- NA_real_; msr_boot_p <- NA_real_; did_icl_collapse <- FALSE
   nu1_v <- if (has_st && !is.null(student_t_res$nu1) && is.finite(student_t_res$nu1)) as.numeric(student_t_res$nu1) else 60.0
   st_veto_k1 <- has_st && (st_k <= 1L) && (nu1_v < 20.0)

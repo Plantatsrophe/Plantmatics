@@ -36,7 +36,7 @@ from plantmatics.vision.morphology.step02_geodesic_plant_height import (
     apply_geodesic_heights_to_ramets,
     compute_geodesic_plant_heights_on_sheet,
 )
-from plantmatics.vision.lm3.onnx_provider_utils import build_onnx_session_options, resolve_onnx_providers
+from plantmatics.vision.lm3.onnx_provider_utils import create_optimized_onnx_session, resolve_onnx_providers
 from plantmatics.vision.sidecars.step02_stem_field_decoder import (
     decode_stem_field_logits,
     project_point_onto_polyline,
@@ -81,11 +81,10 @@ def _load_sidecar_bundle(model_dir: Path = DEFAULT_SIDECAR_DIR) -> Optional[Dict
         avail = set(ort.get_available_providers())
         use_cpu = os.environ.get("PLANTMATICS_STEM_SIDECAR_CPU", "0").strip().lower() in ("1", "true", "yes")
         provs = resolve_onnx_providers(avail, force_cpu=use_cpu)
-        opts = build_onnx_session_options(ort, default_intra_threads=4)
         try:
-            s_cn = ort.InferenceSession(str(cn_p), sess_options=opts, providers=provs)
-            s_rn = ort.InferenceSession(str(rn_p), sess_options=opts, providers=provs) if rn_p.is_file() else None
-            s_bc = ort.InferenceSession(str(bc_p), sess_options=opts, providers=provs) if bc_p.is_file() else None
+            s_cn = create_optimized_onnx_session(ort, cn_p, provs, default_intra_threads=4)
+            s_rn = create_optimized_onnx_session(ort, rn_p, provs, default_intra_threads=4) if rn_p.is_file() else None
+            s_bc = create_optimized_onnx_session(ort, bc_p, provs, default_intra_threads=4) if bc_p.is_file() else None
         except Exception:
             _SESSION_CACHE[key] = None
             return None
