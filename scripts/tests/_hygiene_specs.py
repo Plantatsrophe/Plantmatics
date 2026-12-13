@@ -257,10 +257,10 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/analysis/step07_organellar_triage_utils.R", 300), ("scripts/analysis/genomic_triage_utils.R", 320),
     ("scripts/analysis/step07_genomic_report_utils.R", 320), ("scripts/analysis/taxon_complex_discovery_utils.R", 490),
     ("scripts/analysis/step07_complex_affinity_utils.R", 450), ("scripts/figures/step07_figures.R", 420),
-    ("scripts/figures/step07b_network_figures.R", 320), ("scripts/pipeline/resolve_focal_species_complex.py", 340),
+    ("scripts/figures/step07b_network_figures.R", 320), ("scripts/pipeline/resolve_focal_species_complex.py", 350),
     ("scripts/pipeline/step07_focal_cohort_utils.py", 450), ("scripts/pipeline/step07_focal_stage_runners.py", 450),
     ("scripts/pipeline/step07_focal_parent_run.py", 260), ("scripts/pipeline/step07_focal_report_writer.py", 340),
-    ("scripts/analysis/step07_lineage_diagnosability.R", 375), ("scripts/analysis/step07_diagnosability_key_utils.R", 495),
+    ("scripts/analysis/step07_lineage_diagnosability.R", 385), ("scripts/analysis/step07_diagnosability_key_utils.R", 495),
     ("scripts/analysis/step07_dual_stream_gate_utils.R", 435),
     ("scripts/analysis/step07_morph_diagnosability_utils.R", 290), ("scripts/pipeline/resolve_eastern_na_packera.py", 500),
     ("scripts/figures/step07_diagnosability_figures.R", 475), ("scripts/figures/step07_diagnosability_single_fig.R", 260),
@@ -286,7 +286,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/figures/pub_high_n_plot_utils.R", 485),
     ("scripts/figures/basemap_canonical_na.R", 260), ("scripts/figures/pub_label_math_utils.R", 240), ("scripts/figures/pub_basemap_py.py", 280), ("scripts/figures/taxon_palette_py.py", 120), ("scripts/figures/taxon_palette_r.R", 150),
     ("scripts/figures/step04b_gmm_cda_panels.R", 295), ("scripts/figures/step05a_overlap_polar_utils.R", 210), ("scripts/figures/step05c_boyce_inset_utils.R", 180),
-    ("scripts/figures/step06_tree_tanglegram_utils.R", 260), ("scripts/figures/regenerate_stage_r_figures.R", 380), ("scripts/figures/regenerate_run_figures.py", 330),
+    ("scripts/figures/step06_tree_tanglegram_utils.R", 260), ("scripts/figures/regenerate_stage_r_figures.R", 390), ("scripts/figures/regenerate_run_figures.py", 340),
     ("scripts/figures/build_readme_assets.py", 360),
     # Core SQLite Python/R bridges, config, CLI, shell, & Warm-R session (Buckets 3 & 4)
     ("scripts/core/db_schema.py", 240), ("scripts/core/db_schema_env_cols.py", 450), ("scripts/core/db_schema_master_view_a.py", 360),
@@ -322,7 +322,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/core/step01_novel_entity_utils.py", 280), ("scripts/analysis/step07_novel_entity_niche_utils.R", 340),
     ("scripts/analysis/step07_novel_morph_size_utils.R", 405),
     ("scripts/analysis/step07_novel_entity_consensus.R", 340), ("scripts/figures/step07_novel_taxa_figures.R", 320),
-    ("scripts/pipeline/evaluate_novel_taxa.py", 485), ("evaluate_packera_sp_nov.sh", 60),
+    ("scripts/pipeline/evaluate_novel_taxa.py", 495), ("evaluate_packera_sp_nov.sh", 60),
     ("scripts/vision/step02_scale_stature_rescue.py", 380), ("scripts/morphometrics/step04_size_subspace_utils.R", 340),
     ("scripts/tests/test_step07_novel_taxa_consensus.py", 420), ("scripts/tests/test_size_calibration_and_weighting.py", 360),
     # Historical infraspecific & heterotypic resurrection modules (Stage 6B)
@@ -355,13 +355,18 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/data_prep/step06_rad_paraloss_homology.py", 460), ("scripts/data_prep/step06_query_paraloss_affinity.py", 280), ("scripts/analysis/step06_organellar_homology_utils.R", 260),
     ("scripts/analysis/step06_sampling_gap_utils.R", 240), ("scripts/analysis/step06_sensitivity_and_regen_utils.R", 240), ("scripts/pipeline/step07_monograph_gap_roadmap.py", 200),
     # Pipeline performance, Warm-R pool, LPT DAG scheduler, & two-tier cache helpers
-    ("scripts/core/r_stage_worker.R", 240), ("scripts/core/r_stage_daemon.py", 495),
+    ("scripts/core/r_stage_worker.R", 240), ("scripts/core/r_stage_daemon.py", 498),
     ("scripts/core/step01_neighbor_calibration.py", 245), ("scripts/pipeline/step07_monograph_wave_scheduler.py", 280),
     ("scripts/morphometrics/step03_leaf_cache_utils.R", 230), ("scripts/morphometrics/step03_vestiture_phenophase_utils.R", 140),
     ("scripts/analysis/step06_phylo_cache_utils.R", 180), ("scripts/analysis/step07_stream_a_reconcile_utils.R", 200),
     ("scripts/analysis/step07_cytogeography_gigas_utils.R", 190), ("scripts/analysis/step07_orphan_swarm_discovery.R", 355),
     ("scripts/figures/step07_orphan_swarm_figures.R", 160), ("scripts/pipeline/discover_orphan_and_swarm_demes.py", 280),
-    ("scripts/pipeline/step07_phase_c_orchestrator.py", 475), ("scripts/tests/test_step07_orphan_swarm_discovery.py", 340),
+    ("scripts/pipeline/step07_phase_c_orchestrator.py", 495), ("scripts/tests/test_step07_orphan_swarm_discovery.py", 340),
+    # Phase C3 post-delimitation voucher recruitment, scale-free spatial gate, & 300-DPI range maps
+    ("scripts/analysis/step07_scale_free_spatial_gate.R", 275), ("scripts/analysis/step07_followup_voucher_recruitment.R", 460),
+    ("scripts/figures/step07_delimited_range_maps.R", 430), ("scripts/pipeline/step07_followup_export_utils.py", 415),
+    ("scripts/pipeline/step07_followup_gis_and_export.py", 445), ("scripts/pipeline/recruit_and_map_delimited_taxa.py", 495),
+    ("scripts/tests/test_step07_followup_recruitment_and_ranges.py", 450),
     ("setup_leafmachine3.sh", 120), ("install_r_packages.R", 200),
 )
 

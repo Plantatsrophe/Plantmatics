@@ -299,9 +299,11 @@ main_stage06_diagnosability <- function(args = commandArgs(trailingOnly = TRUE))
   out_tables <- file.path(out_run_dir, "data", "tables")
   out_reports <- file.path(out_run_dir, "outputs", "reports")
   out_figs <- file.path(out_run_dir, "outputs", "figures")
+  s6b_det <- data.frame()
   if (exists("run_stage06b_historical_resurrection", mode = "function") && !isTRUE(opts$demo)) {
     s6b_out <- run_stage06b_historical_resurrection(merged, lin_res, diag_df, opts$focal_taxon, out_reports, out_figs)
     diag_df <- s6b_out$diag_6a
+    if (is.data.frame(s6b_out$det_df)) s6b_det <- s6b_out$det_df
   }
 
   rank_map <- stats::setNames(diag_df$recommended_rank, diag_df$candidate_lineage)
@@ -314,6 +316,27 @@ main_stage06_diagnosability <- function(args = commandArgs(trailingOnly = TRUE))
   tq_out$lineage_oof_morph_prob <- round(oof_res$oof_prob, 4)
   tq_out$lineage_recommended_rank <- ifelse(base_lin %in% names(rank_map), rank_map[base_lin], "")
   tq_out$lineage_available_basionym <- ifelse(base_lin %in% names(bas_map), bas_map[base_lin], "")
+  tq_out$annotation_target_taxon <- rep("", nrow(tq_out))
+  tq_out$annotation_tier <- rep("", nrow(tq_out))
+  tq_out$annotation_posterior_prob <- rep(NA_real_, nrow(tq_out))
+  is_untyp_6a <- (tq_out$lineage_recommended_rank %in% c("Distinct_Species_Candidate", "Formal_Subspecies_or_Variety")) &
+    grepl("Untypified_Lineage|None_Matched", tq_out$lineage_available_basionym, ignore.case = TRUE) &
+    is.finite(tq_out$lineage_oof_morph_prob) & (tq_out$lineage_oof_morph_prob >= 0.90)
+  if (any(is_untyp_6a)) {
+    tq_out$annotation_target_taxon[is_untyp_6a] <- sprintf("%s [untypified segregate: %s, ined.]", opts$focal_taxon, base_lin[is_untyp_6a])
+    tq_out$annotation_tier[is_untyp_6a] <- "Stage6A_Untypified_Segregate_Candidate"
+    tq_out$annotation_posterior_prob[is_untyp_6a] <- tq_out$lineage_oof_morph_prob[is_untyp_6a]
+  }
+  if (nrow(s6b_det) > 0L && "catalogNumber" %in% names(tq_out)) {
+    m_det <- match(key_join(tq_out), key_join(s6b_det)); hit_d <- which(!is.na(m_det))
+    if (length(hit_d) > 0L) {
+      di <- m_det[hit_d]
+      tq_out$recommended_determination[hit_d] <- as.character(s6b_det$recommended_infraspecific_taxon[di])
+      tq_out$annotation_target_taxon[hit_d] <- as.character(s6b_det$recommended_infraspecific_taxon[di])
+      tq_out$annotation_tier[hit_d] <- "High_Confidence_Annotation_Reassign"
+      tq_out$annotation_posterior_prob[hit_d] <- as.numeric(s6b_det$posterior_prob[di])
+    }
+  }
 
   .write_csv_atomic_s06d(tq_out, file.path(out_tables, "triage_queue.csv"))
   .write_csv_atomic_s06d(diag_df, file.path(out_reports, "candidate_lineage_diagnosability.csv"))

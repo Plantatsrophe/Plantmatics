@@ -14,6 +14,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # ==============================================================================
 
 if (!exists("clean_nonempty_chr_r", mode = "function") && file.exists("scripts/core/db_r_common_utils.R")) source("scripts/core/db_r_common_utils.R")
+if (!exists("compute_scale_free_spatial_eco_gate_r", mode = "function") && file.exists("scripts/analysis/step07_scale_free_spatial_gate.R")) source("scripts/analysis/step07_scale_free_spatial_gate.R")
 .nz_infra <- function(x) clean_nonempty_chr_r(x)
 
 .norm_reg_infra <- function(x) {
@@ -321,26 +322,21 @@ build_concept_pu_partition <- function(df, concept_row, vhc_df, focal_taxon, mor
   lc_parent <- if (exists(".resolve_locus_classicus_mask_s06d", mode = "function")) .resolve_locus_classicus_mask_s06d(df)$mask else rep(FALSE, n)
   is_west_tr <- if ("._is_western_trans_anchor" %in% names(df)) (!is.na(df$._is_western_trans_anchor) & as.logical(df$._is_western_trans_anchor)) else rep(FALSE, n)
 
-  # Candidate sympatric ecoregions & 85 km spatial buffer (normalized across space/underscore conventions)
+  # Scale-free candidate sympatric zone (Zahn depth-2 MST + Reverse-Jackknife when N >= 5; ecoregion + substrate envelope when N < 5)
   reg_k <- .norm_reg_infra(reg_v)
   cand_regs <- reg_k[idx_cand][nzchar(reg_k[idx_cand])]
   proto_regs <- .norm_reg_infra(unlist(strsplit(.nz_infra(concept_row$protologue_ecoregions[1L]), ";", fixed = TRUE)))
   proto_regs <- proto_regs[nzchar(proto_regs)]
   sym_regs <- unique(c(proto_regs, if (length(cand_regs) > 0L) names(table(cand_regs)[table(cand_regs) >= max(2L, ceiling(0.12 * length(cand_regs)))]) else character(0)))
 
-  near_cand_geo <- rep(FALSE, n)
-  cand_ll <- idx_cand[geo_ok[idx_cand]]
-  if (length(cand_ll) > 0L && any(geo_ok)) {
-    g_idx <- which(geo_ok)
-    rad <- pi / 180.0
-    dlat <- outer(lat_v[g_idx] * rad, lat_v[cand_ll] * rad, "-")
-    dlon <- outer(lon_v[g_idx] * rad, lon_v[cand_ll] * rad, "-")
-    ah <- sin(dlat / 2.0)^2 + outer(cos(lat_v[g_idx] * rad), cos(lat_v[cand_ll] * rad), "*") * sin(dlon / 2.0)^2
-    d_mat <- matrix(6371.0 * 2.0 * asin(pmin(1.0, sqrt(pmax(0.0, as.numeric(ah))))), nrow = length(g_idx), ncol = length(cand_ll))
-    min_d_cand <- apply(d_mat, 1L, min)
-    near_cand_geo[g_idx] <- (min_d_cand <= 85.0)
+  sg_pu <- if (exists("compute_scale_free_spatial_eco_gate_r", mode = "function") && length(idx_cand) > 0L) {
+    compute_scale_free_spatial_eco_gate_r(df, idx_cand, seq_len(n), proto_regs = sym_regs)
+  } else {
+    list(in_scale_free_zone = (nzchar(reg_k) & (reg_k %in% sym_regs)), adaptive_radius_km = NA_real_)
   }
-  in_sym_zone <- (nzchar(reg_k) & (reg_k %in% sym_regs)) | near_cand_geo
+  sf_zone <- as.logical(sg_pu$in_scale_free_zone)
+  sf_zone[is.na(sf_zone)] <- FALSE
+  in_sym_zone <- (nzchar(reg_k) & (reg_k %in% sym_regs)) | sf_zone
 
   pub_yr_c <- suppressWarnings(as.integer(concept_row$publication_year[1L]))
   aut_only <- aut_vhc[.nz_infra(aut_vhc$assignment_role) == "Autonym_Control", , drop = FALSE]
@@ -393,6 +389,8 @@ build_concept_pu_partition <- function(df, concept_row, vhc_df, focal_taxon, mor
     idx_usym = idx_usym,
     cand_type_cats = cand_typ_cats,
     hom_type_cats = hom_type_cats,
+    post_pub_aut_cats = post_pub_aut_cats,
+    adaptive_radius_km = sg_pu$adaptive_radius_km,
     anchor_mode = anchor_mode,
     physical_only_status = phys_status,
     n_phys_sheets = n_phys_sheets,

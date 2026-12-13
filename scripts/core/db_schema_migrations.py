@@ -124,7 +124,10 @@ def migrate_database_schema(conn: sqlite3.Connection) -> None:
     _migrate_vouchers_schema_columns(conn)
     _migrate_dynamic_schema_columns(conn, recreate_view=False)
     conn.executescript(SCHEMA_DDL)
-    conn.execute(f"PRAGMA user_version = {PLANTMATICS_SCHEMA_USER_VERSION};")
+    uv_row = conn.execute("PRAGMA user_version;").fetchone()
+    cur_uv = int(uv_row[0]) if (uv_row and uv_row[0] is not None) else 0
+    if cur_uv < PLANTMATICS_SCHEMA_USER_VERSION:
+        conn.execute(f"PRAGMA user_version = {PLANTMATICS_SCHEMA_USER_VERSION};")
     conn.execute("PRAGMA foreign_keys = ON;")
     conn.commit()
 
@@ -132,7 +135,7 @@ def init_db_schema(conn: sqlite3.Connection) -> None:
     """Create or idempotently migrate all Tier A and Tier B tables, indexes, triggers, R*Tree, and master view."""
     cur_ver_row = conn.execute("PRAGMA user_version;").fetchone()
     cur_ver = int(cur_ver_row[0]) if (cur_ver_row and cur_ver_row[0] is not None) else 0
-    if cur_ver == PLANTMATICS_SCHEMA_USER_VERSION:
+    if cur_ver >= PLANTMATICS_SCHEMA_USER_VERSION:
         existing_objs = {
             str(r[0])
             for r in conn.execute(

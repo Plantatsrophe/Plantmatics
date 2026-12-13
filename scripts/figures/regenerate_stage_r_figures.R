@@ -329,6 +329,11 @@ for (.src_f in c(
 
 main_regen <- function(args = commandArgs(trailingOnly = TRUE)) {
   opts <- .parse_regen_args(args)
+  if (identical(opts$mode, "followup_ranges")) {
+    source("scripts/figures/step07_delimited_range_maps.R")
+    main_delimited_range_maps(c("--stage-dir", opts$stage_dir))
+    return(invisible(TRUE))
+  }
   if (identical(opts$mode, "novel_taxa")) {
     source("scripts/figures/step07_novel_taxa_figures.R")
     nd <- opts$stage_dir

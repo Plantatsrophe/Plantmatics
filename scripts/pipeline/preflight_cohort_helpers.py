@@ -350,7 +350,7 @@ def commit_preflight_sqlite_state(
             try:
                 uv = chk.execute("PRAGMA user_version;").fetchone()[0]
                 has_rac = bool(chk.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='run_active_cohort';").fetchone())
-                need_init = (int(uv) != int(PLANTMATICS_SCHEMA_USER_VERSION)) or (not has_rac)
+                need_init = (int(uv) < int(PLANTMATICS_SCHEMA_USER_VERSION)) or (not has_rac)
             finally:
                 chk.close()
         except Exception:

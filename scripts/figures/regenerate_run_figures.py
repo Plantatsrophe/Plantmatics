@@ -71,10 +71,12 @@ def discover_regeneration_targets(
     parent_dir: Optional[Path] = None,
 ) -> Dict[str, List[Path]]:
     """Discover deterministic ordered lists of stage, Stage 6, orphan-swarm, novel-taxa, and monograph dirs."""
-    out: Dict[str, List[Path]] = {"stages": [], "stage06_diag": [], "orphan_swarm": [], "novel_taxa": [], "monograph": []}
+    out: Dict[str, List[Path]] = {"stages": [], "stage06_diag": [], "orphan_swarm": [], "novel_taxa": [], "followup_ranges": [], "monograph": []}
     if run_dir is not None:
         rd = Path(run_dir).resolve()
-        if (rd / "Novel_Taxa_Consensus_Summary.csv").is_file():
+        if (rd / "Delimited_Taxa_Annotation_Queue.csv").is_file() or (rd / "followup_recruitment_manifest.json").is_file():
+            out["followup_ranges"].append(rd)
+        elif (rd / "Novel_Taxa_Consensus_Summary.csv").is_file():
             out["novel_taxa"].append(rd)
         elif (rd / "orphan_and_swarm_demes.csv").is_file():
             out["orphan_swarm"].append(rd)
@@ -93,6 +95,10 @@ def discover_regeneration_targets(
             nov_d = pd_res / nov_name
             if (nov_d / "Novel_Taxa_Consensus_Summary.csv").is_file():
                 out["novel_taxa"].append(nov_d)
+        for fup_name in ("09_followup_annotation_and_ranges", "07_followup_annotation_and_ranges", "followup_annotation_and_ranges"):
+            fup_d = pd_res / fup_name
+            if (fup_d / "Delimited_Taxa_Annotation_Queue.csv").is_file() or (fup_d / "followup_recruitment_manifest.json").is_file():
+                out["followup_ranges"].append(fup_d)
         for tq in sorted(pd_res.rglob("data/tables/triage_queue.csv")):
             s_dir = tq.parents[2]
             if any(pt.startswith("_") and pt != "_inputs" for pt in s_dir.relative_to(pd_res).parts):
@@ -256,6 +262,11 @@ def regenerate_all_figures(
         cmd_n = _build_r_cmd(ws, py_bin_n, ws / "scripts" / "figures" / "regenerate_stage_r_figures.R", ["--mode", "novel_taxa", "--stage-dir", str(nd), "-j", str(eff_threads)], subprocess_fn)
         pn = subprocess_fn(cmd_n, cwd=str(ws), env=env_p, check=False, capture_output=True, text=True)
         nov_results.append("ok" if getattr(pn, "returncode", 0) == 0 else "warn")
+    fup_results: List[str] = []
+    for fd in targets["followup_ranges"]:
+        cmd_f = _build_r_cmd(ws, py_bin_n, ws / "scripts" / "figures" / "step07_delimited_range_maps.R", ["--stage-dir", str(fd)], subprocess_fn)
+        pf = subprocess_fn(cmd_f, cwd=str(ws), env=env_p, check=False, capture_output=True, text=True)
+        fup_results.append("ok" if getattr(pf, "returncode", 0) == 0 else "warn")
 
     mono_results: List[str] = []
     if not is_mocked and not skip_monograph_plate:
@@ -273,11 +284,13 @@ def regenerate_all_figures(
         "n_stage06_diag": len(s6_results),
         "n_orphan_swarm": len(orp_results),
         "n_novel_taxa": len(nov_results),
+        "n_followup_ranges": len(fup_results),
         "n_monograph": len(mono_results),
         "stages": stage_results,
         "stage06_diag": s6_results,
         "orphan_swarm": orp_results,
         "novel_taxa": nov_results,
+        "followup_ranges": fup_results,
         "monograph": mono_results,
     }
 

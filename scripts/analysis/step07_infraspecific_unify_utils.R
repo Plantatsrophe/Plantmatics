@@ -244,5 +244,5 @@ run_stage06b_historical_resurrection <- function(df, lin_res_6a, diag_6a_df, foc
       error = function(e) message(sprintf("[Stage 06B Figure Note] %s", conditionMessage(e)))
     )
   }
-  list(diag_6a = diag_6a_df, audit_6b = audit_df, key_md = key_md)
+  list(diag_6a = diag_6a_df, audit_6b = audit_df, key_md = key_md, det_df = det_all)
 }

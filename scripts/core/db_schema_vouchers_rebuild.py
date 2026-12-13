@@ -93,6 +93,10 @@ def _vouchers_needs_canonical_rebuild(conn: sqlite3.Connection) -> bool:
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'vouchers';"
     ).fetchone()
     ddl_sql = str(ddl_row[0] or "").upper() if ddl_row else ""
+    uv_row = conn.execute("PRAGMA user_version;").fetchone()
+    cur_uv = int(uv_row[0]) if (uv_row and uv_row[0] is not None) else 0
+    if cur_uv > PLANTMATICS_SCHEMA_USER_VERSION:
+        return (not set(_CANONICAL_VOUCHERS_COLS).issubset(cols_now)) or ("ABS(DECIMALLATITUDE) < 0.01" not in ddl_sql)
     return cols_now != set(_CANONICAL_VOUCHERS_COLS) or "ABS(DECIMALLATITUDE) < 0.01" not in ddl_sql
 
 

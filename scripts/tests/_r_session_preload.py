@@ -231,6 +231,8 @@ _STAGE_EXTRA_PRELOADS: Dict[str, tuple[str, ...]] = {
         "scripts/analysis/step07_lineage_diagnosability.R",
         "scripts/analysis/step07_novel_entity_consensus.R",
         "scripts/analysis/step07_orphan_swarm_discovery.R",
+        "scripts/analysis/step07_followup_voucher_recruitment.R",
+        "scripts/figures/step07_delimited_range_maps.R",
     ),
 }
 
