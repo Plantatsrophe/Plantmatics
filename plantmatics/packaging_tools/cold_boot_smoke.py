@@ -214,7 +214,7 @@ def run_cold_boot_smoke(
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Clean-VM cold-boot smoke test for Plantmatics 2.0")
+    parser = argparse.ArgumentParser(description="Clean-VM cold-boot smoke test for Plantmatics")
     parser.add_argument("--flavor", choices=["core", "offline"], default="offline")
     parser.add_argument("--airgapped", action="store_true", default=False)
     parser.add_argument("--offline-bundle-dir", type=Path, default=None)

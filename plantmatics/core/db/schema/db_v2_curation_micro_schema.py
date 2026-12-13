@@ -1,4 +1,4 @@
-"""Plantmatics 2.0 Phase 1 Tier A SQLite schema extensions (`Schema 20270101`).
+"""Plantmatics Phase 1 Tier A SQLite schema extensions (`Schema 20270101`).
 
 Defines clade-agnostic `canonical_taxon` columns and compatibility views (`v_taxon_synonyms`
 and `v_subnational_taxon_ranges`), linked dissecting-scope `micro_organ_images`, and the

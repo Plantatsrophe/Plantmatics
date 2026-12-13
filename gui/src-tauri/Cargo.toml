@@ -1,7 +1,7 @@
 [package]
 name = "plantmatics-studio"
-version = "2.0.0"
-description = "Plantmatics 2.0 Vascular Plant Systematics Desktop Studio"
+version = "1.0.0"
+description = "Plantmatics Vascular Plant Systematics Desktop Studio"
 authors = ["Brandon Fuller <UNC-Chapel Hill Herbarium (NCU)>"]
 license = "MIT"
 edition = "2021"

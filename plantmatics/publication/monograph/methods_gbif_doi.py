@@ -157,7 +157,7 @@ def generate_dynamic_methods_and_bibtex(
     paras: List[str] = [
         f"## Materials and Methods ({target_genus})",
         "",
-        f"I executed an integrative taxonomic revision of *{target_genus}* across {int(voucher_count)} physical herbarium vouchers using Plantmatics 2.0 under the `{prof.bauplan_id}` vascular-plant bauplan profile (de Queiroz 2007).",
+        f"I executed an integrative taxonomic revision of *{target_genus}* across {int(voucher_count)} physical herbarium vouchers using Plantmatics under the `{prof.bauplan_id}` vascular-plant bauplan profile (de Queiroz 2007).",
     ]
 
     if "harvest" in mods:

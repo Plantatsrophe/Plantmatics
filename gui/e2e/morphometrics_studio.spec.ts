@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test.describe("Plantmatics 2.0 Morphometrics Studio E2E", () => {
+test.describe("Plantmatics Morphometrics Studio E2E", () => {
   test("navigates to Morphometrics Studio, inspects multi-modal landmarks/traits, switches 12-Bauplan habit & symmetry, picks analyses, and syncs Composer", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("plantmatics_wizard_done_v2", "1"));
     await page.goto("/");

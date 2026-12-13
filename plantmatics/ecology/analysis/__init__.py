@@ -1,4 +1,4 @@
-"""Capability-gated 20-module ecological analysis registry and selective dispatcher (`Plantmatics 2.0`)."""
+"""Capability-gated 20-module ecological analysis registry and selective dispatcher (`Plantmatics`)."""
 
 from plantmatics.ecology.analysis.eco_analysis_dispatcher import (
     compile_ecology_analysis_plan,

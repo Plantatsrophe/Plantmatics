@@ -1,4 +1,4 @@
-"""FastAPI router for Plantmatics 2.0 application update checks, preferences, and SHA-256 staging."""
+"""FastAPI router for Plantmatics application update checks, preferences, and SHA-256 staging."""
 
 from __future__ import annotations
 

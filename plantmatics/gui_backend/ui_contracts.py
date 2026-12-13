@@ -1,4 +1,4 @@
-"""Canonical Plantmatics 2.0 UI/UX contracts: design tokens, dock presets, recipes, and 5-stream pills."""
+"""Canonical Plantmatics UI/UX contracts: design tokens, dock presets, recipes, and 5-stream pills."""
 
 from __future__ import annotations
 

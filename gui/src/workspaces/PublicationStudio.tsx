@@ -57,7 +57,7 @@ export function PublicationStudio(props: PublicationStudioProps) {
       const mOut = await apiClient.exportKeysAndProtologue({
         focal_taxon: focalTaxon,
         sister_taxa: sisterTaxa,
-        authorship: "Plantmatics 2.0 Empirical Synthesis",
+        authorship: "Plantmatics Empirical Synthesis",
         taxon_status: "sp. reval.",
         key_style: keyStyle,
         diagnosis: effDiag,
@@ -114,7 +114,7 @@ export function PublicationStudio(props: PublicationStudioProps) {
         author_name: props.curator.curatorName,
         author_orcid: props.curator.curatorOrcid,
         vouchers: props.vouchers,
-        methods_markdown: mBlock.methods_markdown || "# Methods\nGenerated from Plantmatics 2.0 Studio.",
+        methods_markdown: mBlock.methods_markdown || "# Methods\nGenerated from Plantmatics Studio.",
         bibtex_text: mBlock.bibtex || "",
         public_reviewer_mode: true,
         vault_passphrase: props.curator.vaultPassphrase || undefined,

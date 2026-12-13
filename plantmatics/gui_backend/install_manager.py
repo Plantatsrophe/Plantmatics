@@ -1,4 +1,4 @@
-"""Resumable Vision Model & Regional Data-Pack Install Manager for Plantmatics 2.0 Studio."""
+"""Resumable Vision Model & Regional Data-Pack Install Manager for Plantmatics Studio."""
 
 from __future__ import annotations
 

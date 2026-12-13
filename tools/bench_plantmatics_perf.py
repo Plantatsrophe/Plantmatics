@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Repeatable benchmark suite measuring Plantmatics 2.0 Waves 1-5 performance gains."""
+"""Repeatable benchmark suite measuring Plantmatics Waves 1-5 performance gains."""
 
 from __future__ import annotations
 
@@ -161,7 +161,7 @@ def run_all_benchmarks() -> Dict[str, Any]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Benchmark Plantmatics 2.0 Waves 1-5 performance optimizations.")
+    ap = argparse.ArgumentParser(description="Benchmark Plantmatics Waves 1-5 performance optimizations.")
     ap.add_argument("--json", action="store_true", help="Emit JSON output")
     args = ap.parse_args()
     res = run_all_benchmarks()

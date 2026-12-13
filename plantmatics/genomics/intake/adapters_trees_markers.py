@@ -1,4 +1,4 @@
-"""Phylogenetic tree, microsatellite (SSR), AFLP/ISSR, ancestry Q, distance, and cytology adapters (`Plantmatics 2.0`)."""
+"""Phylogenetic tree, microsatellite (SSR), AFLP/ISSR, ancestry Q, distance, and cytology adapters (`Plantmatics`)."""
 
 from __future__ import annotations
 

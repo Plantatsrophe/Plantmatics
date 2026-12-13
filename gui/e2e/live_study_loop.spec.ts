@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test.describe.serial("Plantmatics 2.0 Phase A Live Study Loop & Execution Mode", () => {
+test.describe.serial("Plantmatics Live Study Loop & Execution Mode", () => {
   test("creates a Live Study, shows guided empty bench, harvests into Study SQLite, and auto-activates Live Run mode", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("plantmatics_wizard_done_v2", "1"));
     await page.goto("/");

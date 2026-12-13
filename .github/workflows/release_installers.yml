@@ -1,15 +1,15 @@
-name: Plantmatics 2.0 Dual-Flavor Signed Release Matrix
+name: Plantmatics Dual-Flavor Signed Release Matrix
 
 on:
   push:
     tags:
-      - "v2.*"
+      - "v*"
   workflow_dispatch:
     inputs:
       release_version:
-        description: Semantic version without leading v (e.g. 2.0.0)
+        description: Semantic version without leading v (e.g. 1.0.0)
         required: true
-        default: "2.0.0"
+        default: "1.0.0"
       flavors:
         description: Installer flavors to build
         type: choice
@@ -119,7 +119,7 @@ jobs:
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         with:
           projectPath: gui
-          args: --bundles ${{ matrix.tauri_targets }} --config ../dist/installers/plantmatics-${{ inputs.release_version || '2.0.0-alpha.5' }}-${{ matrix.platform }}-${{ matrix.flavor }}/tauri.flavor.${{ matrix.flavor }}.conf.json
+          args: --bundles ${{ matrix.tauri_targets }} --config ../dist/installers/plantmatics-${{ inputs.release_version || '1.0.0' }}-${{ matrix.platform }}-${{ matrix.flavor }}/tauri.flavor.${{ matrix.flavor }}.conf.json
 
       - name: Upload built installer artifacts for clean-VM smoke verification
         uses: actions/upload-artifact@v4

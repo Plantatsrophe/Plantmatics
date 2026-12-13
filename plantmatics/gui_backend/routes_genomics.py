@@ -1,4 +1,4 @@
-"""FastAPI endpoints for Universal Genetic Data Intake, Sample Mapping, & 21-Analysis Picker (`Plantmatics 2.0`)."""
+"""FastAPI endpoints for Universal Genetic Data Intake, Sample Mapping, & 21-Analysis Picker (`Plantmatics`)."""
 
 from __future__ import annotations
 

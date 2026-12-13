@@ -1,4 +1,4 @@
-"""Plantmatics 2.0 FastAPI + WebSocket backend for desktop Tauri v2 and remote SSH HPC attach."""
+"""Plantmatics FastAPI + WebSocket backend for desktop Tauri v2 and remote SSH HPC attach."""
 
 from __future__ import annotations
 
@@ -83,7 +83,7 @@ def create_plantmatics_app(
     api_token: Optional[str] = None,
     job_executor: Optional[Callable[[Dict[str, Any], Callable[[Dict[str, Any]], None]], Dict[str, Any]]] = None,
 ) -> FastAPI:
-    """Instantiate the Plantmatics 2.0 FastAPI application for local desktop or SSH HPC attach."""
+    """Instantiate the Plantmatics FastAPI application for local desktop or SSH HPC attach."""
     eff_ws = Path(workspace_root).resolve()
     warm_r_mgr = AppWarmRManager(eff_ws, idle_ttl_sec=900.0, min_prewarm_ram_gib=16.0)
 
@@ -95,7 +95,7 @@ def create_plantmatics_app(
             warm_r_mgr.close()
 
     app = FastAPI(
-        title="Plantmatics 2.0 Backend",
+        title="Plantmatics Backend",
         version=PLANTMATICS_VERSION,
         description="Cross-platform vascular-plant systematics API, curation ledger, and WebSocket job server.",
         lifespan=_lifespan,

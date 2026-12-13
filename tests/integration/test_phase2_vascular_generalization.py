@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 2 Plantmatics 2.0 cross-clade vascular-plant generalization verification suite."""
+"""Phase 2 Plantmatics cross-clade vascular-plant generalization verification suite."""
 
 from __future__ import annotations
 

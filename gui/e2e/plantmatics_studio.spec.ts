@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 import { expect, test } from "@playwright/test";
 
-test.describe.serial("Plantmatics 2.0 App-Store Studio E2E", () => {
+test.describe.serial("Plantmatics App-Store Studio E2E", () => {
   test("verifies zero terminal UI, real herbarium voucher photography, and completes all 3 offline tutorials", async ({ page }) => {
     const startMs = Date.now();
     await page.addInitScript(() => localStorage.setItem("plantmatics_wizard_done_v2", "1"));
@@ -211,28 +211,28 @@ test.describe.serial("Plantmatics 2.0 App-Store Studio E2E", () => {
   });
 
   test("checks, downloads, SHA-256 verifies, and stages app updates inside Settings -> Updates", async ({ page }) => {
-    const updateBlob = Buffer.from("PLANTMATICS_2_1_0_E2E_UPDATE_PAYLOAD_".repeat(1024));
+    const updateBlob = Buffer.from("PLANTMATICS_1_1_0_E2E_UPDATE_PAYLOAD_".repeat(1024));
     const expectedSha = crypto.createHash("sha256").update(updateBlob).digest("hex");
     let feedPort = 0;
 
     const feedServer = http.createServer((req, res) => {
       if (req.url === "/latest.json") {
         const feed = {
-          version: "2.1.0",
+          version: "1.1.0",
           channel: "stable",
-          notes: "Plantmatics 2.1.0 adds new bauplan models and faster Fourier contour extraction.",
+          notes: "Plantmatics 1.1.0 adds new bauplan models and faster Fourier contour extraction.",
           pub_date: "2026-12-20T12:00:00Z",
           platforms: {
-            "linux-x86_64": { url: `http://127.0.0.1:${feedPort}/plantmatics-2.1.0.tar.gz`, sha256: expectedSha, size_mb: 0.04 },
-            "darwin-aarch64": { url: `http://127.0.0.1:${feedPort}/plantmatics-2.1.0.tar.gz`, sha256: expectedSha, size_mb: 0.04 },
-            "windows-x86_64": { url: `http://127.0.0.1:${feedPort}/plantmatics-2.1.0.tar.gz`, sha256: expectedSha, size_mb: 0.04 },
+            "linux-x86_64": { url: `http://127.0.0.1:${feedPort}/plantmatics-1.1.0.tar.gz`, sha256: expectedSha, size_mb: 0.04 },
+            "darwin-aarch64": { url: `http://127.0.0.1:${feedPort}/plantmatics-1.1.0.tar.gz`, sha256: expectedSha, size_mb: 0.04 },
+            "windows-x86_64": { url: `http://127.0.0.1:${feedPort}/plantmatics-1.1.0.tar.gz`, sha256: expectedSha, size_mb: 0.04 },
           },
         };
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify(feed));
         return;
       }
-      if (req.url === "/plantmatics-2.1.0.tar.gz") {
+      if (req.url === "/plantmatics-1.1.0.tar.gz") {
         res.writeHead(200, { "Content-Length": String(updateBlob.length) });
         res.end(updateBlob);
         return;
@@ -255,7 +255,7 @@ test.describe.serial("Plantmatics 2.0 App-Store Studio E2E", () => {
       await page.getByTestId("open-settings-btn").click();
       await page.getByTestId("settings-tab-updates").click();
       await expect(page.getByTestId("settings-updates-pane")).toBeVisible();
-      await expect(page.getByTestId("updates-current-version")).toContainText("v2.0.0");
+      await expect(page.getByTestId("updates-current-version")).toContainText("v1.0.0");
 
       // Toggle release channel & macOS switches cleanly
       await page.getByTestId("updates-channel-beta").click();
@@ -270,13 +270,13 @@ test.describe.serial("Plantmatics 2.0 App-Store Studio E2E", () => {
       await page.getByTestId("updates-check-btn").click();
 
       await expect(page.getByTestId("updates-available-card")).toBeVisible();
-      await expect(page.getByTestId("updates-available-card")).toContainText("Plantmatics v2.1.0 Available");
+      await expect(page.getByTestId("updates-available-card")).toContainText("Plantmatics v1.1.0 Available");
       await expect(page.getByTestId("settings-update-dot")).toBeVisible();
 
       await page.getByTestId("updates-download-btn").click();
       await expect(page.getByTestId("updates-apply-btn")).toBeVisible({ timeout: 10_000 });
       await page.getByTestId("updates-apply-btn").click();
-      await expect(page.getByTestId("updates-pending-restart-banner")).toContainText("Verified v2.1.0 staged");
+      await expect(page.getByTestId("updates-pending-restart-banner")).toContainText("Verified v1.1.0 staged");
     } finally {
       await new Promise<void>((resolve) => feedServer.close(() => resolve()));
     }

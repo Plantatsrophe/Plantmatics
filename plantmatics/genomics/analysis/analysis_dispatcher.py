@@ -1,4 +1,4 @@
-"""Selective genetic analysis planner, dependency resolver, and Step 07 tier calculator (`Plantmatics 2.0`)."""
+"""Selective genetic analysis planner, dependency resolver, and Step 07 tier calculator (`Plantmatics`)."""
 
 from __future__ import annotations
 

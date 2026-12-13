@@ -3,12 +3,12 @@ From: ghcr.io/prefix-dev/pixi:0.41.4-noble
 
 %labels
     Author Brandon Fuller <UNC-Chapel Hill Herbarium (NCU)>
-    Version 2.0.0
+    Version 1.0.0
     License MIT
-    Description Plantmatics 2.0 SLURM HPC Apptainer/Singularity image with --nv CUDA GPU pass-through
+    Description Plantmatics SLURM HPC Apptainer/Singularity image with --nv CUDA GPU pass-through
 
 %help
-    Plantmatics 2.0 HPC Container (Apptainer / Singularity)
+    Plantmatics HPC Container (Apptainer / Singularity)
     Examples:
       # Start remote FastAPI GUI compute backend for SSH port-forwarding (-L 8765:127.0.0.1:8765):
       apptainer run --nv --bind "$PWD/workspace:/workspace" plantmatics.sif \

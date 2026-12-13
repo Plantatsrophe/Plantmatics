@@ -1,9 +1,9 @@
-[![Plantmatics: Universal Vascular-Plant Systematics Platform](docs/readme_assets/plantmatics_banner.png "Plantmatics 2.0")](https://github.com/Plantatsrophe/Plantmatics)
+[![Plantmatics: Universal Vascular-Plant Systematics Platform](docs/readme_assets/plantmatics_banner.png "Plantmatics")](https://github.com/Plantatsrophe/Plantmatics)
 
-**Automated herbarium phenotyping and integrative species delimitation across all vascular plants.** I built **Plantmatics 2.0** at the UNC-Chapel Hill Herbarium (`NCU`) as a cross-platform desktop studio paired with a seven-stage analytical engine. It unites herbarium computer vision and multi-scale morphometrics alongside global rhizosphere soils and all-biome phenology plus cytology and phylogenomics into reproducible taxonomic revisions and editable dichotomous keys.
+**Automated herbarium phenotyping and integrative species delimitation across all vascular plants.** I built **Plantmatics** at the UNC-Chapel Hill Herbarium (`NCU`) as a cross-platform desktop studio paired with a seven-stage analytical engine. It unites herbarium computer vision and multi-scale morphometrics alongside global rhizosphere soils and all-biome phenology plus cytology and phylogenomics into reproducible taxonomic revisions and editable dichotomous keys.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version: 2.0.0](https://img.shields.io/badge/Plantmatics-2.0.0-10B981.svg)](CHANGELOG.md)
+[![Version: 1.0.0](https://img.shields.io/badge/Plantmatics-1.0.0-10B981.svg)](CHANGELOG.md)
 [![Desktop: Windows · macOS · Linux](https://img.shields.io/badge/Desktop-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-1F4E79.svg)](docs/INSTALLATION.md)
 [![Vision: LeafMachine3 ONNX](https://img.shields.io/badge/Vision-LeafMachine3_ONNX-2E7D32.svg)](https://leafmachine.org)
 
@@ -55,7 +55,7 @@ At first glance, a temperate rosette composite like *Packera* and an allopolyplo
 
 ### Windows (`Windows 10` and `11`)
 
-1. Open the **[Plantmatics Releases Page](https://github.com/Plantatsrophe/Plantmatics/releases)** and click **`Plantmatics.Studio_2.0.0_x64_en-US.msi`** (or the `.exe` installer).
+1. Open the **[Plantmatics Releases Page](https://github.com/Plantatsrophe/Plantmatics/releases)** and click **`Plantmatics.Studio_1.0.0_x64_en-US.msi`** (or the `.exe` installer).
 2. Open your **Downloads** folder and double-click the installer file.
 3. Click **Next** and accept the license, then click **Install** (click **Yes** if Windows asks permission).
 4. Click **Finish**, then open the Windows **Start Menu** and launch **Plantmatics Studio**.
@@ -77,7 +77,7 @@ At first glance, a temperate rosette composite like *Packera* and an allopolyplo
 
 When you open **Plantmatics Studio** for the first time, the **Setup & Model Installer** opens automatically with **Full Complete Install** pre-selected:
 
-![Plantmatics 2.0 Setup and Model Installer showing Full Complete Install pre-selected](docs/readme_assets/gui_install_wizard.png)
+![Plantmatics Setup and Model Installer showing Full Complete Install pre-selected](docs/readme_assets/gui_install_wizard.png)
 
 1. Click **Install Everything** and wait while the progress bars download and checksum-verify all `8` plant-vision models and global reference packs (`~683 MB`).
 2. If your internet disconnects partway through, click **Install Everything** again so it resumes right where it stopped.
@@ -114,7 +114,7 @@ Plantmatics autodetects your CPU cores and available RAM alongside graphics acce
 
 ## Universal Vascular-Plant Architecture (`12` Bauplans)
 
-I expanded Plantmatics `2.0` to cover all major tracheophyte growth habits through `12` declarative bauplan profiles under [`config/bauplans/`](config/bauplans/). Each profile adapts whole-sheet vision routing and symmetry preservation alongside dissecting-scope micro-organ slots while setting rhizosphere soil depth integration and evolutionary delimitation defaults automatically:
+I built **Plantmatics** to cover all major tracheophyte growth habits through `12` declarative bauplan profiles under [`config/bauplans/`](config/bauplans/). Each profile adapts whole-sheet vision routing and symmetry preservation alongside dissecting-scope micro-organ slots while setting rhizosphere soil depth integration and evolutionary delimitation defaults automatically:
 
 | Vascular Bauplan | Exemplar Genera | Vision & Micro-Organ Routing | Rhizosphere Depth & Mode Default |
 | :--- | :--- | :--- | :--- |
@@ -131,7 +131,7 @@ I expanded Plantmatics `2.0` to cover all major tracheophyte growth habits throu
 | **Aquatic Macrophyte** | *Potamogeton*, *Nymphaea*, *Myriophyllum*, *Utricularia* | Floating versus submersed heterophylly plus drupelet and stipular sheath slots | `0 to 15 cm` aquatic sediment; `homoploid_syngameon` |
 | **Epiphyte / Parasite Reduced** | *Tillandsia*, *Monotropa*, *Orobanche*, *Cuscuta* | Epiphytic canopy and reduced-leaf routing with floral bracts and peltate trichomes | `0 to 15 cm` canopy; `bifurcating_sexual_msc` |
 
-Across all `12` bauplans, **Plantmatics 2.0.0** integrates six cross-clade research engines:
+Across all `12` bauplans, **Plantmatics** integrates six cross-clade research engines:
 
 * **Guided 5-Step Vision Model Training Studio:** Users define custom trait names and schemas across `5` botanical task templates (ordinal severity and discrete categories alongside continuous metric length, 2D landmarks, and organ detection). Anti-leakage voucher and herbarium CV splits feed directly into the 4-Gate Firewall before exporting signed `.pmplugin` bundles or Tier 2 GPU YOLO/COCO + SLURM jobs.
 * **Global `0 to 200 cm` COG Auto-Routing & All-Biome Phenology:** Coordinates inside CONUS provision high-resolution US soil and lithology grids (`SOLUS100` and `SSURGO` alongside `SGMC`, `3DEP`, `DS-801`, and `NWI`). Cohorts outside North America skip US downloaders automatically and stream global `CHELSA v2.1` and `SoilGrids 2.0` paired with `FABDEM`, `GLiM`, and Resolve ecoregions under adaptive Equal-Area projections (`EPSG:5070`, `EPSG:3577`, `EPSG:3035`, or cohort-centered `LAEA`).
@@ -144,7 +144,7 @@ Across all `12` bauplans, **Plantmatics 2.0.0** integrates six cross-clade resea
 
 ## Tracheophyta-12 Empirical Benchmark
 
-To validate Plantmatics `2.0.0` across vascular plant diversity before launch, I built and executed the **Tracheophyta-12 Empirical Benchmark** ([`tracheophyta12_benchmark.py`](plantmatics/synthesis/adaptive/tracheophyta12_benchmark.py)). Every clade runs through Bauplan routing and universal taxonomy alongside dynamic cytology and coordinate-gated environmental routing. Each cohort also executes positive and noisy 4-Gate trait validity audits paired with Dual-Stream false-split controls, mixed-trait key rendering, signed `.pmplugin` packaging, and `.plantmatics` RO-Crate `1.1` verification.
+To validate **Plantmatics** across vascular plant diversity before launch, I built and executed the **Tracheophyta-12 Empirical Benchmark** ([`tracheophyta12_benchmark.py`](plantmatics/synthesis/adaptive/tracheophyta12_benchmark.py)). Every clade runs through Bauplan routing and universal taxonomy alongside dynamic cytology and coordinate-gated environmental routing. Each cohort also executes positive and noisy 4-Gate trait validity audits paired with Dual-Stream false-split controls, mixed-trait key rendering, signed `.pmplugin` packaging, and `.plantmatics` RO-Crate `1.1` verification.
 
 | Clade | Bauplan | Realm | Auto CRS | Mode | Gate 1 to 4 (`ICC` / `IoU` / `r` / Drift) | False-Split Control | Key Style | Result |
 | :--- | :--- | :--- | :--- | :--- | :---: | :---: | :--- | :---: |
@@ -231,7 +231,7 @@ I also acknowledge **Dr. Alan S. Weakley** and the **University of North Carolin
 
 Machine-readable citation metadata live in [`CITATION.cff`](CITATION.cff). When citing Plantmatics or its Step 02 computer vision outputs, please cite this repository alongside the LeafMachine references requested by William N. Weaver:
 
-* **Plantmatics:** Fuller, J. B. (2026). *Plantmatics 2.0: Universal Vascular-Plant Phenotyping and Integrative Systematics Platform (`UNC-BOT-SOP-2026-04-REV5`)*. University of North Carolina at Chapel Hill Herbarium (NCU). <https://github.com/Plantatsrophe/Plantmatics>
+* **Plantmatics:** Fuller, J. B. (2026). *Plantmatics: Universal Vascular-Plant Phenotyping and Integrative Systematics Platform (`UNC-BOT-SOP-2026-04-REV5`)*. University of North Carolina at Chapel Hill Herbarium (NCU). <https://github.com/Plantatsrophe/Plantmatics>
 * **LeafMachine Vision Engine:** Weaver, W. N., & Smith, S. A. (2023). From leaves to labels: Building modular machine learning networks for rapid herbarium specimen analysis with LeafMachine2. *Applications in Plant Sciences*, 11(5), e11548. <https://doi.org/10.1002/aps3.11548> · Weaver, W. N. (2026). *LeafMachine3*. <https://github.com/Gene-Weaver/LeafMachine3> (<https://leafmachine.org>)
 * **Euler Characteristic Transform:** Ayub, Y., McGuire-Scullen, S., Percival, S., Weaver, W. N., et al. (2026). The Euler Characteristic Transform enables classification of complex plant shapes and prediction of leaf venation from blade geometry. *bioRxiv*. <https://doi.org/10.64898/2026.04.13.718293>
 * **Core Integrative Taxonomy & Coalescent Methods:** de Queiroz, K. (2007). *Systematic Biology*, 56(6), 879 to 886 · Padial, J. M., et al. (2010). *Frontiers in Zoology*, 7, 16 · Zapata, F., & Jiménez, I. (2012). *Systematic Biology*, 61(2), 179 to 194 · Jackson, N. D., et al. (2017). *Systematic Biology*, 66(5), 799 to 812 · Angelopoulos, A. N., & Bates, S. (2023). *Foundations and Trends in Machine Learning*, 16(4), 494 to 591 · Moore-Pollard, E. R., Ellestad, P. A., & Mandel, J. R. (2026). *Systematic Biology*, <https://doi.org/10.1093/sysbio/syag041>.

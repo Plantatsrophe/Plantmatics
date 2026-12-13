@@ -256,7 +256,7 @@ def render_fallback_svg_or_raster(
     img = Image.new("RGB", (w_px, h_px), (255, 255, 255))
     draw = ImageDraw.Draw(img)
     draw.rectangle([(18, 18), (w_px - 18, h_px - 18)], outline=(148, 163, 184), width=3)
-    draw.text((48, 42), f"Plantmatics 2.0 Adaptive Synthesis: {tg} ({len(slots)} active panels | {crs_lbl})", fill=(15, 23, 42))
+    draw.text((48, 42), f"Plantmatics Adaptive Synthesis: {tg} ({len(slots)} active panels | {crs_lbl})", fill=(15, 23, 42))
     cols = 1 if len(slots) <= 1 else (2 if len(slots) <= 4 else 3)
     rows = max(1, (len(slots) + cols - 1) // cols)
     cw = (w_px - 120) // cols

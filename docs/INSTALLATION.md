@@ -2,13 +2,13 @@
 
 **No coding or command-line setup required, as Python and R ship inside the app.**
 
-I packaged **Plantmatics Studio 2.0.0** as a standard desktop application for Windows and macOS alongside Linux so herbarium curators and botanists can install it just like any other app. Everything needed to run analyses ships inside the installer.
+I packaged **Plantmatics Studio** (`1.0.0`) as a standard desktop application for Windows and macOS alongside Linux so herbarium curators and botanists can install it just like any other app. Everything needed to run analyses ships inside the installer.
 
 ---
 
 ## Step 1: Pick the Right Download
 
-Open the **[Plantmatics Releases Page](https://github.com/Plantatsrophe/Plantmatics/releases)** in your web browser and scroll down to the **Assets** list on release **`v2.0.0`**. Each operating system offers two installer flavors:
+Open the **[Plantmatics Releases Page](https://github.com/Plantatsrophe/Plantmatics/releases)** in your web browser and scroll down to the **Assets** list on release **`v1.0.0`**. Each operating system offers two installer flavors:
 
 | Version | Size | Which One Should You Pick? |
 | :--- | :---: | :--- |
@@ -25,7 +25,7 @@ Locate your operating system below and follow the numbered steps.
 
 *Requires at least `8 GB` of RAM (`32 GB` recommended for large revisions) and `20 GB` of free storage.*
 
-1. Go to the **[Plantmatics Releases Page](https://github.com/Plantatsrophe/Plantmatics/releases)** and click **`Plantmatics.Studio_2.0.0_x64_en-US.msi`** (or the `.exe` installer).
+1. Go to the **[Plantmatics Releases Page](https://github.com/Plantatsrophe/Plantmatics/releases)** and click **`Plantmatics.Studio_1.0.0_x64_en-US.msi`** (or the `.exe` installer).
 2. Wait for the download to finish, then open your **Downloads** folder and double-click the installer file.
 3. Click **Next** and accept the license, then click **Install**. If Windows asks whether to allow changes on your device, click **Yes**.
 4. Click **Finish** once setup completes.
@@ -52,7 +52,7 @@ Locate your operating system below and follow the numbered steps.
 *Works on any modern `64-bit` Linux desktop with at least `8 GB` of RAM and `20 GB` of free storage.*
 
 #### Option 1: Software Installer (Ubuntu and Linux Mint alongside Pop!_OS)
-1. Go to the **[Plantmatics Releases Page](https://github.com/Plantatsrophe/Plantmatics/releases)** and download the **`.deb`** file (`Plantmatics Studio_2.0.0_amd64.deb`).
+1. Go to the **[Plantmatics Releases Page](https://github.com/Plantatsrophe/Plantmatics/releases)** and download the **`.deb`** file (`Plantmatics Studio_1.0.0_amd64.deb`).
 2. Open your **Downloads** folder and double-click the `.deb` file.
 3. Click **Install** inside your system App Center or Software Install window and enter your password when prompted.
 4. Launch **Plantmatics Studio** from your Applications menu.
@@ -71,7 +71,7 @@ Locate your operating system below and follow the numbered steps.
 
 The very first time you open **Plantmatics Studio** from the Standard Installer, the **Setup & Model Installer** opens automatically:
 
-![Plantmatics 2.0 Setup and Model Installer showing Full Complete Install pre-selected](readme_assets/gui_install_wizard.png)
+![Plantmatics Setup and Model Installer showing Full Complete Install pre-selected](readme_assets/gui_install_wizard.png)
 
 1. Your computer's CPU and graphics capabilities appear automatically in the top-right badge (Plantmatics supports dedicated GPUs and unified memory GPUs alongside CPU-only laptops automatically).
 2. **Full Complete Install** is pre-selected by default. It fetches all `8` plant-vision models and global reference packs (`~683 MB`).
@@ -136,7 +136,7 @@ Most desktop users can stop here. Expand the drawers below only if you prefer co
 * **Ubuntu / Debian (`.deb` via `apt`):**
   ```bash
   sha256sum -c SHA256SUMS.txt --ignore-missing
-  sudo apt install "./Plantmatics Studio_2.0.0_amd64.deb"
+  sudo apt install "./Plantmatics Studio_1.0.0_amd64.deb"
   ```
 * **Fedora / RHEL (`.rpm` via `dnf`):**
   ```bash
@@ -163,7 +163,7 @@ apptainer run --nv --bind "$PWD/workspace:/workspace" plantmatics.sif \
   serve-gui --host 127.0.0.1 --port 8765 --db /workspace/plantmatics.sqlite --api-token "$PLANTMATICS_API_TOKEN"
 ```
 
-*(Docker alternative: `docker run --rm -p 127.0.0.1:8765:8765 -v "$PWD/workspace:/workspace" ghcr.io/plantatsrophe/plantmatics:2.0.0 serve-gui --host 0.0.0.0 --port 8765 --db /workspace/plantmatics.sqlite`)*
+*(Docker alternative: `docker run --rm -p 127.0.0.1:8765:8765 -v "$PWD/workspace:/workspace" ghcr.io/plantatsrophe/plantmatics:1.0.0 serve-gui --host 0.0.0.0 --port 8765 --db /workspace/plantmatics.sqlite`)*
 
 **2. Forward the port to your laptop:**
 ```bash

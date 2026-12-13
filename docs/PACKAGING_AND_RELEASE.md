@@ -1,8 +1,8 @@
-# Plantmatics 2.0.0 Packaging and Cluster Release Guide
+# Plantmatics Packaging and Cluster Release Guide
 
 **Scope:** Dual-Flavor Cross-OS Desktop Installers (`Core` and `Air-Gapped Offline`) alongside `12` Flagship `.pmplugin` Packs and `SLURM`/PBS HPC Containers | **License:** `MIT`
 
-I structured the Plantmatics `2.0.0` distribution pipeline so every release ships self-contained runtimes that never collide with a researcher's existing Python or R installation. One canonical asset manifest drives the first-launch GUI Install Wizard and the air-gapped offline packager alongside the GitHub Actions release matrix.
+I structured the **Plantmatics** distribution pipeline so every release ships self-contained runtimes that never collide with a researcher's existing Python or R installation. One canonical asset manifest drives the first-launch GUI Install Wizard and the air-gapped offline packager alongside the GitHub Actions release matrix.
 
 ## 1. Relocatable Runtime (`pixi.toml` and `rattler-build`)
 
@@ -55,7 +55,7 @@ Installed desktop apps check the published `latest.json` (or `latest-beta.json` 
 
 ## 5. HPC Cluster Batch Scripts and Containers (`SLURM` and `PBS` alongside Docker and Apptainer)
 
-University clusters can run Plantmatics `2.0.0` either via ready-to-submit `SLURM` (`.sbatch`) and `PBS/Torque` (`.pbs`) batch scripts exported directly from **Settings -> Compute & HPC** ([`hpc_script_exporter.py`](../plantmatics/core/runtime/hpc_script_exporter.py)), or inside an Apptainer or Docker container over an SSH tunnel without root privileges:
+University clusters can run **Plantmatics** either via ready-to-submit `SLURM` (`.sbatch`) and `PBS/Torque` (`.pbs`) batch scripts exported directly from **Settings -> Compute & HPC** ([`hpc_script_exporter.py`](../plantmatics/core/runtime/hpc_script_exporter.py)), or inside an Apptainer or Docker container over an SSH tunnel without root privileges:
 
 ```bash
 # Build Apptainer image on an HPC login node:

@@ -56,7 +56,7 @@ export function WelcomeHub(props: WelcomeHubProps) {
         <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", flexWrap: "wrap", gap: 16 }}>
           <div style={{ maxWidth: 700 }}>
             <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--accent-botanical)", marginBottom: 6 }}>
-              Plantmatics 2.0 • Vascular Plant Studio
+              Plantmatics • Vascular Plant Studio
             </div>
             <h1 style={{ margin: "0 0 8px", fontSize: 25, fontWeight: 750, letterSpacing: "-0.025em" }} data-testid="welcome-heading">
               {tr(props.locale, "welcomeHero")}

@@ -1,4 +1,4 @@
-"""Universal ecological data intake, spatial/tabular sniffing, and canonical 5-layer IR (`Plantmatics 2.0`)."""
+"""Universal ecological data intake, spatial/tabular sniffing, and canonical 5-layer IR (`Plantmatics`)."""
 
 from plantmatics.ecology.intake.canonical_eco_bundle import (
     CLIMATE_SCENARIO_PRESETS,

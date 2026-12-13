@@ -1,9 +1,9 @@
-# rattler-build v1 recipe for the relocatable Plantmatics 2.0 core runtime package
+# rattler-build v1 recipe for the relocatable Plantmatics core runtime package
 schema_version: 1
 
 context:
   name: plantmatics-core
-  version: "2.0.0"
+  version: "1.0.0"
 
 package:
   name: ${{ name }}

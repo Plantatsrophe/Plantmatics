@@ -1,4 +1,4 @@
-"""Universal vascular-plant morphometric and visual data intake (`Plantmatics 2.0`)."""
+"""Universal vascular-plant morphometric and visual data intake (`Plantmatics`)."""
 
 from plantmatics.morphometrics.intake.adapters_landmarks_outlines import (
     LandmarkSpecimen,

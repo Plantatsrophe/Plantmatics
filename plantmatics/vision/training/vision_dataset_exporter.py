@@ -92,7 +92,7 @@ def export_tier2_training_bundle(
 
     coco_payload = {
         "info": {
-            "description": f"Plantmatics 2.0 Tier 2 Export: {schema.get('trait_name', 'Custom Trait')}",
+            "description": f"Plantmatics Tier 2 Export: {schema.get('trait_name', 'Custom Trait')}",
             "bauplan_id": schema.get("bauplan_id"),
             "template_id": schema.get("template_id"),
             "column_slug": schema.get("column_slug"),

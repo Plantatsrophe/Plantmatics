@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dual-flavor (Fast Core vs Complete Air-Gapped Offline) cross-OS packager for Plantmatics 2.0."""
+"""Dual-flavor (Fast Core vs Complete Air-Gapped Offline) cross-OS packager for Plantmatics."""
 
 from __future__ import annotations
 
@@ -137,7 +137,7 @@ def _stage_offline_assets(
             staged = list(pool.map(_stage_one, resolved))
 
     bundle_manifest = {
-        "schema_version": manifest.get("schema_version", "2.0.0"),
+        "schema_version": manifest.get("schema_version", "1.0.0"),
         "flavor": "offline",
         "built_at_utc": datetime.now(timezone.utc).isoformat(),
         "asset_count": len(staged),
@@ -225,7 +225,7 @@ def _build_deb_package(stage_root: Path, output_dir: Path, *, version: str, targ
             "Priority: optional\n"
             f"Architecture: {arch}\n"
             "Maintainer: Brandon Fuller <herbarium@unc.edu>\n"
-            f"Description: Plantmatics 2.0 Vascular Plant Systematics Studio ({flavor} flavor)\n",
+            f"Description: Plantmatics Vascular Plant Systematics Studio ({flavor} flavor)\n",
             encoding="utf-8",
         )
         deb_out = output_dir / f"{pkg_name}_{version}_{arch}.deb"
@@ -290,7 +290,7 @@ def package_installer_bundle(
     if "MIT License" not in license_text:
         raise ValueError("Repository LICENSE must remain MIT.")
     sbom = {
-        "product": "Plantmatics 2.0",
+        "product": "Plantmatics",
         "version": version,
         "flavor": flavor,
         "platform": target_platform,
@@ -355,7 +355,7 @@ def package_installer_bundle(
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Plantmatics 2.0 Dual-Flavor Cross-OS Installer Packager")
+    parser = argparse.ArgumentParser(description="Plantmatics Dual-Flavor Cross-OS Installer Packager")
     parser.add_argument("--flavor", choices=list(SUPPORTED_FLAVORS), required=True)
     parser.add_argument("--platform", dest="target_platform", choices=list(SUPPORTED_PLATFORMS), default=detect_host_platform())
     parser.add_argument("--version", default=PLANTMATICS_VERSION)

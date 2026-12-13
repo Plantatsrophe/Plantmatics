@@ -56,13 +56,13 @@ class TestPhase5UpdaterAndReleasePush(unittest.TestCase):
     """Verify SemVer release push workflow, unified latest.json feeds, and live in-app Auto-Updater."""
 
     def test_semver_precedence_and_atomic_manifest_bump(self) -> None:
-        self.assertEqual(compare_semver("2.0.0", "2.0.0"), 0)
-        self.assertTrue(is_newer_version("2.0.0", "2.0.0-alpha.5"))
-        self.assertTrue(is_newer_version("2.0.0-beta.1", "2.0.0-alpha.5"))
-        self.assertTrue(is_newer_version("2.0.0-alpha.6", "2.0.0-alpha.5"))
-        self.assertTrue(is_newer_version("2.1.0", "2.0.0"))
-        self.assertFalse(is_newer_version("2.0.0-alpha.4", "2.0.0-alpha.5"))
-        self.assertFalse(is_newer_version("2.0.0-alpha.5", "2.0.0-alpha.5"))
+        self.assertEqual(compare_semver("1.0.0", "1.0.0"), 0)
+        self.assertTrue(is_newer_version("1.0.0", "1.0.0-alpha.5"))
+        self.assertTrue(is_newer_version("1.0.0-beta.1", "1.0.0-alpha.5"))
+        self.assertTrue(is_newer_version("1.0.0-alpha.6", "1.0.0-alpha.5"))
+        self.assertTrue(is_newer_version("1.1.0", "1.0.0"))
+        self.assertFalse(is_newer_version("1.0.0-alpha.4", "1.0.0-alpha.5"))
+        self.assertFalse(is_newer_version("1.0.0-alpha.5", "1.0.0-alpha.5"))
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -83,16 +83,16 @@ class TestPhase5UpdaterAndReleasePush(unittest.TestCase):
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(PROJECT_ROOT / rel, dst)
 
-            changed = bump_all_version_manifests("2.1.0", project_root=root)
+            changed = bump_all_version_manifests("1.1.0", project_root=root)
             self.assertEqual(set(changed), set(rel_files))
-            self.assertIn('PLANTMATICS_VERSION = "2.1.0"', (root / "plantmatics/core/config/version.py").read_text(encoding="utf-8"))
-            self.assertEqual(json.loads((root / "gui/package.json").read_text(encoding="utf-8"))["version"], "2.1.0")
-            self.assertIn('version: "2.1.0"', (root / "packaging/rattler/recipe.yaml").read_text(encoding="utf-8"))
-            self.assertIn("PackageVersion: 2.1.0", (root / "packaging/winget/UNC.Plantmatics.yaml").read_text(encoding="utf-8"))
+            self.assertIn('PLANTMATICS_VERSION = "1.1.0"', (root / "plantmatics/core/config/version.py").read_text(encoding="utf-8"))
+            self.assertEqual(json.loads((root / "gui/package.json").read_text(encoding="utf-8"))["version"], "1.1.0")
+            self.assertIn('version: "1.1.0"', (root / "packaging/rattler/recipe.yaml").read_text(encoding="utf-8"))
+            self.assertIn("PackageVersion: 1.1.0", (root / "packaging/winget/UNC.Plantmatics.yaml").read_text(encoding="utf-8"))
 
-            dry = prepare_release_tag(new_version="2.1.0", notes="Test release", channel="stable", push=True, dry_run=True)
+            dry = prepare_release_tag(new_version="1.1.0", notes="Test release", channel="stable", push=True, dry_run=True)
             self.assertTrue(dry["dry_run"])
-            self.assertEqual(dry["tag_name"], "v2.1.0")
+            self.assertEqual(dry["tag_name"], "v1.1.0")
 
     def test_unified_updater_feed_merge_across_os_aliases(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -107,52 +107,52 @@ class TestPhase5UpdaterAndReleasePush(unittest.TestCase):
             out = tmp_p / "latest.json"
             feed = build_unified_updater_feed(
                 [m1, m2, m3],
-                version="2.1.0",
+                version="1.1.0",
                 notes="Added new updates panel.",
                 channel="stable",
                 output_path=out,
             )
             self.assertTrue(out.is_file())
-            self.assertEqual(feed["version"], "2.1.0")
+            self.assertEqual(feed["version"], "1.1.0")
             self.assertIn("darwin-aarch64", feed["platforms"])
             self.assertIn("macos-arm64", feed["platforms"])
             self.assertIn("windows-x86_64", feed["platforms"])
             self.assertIn("linux-x86_64", feed["platforms"])
 
     def test_in_app_updater_preferences_check_download_verify_apply_and_tamper_reject(self) -> None:
-        payload = b"PLANTMATICS_2_1_0_SIGNED_UPDATE_BUNDLE_" * 4096
+        payload = b"PLANTMATICS_1_1_0_SIGNED_UPDATE_BUNDLE_" * 4096
         good_sha = hashlib.sha256(payload).hexdigest()
-        routes: Dict[str, bytes] = {"plantmatics-2.1.0-update.tar.gz": payload}
+        routes: Dict[str, bytes] = {"plantmatics-1.1.0-update.tar.gz": payload}
         server, base_url = _start_update_feed_server(routes)
         routes["latest.json"] = json.dumps({
-            "version": "2.1.0",
+            "version": "1.1.0",
             "channel": "stable",
-            "notes": "Plantmatics 2.1.0 improves vision calibration and adds multi-clade keys.",
+            "notes": "Plantmatics 1.1.0 improves vision calibration and adds multi-clade keys.",
             "pub_date": "2026-12-15T12:00:00Z",
             "platforms": {
                 "linux-x86_64": {
-                    "url": f"{base_url}/plantmatics-2.1.0-update.tar.gz",
+                    "url": f"{base_url}/plantmatics-1.1.0-update.tar.gz",
                     "sha256": good_sha,
                     "size_mb": round(len(payload) / (1024 * 1024), 2),
                 },
                 "darwin-aarch64": {
-                    "url": f"{base_url}/plantmatics-2.1.0-update.tar.gz",
+                    "url": f"{base_url}/plantmatics-1.1.0-update.tar.gz",
                     "sha256": good_sha,
                     "size_mb": round(len(payload) / (1024 * 1024), 2),
                 },
                 "windows-x86_64": {
-                    "url": f"{base_url}/plantmatics-2.1.0-update.tar.gz",
+                    "url": f"{base_url}/plantmatics-1.1.0-update.tar.gz",
                     "sha256": good_sha,
                     "size_mb": round(len(payload) / (1024 * 1024), 2),
                 },
             },
         }).encode("utf-8")
         routes["tampered.json"] = json.dumps({
-            "version": "2.2.0",
+            "version": "1.2.0",
             "channel": "beta",
             "notes": "Tampered SHA test",
             "platforms": {
-                "linux-x86_64": {"url": f"{base_url}/plantmatics-2.1.0-update.tar.gz", "sha256": "0" * 64},
+                "linux-x86_64": {"url": f"{base_url}/plantmatics-1.1.0-update.tar.gz", "sha256": "0" * 64},
             },
         }).encode("utf-8")
 
@@ -179,10 +179,10 @@ class TestPhase5UpdaterAndReleasePush(unittest.TestCase):
                 self.assertFalse(reloaded["auto_check"])
                 self.assertEqual(reloaded["feed_url"], f"{base_url}/latest.json")
 
-                # Check -> detects v2.1.0
+                # Check -> detects v1.1.0
                 chk = client.post("/api/v2/updates/check").json()
                 self.assertTrue(chk["update_available"])
-                self.assertEqual(chk["latest_version"], "2.1.0")
+                self.assertEqual(chk["latest_version"], "1.1.0")
                 self.assertEqual(chk["state"], "update_available")
 
                 # Download -> verifies SHA-256 -> reaches ready_to_restart
@@ -206,7 +206,7 @@ class TestPhase5UpdaterAndReleasePush(unittest.TestCase):
 
                 # Tampered checksum update fails closed into error state
                 chk_bad = client.post("/api/v2/updates/check", json={"feed_url": f"{base_url}/tampered.json"}).json()
-                self.assertEqual(chk_bad["latest_version"], "2.2.0")
+                self.assertEqual(chk_bad["latest_version"], "1.2.0")
                 client.post("/api/v2/updates/download")
                 bad_st = {}
                 for _ in range(40):

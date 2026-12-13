@@ -161,7 +161,7 @@ def run_campaign_cli(args: argparse.Namespace, _cfg: PipelineConfig) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="main.py",
-        description="Plantmatics 2.0 Universal Vascular-Plant Systematics Pipeline.",
+        description="Plantmatics Universal Vascular-Plant Systematics Pipeline.",
     )
     parser.add_argument(
         "-c", "--config",

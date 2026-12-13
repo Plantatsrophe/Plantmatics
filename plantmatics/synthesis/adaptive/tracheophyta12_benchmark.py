@@ -302,7 +302,7 @@ def run_tracheophyta12_benchmark(
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Execute Plantmatics 2.0 Tracheophyta-12 Benchmark Audit")
+    parser = argparse.ArgumentParser(description="Execute Plantmatics Tracheophyta-12 Benchmark Audit")
     parser.add_argument("--output-dir", type=Path, default=None)
     parser.add_argument("--export-artifacts", action="store_true")
     parser.add_argument("-j", "--threads", type=int, default=None)

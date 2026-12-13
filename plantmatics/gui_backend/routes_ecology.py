@@ -1,4 +1,4 @@
-"""FastAPI endpoints for Universal Ecological Intake, Coordinate Hygiene, & 20-Analysis Picker (`Plantmatics 2.0`)."""
+"""FastAPI endpoints for Universal Ecological Intake, Coordinate Hygiene, & 20-Analysis Picker (`Plantmatics`)."""
 
 from __future__ import annotations
 

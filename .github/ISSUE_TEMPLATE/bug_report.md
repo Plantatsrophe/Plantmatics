@@ -9,7 +9,7 @@ labels: bug
 A concise description of what went wrong and what you expected to happen.
 
 ## Environment
-* **Plantmatics Version / Commit:** (e.g., `2.0.0` or `git rev-parse --short HEAD`)
+* **Plantmatics Version / Commit:** (e.g., `1.0.0` or `git rev-parse --short HEAD`)
 * **Operating System:** (e.g., Ubuntu 24.04, macOS 15 arm64, Windows 11 x64)
 * **Install Method:** (Desktop Core Installer / Air-Gapped Offline / Pixi / Source `.venv`)
 * **GPU / Accelerator:** (CUDA / Core ML / DirectML / CPU)

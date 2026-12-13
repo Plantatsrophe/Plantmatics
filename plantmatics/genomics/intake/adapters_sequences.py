@@ -1,4 +1,4 @@
-"""Sequence alignment, GenBank/EMBL, Sanger AB1 chromatogram, and parallel MAFFT adapters (`Plantmatics 2.0`)."""
+"""Sequence alignment, GenBank/EMBL, Sanger AB1 chromatogram, and parallel MAFFT adapters (`Plantmatics`)."""
 
 from __future__ import annotations
 

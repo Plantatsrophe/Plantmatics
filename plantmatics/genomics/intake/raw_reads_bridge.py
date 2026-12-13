@@ -1,4 +1,4 @@
-"""Guided raw-read (`FASTQ` / `BAM` / `CRAM` / `SAM`) intake bridge with `> 20`-file HPC advisory (`Plantmatics 2.0`)."""
+"""Guided raw-read (`FASTQ` / `BAM` / `CRAM` / `SAM`) intake bridge with `> 20`-file HPC advisory (`Plantmatics`)."""
 
 from __future__ import annotations
 

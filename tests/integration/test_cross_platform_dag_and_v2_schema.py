@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Phase 1 Plantmatics 2.0 cross-platform runtime, dynamic-denominator DAG, ONNX provider,
+Phase 1 Plantmatics cross-platform runtime, dynamic-denominator DAG, ONNX provider,
 Warm-R authenticated loopback TCP, PSOCK R 1-vs-N parity, and Schema 20270101 tests.
 """
 
@@ -52,7 +52,7 @@ from plantmatics.vision.lm3.onnx_provider_utils import (
 
 
 class TestCrossPlatformDAGAndV2Schema(unittest.TestCase):
-    """Verify Plantmatics 2.0 Phase 1 cross-OS decoupling and Schema 20270101 contracts."""
+    """Verify Plantmatics Phase 1 cross-OS decoupling and Schema 20270101 contracts."""
 
     def test_warm_r_authenticated_tcp_transport_and_os_probes(self) -> None:
         self.assertTrue(pid_is_alive(os.getpid()))

@@ -1,4 +1,4 @@
-"""Universal genetic data intake, format sniffing, and canonical molecular IR (`Plantmatics 2.0`)."""
+"""Universal genetic data intake, format sniffing, and canonical molecular IR (`Plantmatics`)."""
 
 from plantmatics.genomics.intake.canonical_bundle import (
     GeneticDatasetProfile,

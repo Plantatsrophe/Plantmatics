@@ -1,4 +1,4 @@
-"""Content-based format sniffer for 20+ vascular-plant genetic file formats (`Plantmatics 2.0`).
+"""Content-based format sniffer for 20+ vascular-plant genetic file formats (`Plantmatics`).
 
 Inspects magic bytes, headers, and structural tokens rather than relying solely on filename
 extensions, handling compressed files and multi-locus Hyb-Seq directories deterministically.

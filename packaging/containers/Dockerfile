@@ -1,5 +1,5 @@
 # ==============================================================================
-# Plantmatics 2.0 Cross-Platform HPC & Cloud Container Image (Docker / OCI)
+# Plantmatics Cross-Platform HPC & Cloud Container Image (Docker / OCI)
 # Supports headless batch monograph runs and SSH-tunneled remote GUI studio attach.
 # ==============================================================================
 FROM ghcr.io/prefix-dev/pixi:0.41.4-noble AS builder
@@ -18,7 +18,7 @@ RUN pixi install --environment default \
 
 FROM ubuntu:24.04 AS runtime
 
-LABEL org.opencontainers.image.title="Plantmatics 2.0" \
+LABEL org.opencontainers.image.title="Plantmatics" \
       org.opencontainers.image.description="Universal vascular-plant systematics platform (Python 3.12 + R 4.5 + GDAL + FastAPI)" \
       org.opencontainers.image.source="https://github.com/Plantatsrophe/Plantmatics" \
       org.opencontainers.image.licenses="MIT"

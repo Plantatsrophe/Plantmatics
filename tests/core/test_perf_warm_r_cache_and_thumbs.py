@@ -1,4 +1,4 @@
-"""Regression tests for Plantmatics 2.0 Waves 1-5 performance and handoff optimizations."""
+"""Regression tests for Plantmatics Waves 1-5 performance and handoff optimizations."""
 
 from __future__ import annotations
 

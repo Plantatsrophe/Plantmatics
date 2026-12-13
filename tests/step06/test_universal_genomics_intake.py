@@ -1,4 +1,4 @@
-"""Hermetic test suite for Universal Genetic Data Intake across 15+ file formats (`Plantmatics 2.0`)."""
+"""Hermetic test suite for Universal Genetic Data Intake across 15+ file formats (`Plantmatics`)."""
 
 from __future__ import annotations
 

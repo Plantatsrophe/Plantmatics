@@ -1,4 +1,4 @@
-"""Adaptive hardware presets, compute settings persistence, estimator, and quick benchmark (`Plantmatics 2.0`).
+"""Adaptive hardware presets, compute settings persistence, estimator, and quick benchmark (`Plantmatics`).
 
 Translates a detected `HardwareSnapshot` plus user `ComputeUserSettings` (`eco`, `balanced`,
 `max_performance`, or `custom`) into safe, deterministic runtime worker pools, Windows `PSOCK`

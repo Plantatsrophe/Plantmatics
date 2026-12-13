@@ -1,4 +1,4 @@
-"""Hermetic unit and FastAPI tests for Universal Ecological Intake & Hygiene (`Plantmatics 2.0`)."""
+"""Hermetic unit and FastAPI tests for Universal Ecological Intake & Hygiene (`Plantmatics`)."""
 
 from __future__ import annotations
 

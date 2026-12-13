@@ -1,4 +1,4 @@
-"""Local security primitives and encrypted API credential vault for Plantmatics 2.0."""
+"""Local security primitives and encrypted API credential vault for Plantmatics."""
 
 from plantmatics.core.security.credential_vault import (
     CredentialVault,

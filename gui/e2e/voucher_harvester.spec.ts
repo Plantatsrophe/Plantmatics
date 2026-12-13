@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test.describe("Plantmatics 2.0 Global Voucher Harvester & API Key Vault E2E", () => {
+test.describe("Plantmatics Global Voucher Harvester & API Key Vault E2E", () => {
   test("smart-routes global portals, opens contextual 3-step API key prompt, saves key in Settings vault, runs multi-portal harvest, and syncs Composer", async ({ page }) => {
     await page.addInitScript(() => {
       window.localStorage.setItem("plantmatics_wizard_done_v2", "1");

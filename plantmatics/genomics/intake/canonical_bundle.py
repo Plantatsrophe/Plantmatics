@@ -1,4 +1,4 @@
-"""Canonical 5-layer Molecular IR (`MolecularDatasetBundle`) and capability profiler (`Plantmatics 2.0`)."""
+"""Canonical 5-layer Molecular IR (`MolecularDatasetBundle`) and capability profiler (`Plantmatics`)."""
 
 from __future__ import annotations
 

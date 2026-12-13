@@ -1,4 +1,4 @@
-"""Low-level cross-OS hardware probes for CPU, RAM, GPU, and power (`Plantmatics 2.0`).
+"""Low-level cross-OS hardware probes for CPU, RAM, GPU, and power (`Plantmatics`).
 
 Uses standard-library probes (Linux `/proc` + cgroups, Windows `ctypes` Win32 APIs,
 macOS `sysctl` / `vm_stat` / `pmset`, plus optional `nvidia-smi` / `rocm-smi`) so hardware

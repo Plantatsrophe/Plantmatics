@@ -36,7 +36,7 @@ def is_airgapped_mode() -> bool:
 
 
 def load_asset_manifest(manifest_path: Optional[Path] = None) -> Dict[str, Any]:
-    """Load and validate the canonical Plantmatics 2.0 vision model and data-pack manifest."""
+    """Load and validate the canonical Plantmatics vision model and data-pack manifest."""
     path = Path(manifest_path) if manifest_path is not None else DEFAULT_MANIFEST_PATH
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data.get("assets"), list) or len(data["assets"]) < 1:

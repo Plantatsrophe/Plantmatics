@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Maintainer version-bump, unified updater feed merger, and tag-push publisher for Plantmatics 2.0."""
+"""Maintainer version-bump, unified updater feed merger, and tag-push publisher for Plantmatics."""
 
 from __future__ import annotations
 
@@ -199,7 +199,7 @@ def prepare_release_tag(
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Plantmatics 2.0 Version Push & Updater Feed Publisher")
+    parser = argparse.ArgumentParser(description="Plantmatics Version Push & Updater Feed Publisher")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_bump = sub.add_parser("bump", help="Synchronize a new SemVer string across all manifests")
@@ -215,7 +215,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p_pub = sub.add_parser("publish", help="Bump versions, tag vX.Y.Z, and push to trigger signed release CI")
     p_pub.add_argument("--version", required=True)
     p_pub.add_argument("--channel", choices=["stable", "beta"], default="stable")
-    p_pub.add_argument("--notes", default="Routine Plantmatics 2.0 release")
+    p_pub.add_argument("--notes", default="Routine Plantmatics release")
     p_pub.add_argument("--push", action="store_true")
     p_pub.add_argument("--dry-run", action="store_true")
     return parser

@@ -223,7 +223,7 @@ def render_archival_annotation_slips(
             draw.text((x0 + 28, y0 + 188), f"Det.: {det_by}" + (f"  (ORCID: {orcid})" if orcid else ""), fill=(28, 34, 40), font=f_body)
             draw.text((x0 + 28, y0 + 236), f"Date: {dt}    Voucher: {cat}", fill=(28, 34, 40), font=f_body)
             draw.text((x0 + 28, y0 + 292), f"Note: {note[:66]}", fill=(72, 78, 84), font=f_small)
-            draw.text((x0 + 28, y1 - 52), "Plantmatics 2.0 Archival Verification Ledger", fill=(110, 118, 124), font=f_small)
+            draw.text((x0 + 28, y1 - 52), "Plantmatics Archival Verification Ledger", fill=(110, 118, 124), font=f_small)
         pages.append(canvas)
 
     png_paths: List[str] = []

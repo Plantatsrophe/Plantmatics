@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.6.0.schema.json
 PackageIdentifier: UNC.Plantmatics
-PackageVersion: 2.0.0
+PackageVersion: 1.0.0
 PackageLocale: en-US
 Publisher: UNC-Chapel Hill Herbarium (NCU)
 PublisherUrl: https://github.com/Plantatsrophe/Plantmatics
@@ -21,7 +21,7 @@ Installers:
   - Architecture: x64
     InstallerType: wix
     Scope: machine
-    InstallerUrl: https://github.com/Plantatsrophe/Plantmatics/releases/download/v2.0.0/Plantmatics.Studio_2.0.0_x64_en-US.msi
+    InstallerUrl: https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0.0/Plantmatics.Studio_1.0.0_x64_en-US.msi
     InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
 ManifestType: singleton
 ManifestVersion: 1.6.0

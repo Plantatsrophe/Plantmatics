@@ -223,5 +223,5 @@ pub fn run() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("error running Plantmatics 2.0 Studio");
+        .expect("error running Plantmatics Studio");
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Plantmatics 2.0 High-DPI Studio Screenshot Generator (`tools/capture_gui_screenshots.mjs`).
+ * Plantmatics High-DPI Studio Screenshot Generator (`tools/capture_gui_screenshots.mjs`).
  * Boots an isolated temporary SQLite FastAPI backend + Vite preview server, walks all six
  * Plantmatics Studio workspaces via headless Chrome (1440x900 @ 2x Retina), and saves crisp
  * PNG showcase images into `docs/readme_assets/gui_*.png` for `README.md`.
@@ -82,6 +82,9 @@ async function main() {
         HOME: tmpDir,
         XDG_DATA_HOME: path.join(tmpDir, "data"),
         XDG_CONFIG_HOME: path.join(tmpDir, "config"),
+        PLANTMATICS_STUDIES_DIR: path.join(tmpDir, "studies"),
+        PLANTMATICS_VAULT_DIR: path.join(tmpDir, "vault"),
+        PLANTMATICS_NO_WARM_R: "1",
       },
     },
   );

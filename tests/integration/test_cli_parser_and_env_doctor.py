@@ -352,7 +352,7 @@ class TestCLIParserAndEnvDoctor(unittest.TestCase):
             cfg = {
                 "models": {
                     "pcd_weights_path": str(target_pth),
-                    "pcd_weights_url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v2.0-weights/lm3_leaf_segmenter__yolo26x_seg_1024.onnx",
+                    "pcd_weights_url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/lm3_leaf_segmenter__yolo26x_seg_1024.onnx",
                     "pcd_weights_sha256": "",
                 }
             }

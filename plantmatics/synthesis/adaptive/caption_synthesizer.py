@@ -55,7 +55,7 @@ def synthesize_adaptive_figure_caption_and_methods(
         caption_text += " Single-locus barcode splits without nuclear data are capped at candidate status pending nuclear corroboration."
 
     methods_parts: List[str] = [
-        f"Integrative delimitation for *{genus}* ({bauplan}) was conducted in Plantmatics 2.0 under the {evo_lbl} framework across {len(active_streams)} active evidence stream(s) ({', '.join(active_streams) if active_streams else 'Morphology'})."
+        f"Integrative delimitation for *{genus}* ({bauplan}) was conducted in Plantmatics under the {evo_lbl} framework across {len(active_streams)} active evidence stream(s) ({', '.join(active_streams) if active_streams else 'Morphology'})."
     ]
     m_src = str(manifest.get("primary_morph_source") or "none")
     if m_src != "none":
@@ -162,7 +162,7 @@ def export_tidy_plot_data_bundle(
             })
 
     readme_txt = (
-        "Plantmatics 2.0 Tidy Plot-Data Export Bundle\n"
+        "Plantmatics Tidy Plot-Data Export Bundle\n"
         "============================================\n"
         "Files included for recreating or customizing figures in R (ggplot2), Python, Illustrator, or Prism:\n"
         "  1. morphospace_coords.csv        - Per-voucher ordination axes matching active Step 04 analysis\n"

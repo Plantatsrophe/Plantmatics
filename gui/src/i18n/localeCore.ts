@@ -48,7 +48,7 @@ export type CoreTranslationKey =
 
 export const CORE_TRANSLATIONS: Record<LocaleCode, Record<CoreTranslationKey, string>> = {
   en: {
-    appTitle: "Plantmatics 2.0",
+    appTitle: "Plantmatics",
     navWelcome: "Welcome Hub",
     navWizard: "Authority Wizard",
     navComposer: "Composer",
@@ -94,7 +94,7 @@ export const CORE_TRANSLATIONS: Record<LocaleCode, Record<CoreTranslationKey, st
     inspectResults: "Inspect Results",
   },
   es: {
-    appTitle: "Plantmatics 2.0",
+    appTitle: "Plantmatics",
     navWelcome: "Inicio",
     navWizard: "Asistente Taxonómico",
     navComposer: "Compositor",
@@ -140,7 +140,7 @@ export const CORE_TRANSLATIONS: Record<LocaleCode, Record<CoreTranslationKey, st
     inspectResults: "Inspeccionar Resultados",
   },
   pt: {
-    appTitle: "Plantmatics 2.0",
+    appTitle: "Plantmatics",
     navWelcome: "Início",
     navWizard: "Assistente de Autoridade",
     navComposer: "Compositor",
@@ -186,7 +186,7 @@ export const CORE_TRANSLATIONS: Record<LocaleCode, Record<CoreTranslationKey, st
     inspectResults: "Inspecionar Resultados",
   },
   fr: {
-    appTitle: "Plantmatics 2.0",
+    appTitle: "Plantmatics",
     navWelcome: "Accueil",
     navWizard: "Assistant d'Autorité",
     navComposer: "Compositeur",
@@ -232,7 +232,7 @@ export const CORE_TRANSLATIONS: Record<LocaleCode, Record<CoreTranslationKey, st
     inspectResults: "Inspecter les Résultats",
   },
   zh: {
-    appTitle: "Plantmatics 2.0",
+    appTitle: "Plantmatics",
     navWelcome: "欢迎中心",
     navWizard: "权威分类向导",
     navComposer: "分析编排器",

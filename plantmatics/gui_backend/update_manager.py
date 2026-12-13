@@ -188,7 +188,7 @@ class AppUpdateManager:
                         "state": "up_to_date",
                         "latest_version": self.current_version,
                         "update_available": False,
-                        "release_notes": "You are running the latest available Plantmatics 2.0 release.",
+                        "release_notes": "You are running the latest available Plantmatics release.",
                         "error_message": "",
                     })
                 else:

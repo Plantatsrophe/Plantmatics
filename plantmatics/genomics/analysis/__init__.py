@@ -1,4 +1,4 @@
-"""Capability-gated modular genetic analysis registry and selective dispatcher (`Plantmatics 2.0`)."""
+"""Capability-gated modular genetic analysis registry and selective dispatcher (`Plantmatics`)."""
 
 from plantmatics.genomics.analysis.analysis_dispatcher import (
     compile_genomics_analysis_plan,

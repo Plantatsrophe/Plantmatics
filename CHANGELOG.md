@@ -1,12 +1,12 @@
 # Changelog
 
-All notable changes to **Plantmatics** follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Semantic Versioning. For the complete `1.0` archival monograph development log (`UNC-BOT-SOP-2026-04-REV5`, tagged at `v1.0-packera-monograph`), see [`docs/CHANGELOG_V1_ARCHIVE.md`](docs/CHANGELOG_V1_ARCHIVE.md).
+All notable changes to **Plantmatics** follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Semantic Versioning. For the earlier Eastern North American *Packera* monograph prototype development log (`UNC-BOT-SOP-2026-04-REV5`, archived at `v1.0-packera-monograph`), see [`docs/CHANGELOG_V1_ARCHIVE.md`](docs/CHANGELOG_V1_ARCHIVE.md).
 
 ---
 
-## [2.0.0] (2026-12-12)
+## [1.0.0] (2026-12-13)
 
-**Plantmatics 2.0.0** generalizes the original Eastern North American *Packera* monograph engine into a cross-platform desktop studio and seven-stage systematics platform for all vascular plants (`Tracheophyta`). Every milestone on `v2-dev` preserves full backward compatibility with the *Packera* baseline while passing the `Tracheophyta-12` benchmark alongside `386` automated Python and R tests plus `18` live Chrome Playwright E2E checks.
+**Plantmatics 1.0.0** is the first public release of the cross-platform desktop studio and seven-stage systematics platform for all vascular plants (`Tracheophyta`). It generalizes the original Eastern North American *Packera* monograph prototype while passing the `Tracheophyta-12` benchmark alongside `391` automated Python and R tests plus `18` live Chrome Playwright E2E checks.
 
 ### Added
 
@@ -20,8 +20,8 @@ All notable changes to **Plantmatics** follow [Keep a Changelog](https://keepach
 
 ### Changed
 
-* **Universal `2.0` Public Naming:** I generalized legacy *Packera*-named runtime helpers and modules to universal Plantmatics equivalents (`plantmatics_par_lapply()` and `resolve_plantmatics_workers()` alongside `PLANTMATICS_*` environment variables, `theme_plantmatics_pub.R`, `step02_rosette_organismal_readout.py`, and `resolve_genus_monograph.py`) backed by CWD-safe R loading in [`pm_source.R`](plantmatics/core/r_bridge/pm_source.R).
-* **Synchronized `2.0.0` Release Manifests:** I promoted all `10` package and installer manifests (`version.py` and `pyproject.toml` alongside `gui/package.json`, Tauri v2, `pixi`, `rattler-build`, Homebrew, `winget`, Apptainer, and `CITATION.cff`) to stable `2.0.0`.
+* **Universal Public Naming:** I generalized legacy *Packera*-named runtime helpers and modules to universal Plantmatics equivalents (`plantmatics_par_lapply()` and `resolve_plantmatics_workers()` alongside `PLANTMATICS_*` environment variables, `theme_plantmatics_pub.R`, `step02_rosette_organismal_readout.py`, and `resolve_genus_monograph.py`) backed by CWD-safe R loading in [`pm_source.R`](plantmatics/core/r_bridge/pm_source.R).
+* **Synchronized `1.0.0` Release Manifests & End-to-End Performance Optimization:** I synchronized all `10` package and installer manifests (`version.py` and `pyproject.toml` alongside `gui/package.json`, Tauri v2, `pixi`, `rattler-build`, Homebrew, `winget`, Apptainer, and `CITATION.cff`) to `1.0.0`, added app-scoped pipe-framed Warm-R pooling and SHA-256 stage memoization alongside micro-batched Step 02 GPU/CPU pipelining, float32 `.npz` genomic caching, RAM-adaptive SQLite pragmas with optional DuckDB pushdown, async Tauri window boot, WebP thumbnail pyramids, and lazy-split GUI bundles.
 
 ### Removed
 
@@ -29,6 +29,6 @@ All notable changes to **Plantmatics** follow [Keep a Changelog](https://keepach
 
 ---
 
-## [1.0.0] (2026-12-09)
+## [0.9.0-packera-monograph] (2026-12-09)
 
-* Frozen reference tag **`v1.0-packera-monograph`** preserving the complete Eastern North American *Packera* doctoral monograph pipeline (`UNC-BOT-SOP-2026-04-REV5`). Full historical release notes live in [`docs/CHANGELOG_V1_ARCHIVE.md`](docs/CHANGELOG_V1_ARCHIVE.md).
+* Frozen prototype snapshot (`v1.0-packera-monograph`) preserving the original Eastern North American *Packera* doctoral monograph pipeline (`UNC-BOT-SOP-2026-04-REV5`). Full historical prototype notes live in [`docs/CHANGELOG_V1_ARCHIVE.md`](docs/CHANGELOG_V1_ARCHIVE.md).

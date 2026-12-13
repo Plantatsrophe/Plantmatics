@@ -54,7 +54,7 @@ def assert_physical_voucher_record(record: Mapping[str, Any]) -> None:
     basis = str(record.get("basisOfRecord") or record.get("basis_of_record") or "PRESERVED_SPECIMEN").strip()
     if basis and basis.upper() in {"HUMAN_OBSERVATION", "MACHINE_OBSERVATION", "OBSERVATION"}:
         raise ValueError(
-            f"Rejected unvouchered citizen-science record ({basis}): Plantmatics 2.0 restricts intake strictly to physical herbarium vouchers."
+            f"Rejected unvouchered citizen-science record ({basis}): Plantmatics restricts intake strictly to physical herbarium vouchers."
         )
     for key in ("institutionCode", "collectionCode", "datasetName", "image_url", "image_path", "references", "source_url", "catalogNumber"):
         val = str(record.get(key) or "")

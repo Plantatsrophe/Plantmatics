@@ -1,4 +1,4 @@
-# Plantmatics 2.0 Developer, Headless CLI, and HPC Guide
+# Plantmatics Developer, Headless CLI, and HPC Guide
 
 I wrote this technical guide to cover source-code installation and headless `plantmatics` CLI workflows alongside `SLURM`/PBS HPC execution, the nested package layout, and the automated QA verification suite. For desktop installation without touching a terminal, use [`INSTALLATION.md`](INSTALLATION.md).
 

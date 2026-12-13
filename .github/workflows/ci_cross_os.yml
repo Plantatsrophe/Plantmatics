@@ -1,4 +1,4 @@
-name: Plantmatics 2.0 Cross-OS CI
+name: Plantmatics Cross-OS CI
 
 on:
   push:

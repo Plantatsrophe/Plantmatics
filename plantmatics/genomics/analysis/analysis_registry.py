@@ -1,4 +1,4 @@
-"""Declarative 21-module genetic analysis catalog, 6 presets, and capability compatibility gate (`Plantmatics 2.0`)."""
+"""Declarative 21-module genetic analysis catalog, 6 presets, and capability compatibility gate (`Plantmatics`)."""
 
 from __future__ import annotations
 

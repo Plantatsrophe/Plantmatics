@@ -1,13 +1,13 @@
 # ==============================================================================
-# Plantmatics 2.0 Relocatable Cross-OS Runtime Manifest (pixi / conda-forge)
+# Plantmatics Relocatable Cross-OS Runtime Manifest (pixi / conda-forge)
 # Isolates Python 3.12, R 4.5 (all 45 validated packages), GDAL/PROJ/GEOS, and
 # phylogenomic binaries from any host OS installation for dual-flavor installers.
 # ==============================================================================
 
 [workspace]
 name = "plantmatics-runtime"
-version = "2.0.0"
-description = "Relocatable cross-OS Python 3.12 + R 4.5 + GDAL + bioinformatics runtime for Plantmatics 2.0"
+version = "1.0.0"
+description = "Relocatable cross-OS Python 3.12 + R 4.5 + GDAL + bioinformatics runtime for Plantmatics"
 authors = ["Brandon Fuller <UNC-Chapel Hill Herbarium (NCU)>"]
 channels = ["conda-forge", "bioconda"]
 platforms = ["linux-64", "linux-aarch64", "osx-arm64", "osx-64", "win-64"]

@@ -341,13 +341,13 @@ def export_delta_multiaccess_bundle(char_matrix: Mapping[str, Any], out_dir: Uni
     mat = char_matrix.get("matrix") or {}
 
     specs_lines = [
-        "*SHOW Plantmatics 2.0 DELTA Specifications",
+        "*SHOW Plantmatics DELTA Specifications",
         f"*NUMBER OF CHARACTERS {len(chars)}",
         f"*MAXIMUM NUMBER OF STATES 4",
         f"*MAXIMUM NUMBER OF ITEMS {len(taxa)}",
         "*CHARACTER TYPES " + " ".join(f"{i},{'UM' if ch.get('trait_type') == 'discrete' else 'RN'}" for i, ch in enumerate(chars, start=1)),
     ]
-    chars_lines = ["*SHOW Plantmatics 2.0 DELTA Character List", "*CHARACTER LIST"]
+    chars_lines = ["*SHOW Plantmatics DELTA Character List", "*CHARACTER LIST"]
     for i, ch in enumerate(chars, start=1):
         unit = str(ch.get("unit") or "").strip()
         chars_lines.append(f"#{i}. {ch['label']} <{ch.get('po_id', '')}>/")
@@ -357,7 +357,7 @@ def export_delta_multiaccess_bundle(char_matrix: Mapping[str, Any], out_dir: Uni
         elif unit:
             chars_lines.append(f"       {unit}/")
 
-    items_lines = ["*SHOW Plantmatics 2.0 DELTA Item Descriptions", "*ITEM DESCRIPTIONS"]
+    items_lines = ["*SHOW Plantmatics DELTA Item Descriptions", "*ITEM DESCRIPTIONS"]
     for tx in taxa:
         items_lines.append(f"# {tx}/")
         entries: List[str] = []

@@ -1,4 +1,4 @@
-"""Universal variant/SNP matrix adapters into canonical polyploid-safe allele dosages (`Plantmatics 2.0`).
+"""Universal variant/SNP matrix adapters into canonical polyploid-safe allele dosages (`Plantmatics`).
 
 Supports VCF/BCF, PLINK (`.ped`/`.map` and binary `.bed`/`.bim`/`.fam`), STRUCTURE / fastSTRUCTURE,
 GenePop, ipyrad `.usnps`, DArTseq (`1-row`/`2-row`/SilicoDArT), and precomputed dosage tables.

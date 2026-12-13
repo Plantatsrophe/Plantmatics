@@ -1,4 +1,4 @@
-"""Cross-platform hardware profiling, tier classification, and live telemetry (`Plantmatics 2.0`).
+"""Cross-platform hardware profiling, tier classification, and live telemetry (`Plantmatics`).
 
 Combines low-level OS probes from `hardware_probes.py` into a cached `HardwareSnapshot`,
 classifies local or HPC machines into four adaptive hardware tiers, reports lightweight

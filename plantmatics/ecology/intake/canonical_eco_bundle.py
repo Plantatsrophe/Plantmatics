@@ -1,4 +1,4 @@
-"""Canonical 5-layer Ecological IR (`EcologicalDatasetBundle`) and global/scenario layer planner (`Plantmatics 2.0`)."""
+"""Canonical 5-layer Ecological IR (`EcologicalDatasetBundle`) and global/scenario layer planner (`Plantmatics`)."""
 
 from __future__ import annotations
 

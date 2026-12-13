@@ -1,4 +1,4 @@
-"""Genus-agnostic sample-to-voucher linking and interactive role/outgroup mapping (`Plantmatics 2.0`)."""
+"""Genus-agnostic sample-to-voucher linking and interactive role/outgroup mapping (`Plantmatics`)."""
 
 from __future__ import annotations
 

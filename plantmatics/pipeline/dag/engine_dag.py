@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cross-platform pure-Python dynamic-denominator DAG orchestrator (`Plantmatics 2.0`).
+"""Cross-platform pure-Python dynamic-denominator DAG orchestrator (`Plantmatics`).
 
 Executes any requested combination of Steps 01 to 07 natively across Linux, macOS,
 and Windows without POSIX Bash dependencies, manages an ephemeral cross-OS Warm-R

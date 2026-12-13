@@ -184,7 +184,7 @@ def build_plantmatics_rocrate(
                 "@id": "./",
                 "@type": "Dataset",
                 "name": study_title,
-                "description": f"Plantmatics 2.0 reproducible vascular-plant study bundle for {target_genus} (run {run_id}).",
+                "description": f"Plantmatics reproducible vascular-plant study bundle for {target_genus} (run {run_id}).",
                 "datePublished": now_iso,
                 "license": "https://opensource.org/licenses/MIT",
                 "author": {"@id": author_id},
