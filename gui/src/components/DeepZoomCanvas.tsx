@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Columns2, Eye, EyeOff, Hand, Link2, Microscope, RotateCcw, Ruler, Scissors, ZoomIn, ZoomOut } from "lucide-react";
+import { ClipboardList, Columns2, Crosshair, Eye, EyeOff, Hand, Link2, Microscope, RotateCcw, Ruler, Scissors, ZoomIn, ZoomOut } from "lucide-react";
 import { tr } from "../i18n/translations";
 import type { LocaleCode, MicroOrganImage, SandboxVoucher } from "../types/plantmatics";
+import { LandmarkBenchDrawer, type BenchTraitEntry, type PlacedLandmark } from "./LandmarkBenchDrawer";
 import {
-  DEFAULT_ORGAN_REGIONS,
   FloatingMicroLoupe,
+  getBauplanOrganConfig,
   NavigatorMinimap,
   OrganQcPopover,
   type OrganRegion,
@@ -14,19 +15,23 @@ import {
 interface DeepZoomCanvasProps {
   voucher: SandboxVoucher;
   holotypeVoucher: SandboxVoucher | null;
+  activeBauplanId?: string;
   locale: LocaleCode;
-  toolMode: "pan" | "caliper" | "mask_qc";
+  toolMode: "pan" | "caliper" | "landmark" | "mask_qc";
   showMask: boolean;
   compareType: boolean;
-  onChangeToolMode: (m: "pan" | "caliper" | "mask_qc") => void;
+  onChangeToolMode: (m: "pan" | "caliper" | "landmark" | "mask_qc") => void;
   onToggleMask: () => void;
   onToggleCompareType: () => void;
   onSaveCaliper: (p1: [number, number], p2: [number, number], knownMm: number, ppm: number) => Promise<void>;
   onExcludeMask: (organId?: string, detail?: string) => Promise<void>;
   onOverrideOrganZone: (organId: string, zone: string) => Promise<void>;
+  onSaveLandmarks?: (landmarks: PlacedLandmark[]) => Promise<void>;
+  onSaveBenchTraits?: (entries: BenchTraitEntry[]) => Promise<void>;
 }
 
 export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
+  const bauplanCfg = getBauplanOrganConfig(props.activeBauplanId);
   const stageRef = useRef<HTMLDivElement>(null);
   const [zoomPct, setZoomPct] = useState(100);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -36,24 +41,29 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
   const [showMicroStrip, setShowMicroStrip] = useState(true);
   const [activeMicro, setActiveMicro] = useState<MicroOrganImage | null>(null);
   const [swapMicroToStage, setSwapMicroToStage] = useState(false);
-  const [organs, setOrgans] = useState<OrganRegion[]>(DEFAULT_ORGAN_REGIONS);
+  const [organs, setOrgans] = useState<OrganRegion[]>(() => bauplanCfg.defaultRegions.map((o) => ({ ...o })));
   const [selectedOrganId, setSelectedOrganId] = useState<string>("");
   const [caliperPts, setCaliperPts] = useState<Array<[number, number]>>([]);
+  const [landmarks, setLandmarks] = useState<PlacedLandmark[]>([]);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<"landmarks" | "bench">("landmarks");
   const [knownMm, setKnownMm] = useState(50);
   const [lastMeasure, setLastMeasure] = useState<string>("");
   const [midBadge, setMidBadge] = useState<string>("");
 
   useEffect(() => {
+    const cfg = getBauplanOrganConfig(props.activeBauplanId);
     setZoomPct(100);
     setPan({ x: 0, y: 0 });
     setCaliperPts([]);
+    setLandmarks([]);
     setLastMeasure("");
     setMidBadge("");
     setSelectedOrganId("");
     setActiveMicro(null);
     setSwapMicroToStage(false);
-    setOrgans(DEFAULT_ORGAN_REGIONS.map((o) => ({ ...o })));
-  }, [props.voucher.catalogNumber]);
+    setOrgans(cfg.defaultRegions.map((o) => ({ ...o })));
+  }, [props.voucher.catalogNumber, props.activeBauplanId]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -103,10 +113,20 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
 
   function handleOverlayClick(e: React.MouseEvent<SVGSVGElement>) {
     setSelectedOrganId("");
-    if (props.toolMode !== "caliper") return;
     const rect = e.currentTarget.getBoundingClientRect();
     const x = Math.round(e.clientX - rect.left);
     const y = Math.round(e.clientY - rect.top);
+    if (props.toolMode === "landmark") {
+      setLandmarks((prev) => {
+        const idx = prev.length + 1;
+        const name = bauplanCfg.defaultLandmarks[idx - 1] || `Landmark ${idx}`;
+        return [...prev, { index: idx, name, x, y }];
+      });
+      setDrawerTab("landmarks");
+      setDrawerOpen(true);
+      return;
+    }
+    if (props.toolMode !== "caliper") return;
     if (caliperPts.length === 0 || caliperPts.length >= 2) {
       setCaliperPts([[x, y]]);
       setLastMeasure("Click second scale endpoint...");
@@ -149,58 +169,43 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
   return (
     <section className="lightbox-stage" aria-label="Dark-Room Herbarium Sheet Lightbox">
       <div className="floating-hud" role="toolbar" aria-label="Lightbox Inspection Tools">
-        <button
-          type="button"
-          className={`chip ${props.toolMode === "pan" ? "active" : ""}`}
-          data-testid="pan-tool-btn"
-          aria-pressed={props.toolMode === "pan"}
-          onClick={() => props.onChangeToolMode("pan")}
-        >
+        <button type="button" className={`chip ${props.toolMode === "pan" ? "active" : ""}`} data-testid="pan-tool-btn" aria-pressed={props.toolMode === "pan"} onClick={() => props.onChangeToolMode("pan")}>
           <Hand size={12} /> Pan
         </button>
-        <button
-          type="button"
-          className={`chip ${props.toolMode === "caliper" ? "active" : ""}`}
-          data-testid="caliper-tool-btn"
-          aria-pressed={props.toolMode === "caliper"}
-          onClick={() => props.onChangeToolMode("caliper")}
-        >
+        <button type="button" className={`chip ${props.toolMode === "caliper" ? "active" : ""}`} data-testid="caliper-tool-btn" aria-pressed={props.toolMode === "caliper"} onClick={() => props.onChangeToolMode("caliper")}>
           <Ruler size={12} /> {tr(props.locale, "caliperTool")}
         </button>
         <button
           type="button"
-          className={`chip ${props.showMask ? "active" : ""}`}
-          data-testid="mask-toggle-btn"
-          aria-pressed={props.showMask}
-          onClick={props.onToggleMask}
+          className={`chip ${props.toolMode === "landmark" ? "active" : ""}`}
+          data-testid="landmark-tool-btn"
+          aria-pressed={props.toolMode === "landmark"}
+          onClick={() => {
+            const next = props.toolMode === "landmark" ? "pan" : "landmark";
+            props.onChangeToolMode(next);
+            if (next === "landmark") { setDrawerTab("landmarks"); setDrawerOpen(true); }
+          }}
         >
+          <Crosshair size={12} /> Landmarks ({landmarks.length})
+        </button>
+        <button
+          type="button"
+          className={`chip ${drawerOpen && drawerTab === "bench" ? "active" : ""}`}
+          data-testid="bench-traits-drawer-btn"
+          onClick={() => { setDrawerTab("bench"); setDrawerOpen((v) => (drawerTab === "bench" ? !v : true)); }}
+        >
+          <ClipboardList size={12} /> Bench Traits
+        </button>
+        <button type="button" className={`chip ${props.showMask ? "active" : ""}`} data-testid="mask-toggle-btn" aria-pressed={props.showMask} onClick={props.onToggleMask}>
           {props.showMask ? <Eye size={12} /> : <EyeOff size={12} />} {tr(props.locale, "maskOverlay")}
         </button>
-        <button
-          type="button"
-          className={`chip ${props.compareType ? "active" : ""}`}
-          data-testid="compare-type-btn"
-          aria-pressed={props.compareType}
-          title="Compare active voucher side-by-side with Holotype (T)"
-          onClick={props.onToggleCompareType}
-        >
+        <button type="button" className={`chip ${props.compareType ? "active" : ""}`} data-testid="compare-type-btn" aria-pressed={props.compareType} title="Compare active voucher side-by-side with Holotype (T)" onClick={props.onToggleCompareType}>
           <Columns2 size={12} /> Compare Type (T)
         </button>
-        <button
-          type="button"
-          className="chip"
-          data-testid="mask-qc-exclude-btn"
-          onClick={() => void props.onExcludeMask(selectedOrganId || "sheet_mask")}
-        >
+        <button type="button" className="chip" data-testid="mask-qc-exclude-btn" onClick={() => void props.onExcludeMask(selectedOrganId || "sheet_mask")}>
           <Scissors size={12} /> Flag Mask
         </button>
-        <button
-          type="button"
-          className={`chip ${showMicroStrip ? "active" : ""}`}
-          data-testid="micro-strip-btn"
-          aria-pressed={showMicroStrip}
-          onClick={() => setShowMicroStrip((v) => !v)}
-        >
+        <button type="button" className={`chip ${showMicroStrip ? "active" : ""}`} data-testid="micro-strip-btn" aria-pressed={showMicroStrip} onClick={() => setShowMicroStrip((v) => !v)}>
           <Microscope size={12} /> Detail ({props.voucher.micro_images.length})
         </button>
       </div>
@@ -209,30 +214,13 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
         <div
           data-testid="caliper-hud"
           style={{
-            position: "absolute",
-            top: 56,
-            left: "50%",
-            transform: "translateX(-50%)",
-            zIndex: 16,
-            background: "rgba(16, 20, 25, 0.94)",
-            border: "1px solid rgba(216, 169, 91, 0.65)",
-            borderRadius: 10,
-            padding: "6px 12px",
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            fontSize: 12,
-            boxShadow: "var(--shadow-floating)",
+            position: "absolute", top: 56, left: "50%", transform: "translateX(-50%)", zIndex: 16,
+            background: "rgba(16, 20, 25, 0.94)", border: "1px solid rgba(216, 169, 91, 0.65)", borderRadius: 10,
+            padding: "6px 12px", display: "flex", alignItems: "center", gap: 8, fontSize: 12, boxShadow: "var(--shadow-floating)",
           }}
         >
           <span>Reference Bar (mm):</span>
-          <input
-            type="number"
-            className="input-ctrl mono-num"
-            style={{ width: 64, padding: "2px 7px" }}
-            value={knownMm}
-            onChange={(e) => setKnownMm(Number(e.target.value) || 50)}
-          />
+          <input type="number" className="input-ctrl mono-num" style={{ width: 64, padding: "2px 7px" }} value={knownMm} onChange={(e) => setKnownMm(Number(e.target.value) || 50)} />
           <span className="mono-num" data-testid="caliper-readout" style={{ color: "var(--accent-type-gold)" }}>
             {lastMeasure || "Click 2 endpoints across the mounted scale bar"}
           </span>
@@ -251,10 +239,8 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
           onPointerLeave={handlePointerUp}
           onDoubleClick={() => applyZoom(50)}
           style={{
-            width: "100%",
-            height: "100%",
-            padding: 18,
-            cursor: props.toolMode === "caliper" ? "crosshair" : dragging ? "grabbing" : "grab",
+            width: "100%", height: "100%", padding: 18,
+            cursor: props.toolMode === "caliper" || props.toolMode === "landmark" ? "crosshair" : dragging ? "grabbing" : "grab",
             userSelect: "none",
           }}
         >
@@ -276,10 +262,10 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
               <svg
                 viewBox="0 0 100 100"
                 preserveAspectRatio="none"
-                style={{ position: "absolute", inset: 12, width: "calc(100% - 24px)", height: "calc(100% - 24px)", pointerEvents: props.toolMode === "caliper" ? "none" : "auto" }}
+                style={{ position: "absolute", inset: 12, width: "calc(100% - 24px)", height: "calc(100% - 24px)", pointerEvents: props.toolMode === "caliper" || props.toolMode === "landmark" ? "none" : "auto" }}
               >
                 {organs.map((org) => {
-                  const col = zoneColor(org.zone);
+                  const col = zoneColor(org.zone, props.activeBauplanId);
                   return (
                     <g
                       key={org.id}
@@ -313,14 +299,18 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
             data-testid="caliper-interactive-layer"
             onClick={handleOverlayClick}
             style={{
-              position: "absolute",
-              inset: 0,
-              width: "100%",
-              height: "100%",
-              pointerEvents: props.toolMode === "caliper" ? "auto" : "none",
-              cursor: props.toolMode === "caliper" ? "crosshair" : "default",
+              position: "absolute", inset: 0, width: "100%", height: "100%",
+              pointerEvents: props.toolMode === "caliper" || props.toolMode === "landmark" ? "auto" : "none",
+              cursor: props.toolMode === "caliper" || props.toolMode === "landmark" ? "crosshair" : "default",
             }}
           >
+            {landmarks.map((lm) => (
+              <g key={lm.index} data-testid={`placed-landmark-${lm.index}`} transform={`translate(${lm.x}, ${lm.y})`}>
+                <circle r="6" fill="rgba(86,180,233,0.28)" stroke="#56B4E9" strokeWidth="1.8" />
+                <circle r="2" fill="#F7E3B8" />
+                <text x="9" y="-5" fill="#F7E3B8" fontSize="10.5" fontWeight="700" fontFamily="monospace">LM{lm.index}</text>
+              </g>
+            ))}
             {vernier && (
               <g data-testid="vernier-caliper-graphic">
                 <line x1={caliperPts[0][0]} y1={caliperPts[0][1]} x2={caliperPts[1][0]} y2={caliperPts[1][1]} stroke="#D8A95B" strokeWidth="2.6" />
@@ -344,6 +334,7 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
           {selectedOrgan && (
             <OrganQcPopover
               organ={selectedOrgan}
+              bauplanId={props.activeBauplanId}
               onToggleExclude={(id) => {
                 setOrgans((prev) => prev.map((o) => (o.id === id ? { ...o, excluded: !o.excluded } : o)));
                 void props.onExcludeMask(id, `${selectedOrgan.label} toggled in lightbox QC`);
@@ -403,17 +394,26 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
         )}
       </div>
 
+      {drawerOpen && (
+        <LandmarkBenchDrawer
+          catalogNumber={props.voucher.catalogNumber}
+          pixelsPerMm={props.voucher.pixels_per_mm}
+          bauplanId={bauplanCfg.bauplanId}
+          defaultLandmarkNames={bauplanCfg.defaultLandmarks}
+          activeTab={drawerTab}
+          landmarks={landmarks}
+          onChangeTab={setDrawerTab}
+          onRenameLandmark={(index, name) => setLandmarks((p) => p.map((lm) => (lm.index === index ? { ...lm, name } : lm)))}
+          onUndoLandmark={() => setLandmarks((p) => p.slice(0, -1))}
+          onClearLandmarks={() => setLandmarks([])}
+          onSaveLandmarks={async () => { if (props.onSaveLandmarks) await props.onSaveLandmarks(landmarks); }}
+          onSaveBenchTraits={async (entries) => { if (props.onSaveBenchTraits) await props.onSaveBenchTraits(entries); }}
+          onClose={() => { setDrawerOpen(false); if (props.toolMode === "landmark") props.onChangeToolMode("pan"); }}
+        />
+      )}
+
       {showMicroStrip && props.voucher.micro_images.length > 0 && (
-        <div
-          style={{
-            display: "flex",
-            gap: 10,
-            padding: "8px 14px",
-            background: "#12161B",
-            borderTop: "1px solid rgba(255,255,255,0.08)",
-            alignItems: "center",
-          }}
-        >
+        <div style={{ display: "flex", gap: 10, padding: "8px 14px", background: "#12161B", borderTop: "1px solid rgba(255,255,255,0.08)", alignItems: "center" }}>
           <span className="muted" style={{ fontSize: 11, fontWeight: 600 }}>Detail Views:</span>
           {props.voucher.micro_images.map((m, idx) => {
             const isSel = activeMicro?.image_uri === m.image_uri;
@@ -422,21 +422,11 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
                 key={idx}
                 type="button"
                 data-testid={`micro-thumb-${idx}`}
-                onClick={() => {
-                  setSelectedOrganId("");
-                  setActiveMicro((cur) => (cur?.image_uri === m.image_uri ? null : m));
-                }}
+                onClick={() => { setSelectedOrganId(""); setActiveMicro((cur) => (cur?.image_uri === m.image_uri ? null : m)); }}
                 style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 9,
-                  background: isSel ? "rgba(216,169,91,0.18)" : "#1A2027",
-                  border: `1px solid ${isSel ? "#D8A95B" : "transparent"}`,
-                  color: "#F0F4F8",
-                  padding: "5px 9px",
-                  borderRadius: 8,
-                  cursor: "pointer",
-                  textAlign: "left",
+                  display: "flex", alignItems: "center", gap: 9, background: isSel ? "rgba(216,169,91,0.18)" : "#1A2027",
+                  border: `1px solid ${isSel ? "#D8A95B" : "transparent"}`, color: "#F0F4F8", padding: "5px 9px",
+                  borderRadius: 8, cursor: "pointer", textAlign: "left",
                 }}
               >
                 <img src={m.image_uri} alt={m.organ} style={{ width: 62, height: 42, borderRadius: 5, objectFit: "cover" }} />
@@ -450,17 +440,7 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
         </div>
       )}
 
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "7px 14px",
-          background: "#0E1115",
-          borderTop: "1px solid rgba(255,255,255,0.07)",
-          fontSize: 11.5,
-        }}
-      >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "7px 14px", background: "#0E1115", borderTop: "1px solid rgba(255,255,255,0.07)", fontSize: 11.5 }}>
         <span className="mono-num">
           {props.voucher.catalogNumber} • {props.voucher.institutionCode} • Scale {props.voucher.pixels_per_mm} px/mm
         </span>

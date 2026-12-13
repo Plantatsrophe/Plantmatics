@@ -146,7 +146,15 @@ class SegmentAndExtractPipeline:
         prep_workers: Optional[int] = None,
         post_workers: Optional[int] = None,
         save_debug_crops: Optional[bool] = None,
+        bauplan_id: Optional[str] = None,
+        byo_traits_csv: Optional[Union[str, Path]] = None,
+        byo_landmarks_tps: Optional[Union[str, Path]] = None,
+        active_plugins: Optional[List[str]] = None,
     ) -> None:
+        self.bauplan_id = bauplan_id
+        self.byo_traits_csv = Path(byo_traits_csv) if byo_traits_csv else None
+        self.byo_landmarks_tps = Path(byo_landmarks_tps) if byo_landmarks_tps else None
+        self.active_plugins = list(active_plugins or [])
         init_segment_pipeline_state(
             self,
             vouchers_csv=vouchers_csv,

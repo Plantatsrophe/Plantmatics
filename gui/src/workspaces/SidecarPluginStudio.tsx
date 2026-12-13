@@ -1,7 +1,10 @@
-import { useState } from "react";
-import { AlertTriangle, CheckCircle2, Cpu, Download, Lock, Package, Search, ShieldCheck, Trash2, XCircle } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertTriangle, BookOpen, CheckCircle2, Cpu, Download, Lock, Package, Search, ShieldCheck, Sparkles, Trash2, XCircle } from "lucide-react";
 import { apiClient } from "../api/client";
+import { visionTrainingApi, type TrainingTutorialStep } from "../api/visionTrainingApi";
 import { GlossaryTip } from "../components/GlossaryTip";
+import { VisionTrainingTutorialModal } from "../components/VisionTrainingTutorialModal";
+import { VisionTrainingWizard } from "../components/VisionTrainingWizard";
 import { tr } from "../i18n/translations";
 import type {
   CommunityPlugin,
@@ -26,6 +29,7 @@ interface SidecarPluginStudioProps {
   activeBauplanId: string;
   curator: CuratorProfile;
   sampleVoucher: SandboxVoucher | null;
+  vouchers?: SandboxVoucher[];
   hubPlugins: CommunityPlugin[];
   downloads: DownloadAsset[];
   studyExportsDir?: string;
@@ -34,6 +38,10 @@ interface SidecarPluginStudioProps {
 }
 
 export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
+  const [studioMode, setStudioMode] = useState<"auditor_hub" | "training_wizard">("auditor_hub");
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [tutorialSteps, setTutorialSteps] = useState<TrainingTutorialStep[]>([]);
+  const [wizardJumpStep, setWizardJumpStep] = useState<number | undefined>(undefined);
   const [organTarget, setOrganTarget] = useState("capitulum_involucre");
   const [boxes, setBoxes] = useState<SidecarBox[]>([
     { id: 1, x: 38, y: 16, w: 18, h: 18, label: "capitulum_involucre" },
@@ -46,6 +54,10 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
   const [auditPct, setAuditPct] = useState(0);
   const [pkgMsg, setPkgMsg] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void visionTrainingApi.getTemplates(props.activeBauplanId).then((r) => setTutorialSteps(r.tutorial_steps)).catch(() => null);
+  }, [props.activeBauplanId]);
 
   async function runAudit(preset: "clean" | "noisy_synthetic") {
     setBusy(true);
@@ -113,6 +125,47 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1380, margin: "0 auto" }}>
+      <div className="panel-card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, padding: "11px 16px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className={`chip ${studioMode === "auditor_hub" ? "active" : ""}`}
+            data-testid="open-auditor-hub-tab-btn"
+            onClick={() => setStudioMode("auditor_hub")}
+          >
+            <ShieldCheck size={12} /> 4-Gate Auditor & Plugin Hub
+          </button>
+          <button
+            type="button"
+            className={`chip ${studioMode === "training_wizard" ? "active" : ""}`}
+            data-testid="open-training-wizard-tab-btn"
+            onClick={() => setStudioMode("training_wizard")}
+          >
+            <Sparkles size={12} /> Guided 5-Step Vision Model Training Studio
+          </button>
+        </div>
+        <button
+          type="button"
+          className="btn"
+          data-testid="start-training-tutorial-btn"
+          style={{ padding: "5px 11px", fontSize: 12 }}
+          onClick={() => setTutorialOpen(true)}
+        >
+          <BookOpen size={13} /> Train Your First Model Tutorial
+        </button>
+      </div>
+
+      {studioMode === "training_wizard" ? (
+        <VisionTrainingWizard
+          activeBauplanId={props.activeBauplanId}
+          curator={props.curator}
+          vouchers={props.vouchers || (props.sampleVoucher ? [props.sampleVoucher] : [])}
+          studyExportsDir={props.studyExportsDir}
+          externalStep={wizardJumpStep}
+          onOpenTutorial={() => setTutorialOpen(true)}
+          onToast={props.onToast}
+        />
+      ) : (
       <div className="grid-golden">
         <section className="panel-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <h2 className="panel-title">
@@ -381,6 +434,17 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
           </div>
         </section>
       </div>
+      )}
+
+      <VisionTrainingTutorialModal
+        open={tutorialOpen}
+        steps={tutorialSteps}
+        onJumpToStep={(wStep) => {
+          setStudioMode("training_wizard");
+          setWizardJumpStep(wStep);
+        }}
+        onClose={() => setTutorialOpen(false)}
+      />
     </div>
   );
 }

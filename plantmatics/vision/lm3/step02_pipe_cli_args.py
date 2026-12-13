@@ -33,6 +33,10 @@ from plantmatics.vision.lm3.step02_lm3_native_runner import (
     stage_voucher_inputs_for_lm3,
     write_plantmatics_lm3_settings_yaml,
 )
+from plantmatics.vision.morphology.step02_bauplan_router import (
+    execute_byo_or_micro_step02,
+    resolve_step02_bauplan_execution_plan,
+)
 from plantmatics.vision.morphology.step02_rosette_organismal_readout import assemble_packera_voucher_readout
 from plantmatics.vision.lm3.step02_pipe_manifest_flush import (
     load_resumption_state,
@@ -231,6 +235,30 @@ def run_segment_pipeline(
     if not pipe.vouchers_csv.exists():
         raise FileNotFoundError(f"Curated vouchers table not found at {pipe.vouchers_csv}")
 
+    taxa_cfg = getattr(getattr(pipe, "config", None), "taxa", None)
+    b_plan = resolve_step02_bauplan_execution_plan(
+        bauplan_id=getattr(pipe, "bauplan_id", None) or (getattr(taxa_cfg, "bauplan_id", None) if taxa_cfg is not None else None),
+        target_genus=getattr(taxa_cfg, "target_genus", None) if taxa_cfg is not None else None,
+        target_family=getattr(taxa_cfg, "target_family", None) if taxa_cfg is not None else None,
+        active_plugins=getattr(pipe, "active_plugins", ()) or (),
+        byo_traits_csv=getattr(pipe, "byo_traits_csv", None),
+        byo_landmarks_tps=getattr(pipe, "byo_landmarks_tps", None),
+    )
+    if b_plan["route_track"] == "byo_passthrough":
+        execute_byo_or_micro_step02(
+            vouchers_csv=pipe.vouchers_csv,
+            output_dir=pipe.output_dir,
+            bauplan_plan=b_plan,
+            db_path=getattr(pipe, "db_path", None),
+            byo_traits_csv=getattr(pipe, "byo_traits_csv", None),
+            byo_landmarks_tps=getattr(pipe, "byo_landmarks_tps", None),
+            active_plugins=b_plan["active_plugins"],
+        )
+        m_p = pipe.tables_dir / "extracted_leaf_manifest.csv"
+        f_p = pipe.tables_dir / "failed_qc_vouchers.csv"
+        pipe.shutdown()
+        return (pd.read_csv(m_p) if m_p.is_file() else pd.DataFrame()), (pd.read_csv(f_p) if f_p.is_file() else pd.DataFrame())
+
     df_vouchers = pd.read_csv(pipe.vouchers_csv)
     if "catalogNumber" not in df_vouchers.columns or "image_path" not in df_vouchers.columns:
         raise KeyError("Vouchers CSV must contain 'catalogNumber' and 'image_path' columns.")
@@ -355,6 +383,10 @@ def build_step02_arg_parser(cfg: Optional[PipelineConfig] = None, cuda_available
     parser.add_argument("--db", type=Path, default=None, help="Optional SQLite database path override.")
     parser.add_argument("--regenerate-figures-only", dest="regenerate_figures_only", action="store_true", default=False, help="Regenerate Step 02 publication figures from existing tables.")
     parser.add_argument("--save-debug-crops", dest="save_debug_crops", action="store_true", default=bool(getattr(cfg_use.segmentation, "save_debug_crops", False)), help="Save per-capitulum RGB debug crop JPEGs.")
+    parser.add_argument("--bauplan", dest="bauplan_id", type=str, default=None, help="Optional Bauplan profile ID override.")
+    parser.add_argument("--byo-traits-csv", dest="byo_traits_csv", type=Path, default=None, help="Optional BYO pre-measured bench traits CSV (bypasses LeafMachine3).")
+    parser.add_argument("--byo-landmarks-tps", dest="byo_landmarks_tps", type=Path, default=None, help="Optional BYO 2D homologous landmarks TPS file (bypasses LeafMachine3).")
+    parser.add_argument("--active-plugin", dest="active_plugins", action="append", default=[], help="Optional active .pmplugin sidecar identifier(s).")
     return parser
 
 
@@ -395,4 +427,8 @@ def run_step02_cli_main(facade_mod: Optional[Any] = None) -> None:
         save_debug_crops=bool(getattr(args, "save_debug_crops", False)),
     )
     pipeline.resume_lm3 = bool(getattr(args, "resume_lm3", False))
+    pipeline.bauplan_id = getattr(args, "bauplan_id", None)
+    pipeline.byo_traits_csv = getattr(args, "byo_traits_csv", None)
+    pipeline.byo_landmarks_tps = getattr(args, "byo_landmarks_tps", None)
+    pipeline.active_plugins = list(getattr(args, "active_plugins", None) or [])
     pipeline.run(limit=args.limit)

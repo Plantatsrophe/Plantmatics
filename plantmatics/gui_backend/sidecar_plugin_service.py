@@ -225,6 +225,8 @@ def build_pmplugin_bundle(
     author_orcid: Optional[str],
     audit_scorecard: Mapping[str, Any],
     onnx_weights_path: Optional[Union[str, Path]] = None,
+    botanical_model_card: Optional[Mapping[str, Any]] = None,
+    custom_trait_schema: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Package a 4-Gate verified Bauplan + sidecar scorecard into a portable `.pmplugin` archive."""
     if not bool(audit_scorecard.get("passed_all_gates")):
@@ -241,6 +243,10 @@ def build_pmplugin_bundle(
         "bauplan_profile.json": json.dumps(prof.to_dict(), indent=2, sort_keys=True).encode("utf-8"),
         "four_gate_scorecard.json": json.dumps(dict(audit_scorecard), indent=2, sort_keys=True).encode("utf-8"),
     }
+    if botanical_model_card:
+        payloads["botanical_model_card.json"] = json.dumps(dict(botanical_model_card), indent=2, sort_keys=True).encode("utf-8")
+    if custom_trait_schema:
+        payloads["custom_trait_schema.json"] = json.dumps(dict(custom_trait_schema), indent=2, sort_keys=True).encode("utf-8")
     if onnx_weights_path and Path(onnx_weights_path).is_file():
         wp = Path(onnx_weights_path)
         payloads[f"weights/{wp.name}"] = wp.read_bytes()
@@ -287,6 +293,8 @@ def inspect_pmplugin_bundle(bundle_path: Union[str, Path]) -> Dict[str, Any]:
                 raise ValueError(f"Invalid .pmplugin bundle: missing '{req}'")
         manifest = json.loads(zf.read("plugin_manifest.json").decode("utf-8"))
         scorecard = json.loads(zf.read("four_gate_scorecard.json").decode("utf-8"))
+        model_card = json.loads(zf.read("botanical_model_card.json").decode("utf-8")) if "botanical_model_card.json" in names else None
+        trait_schema = json.loads(zf.read("custom_trait_schema.json").decode("utf-8")) if "custom_trait_schema.json" in names else None
         mismatches: List[str] = []
         for fname, expected_sha in (manifest.get("checksums_sha256") or {}).items():
             if fname not in names:
@@ -299,6 +307,8 @@ def inspect_pmplugin_bundle(bundle_path: Union[str, Path]) -> Dict[str, Any]:
         "integrity_mismatches": mismatches,
         "manifest": manifest,
         "scorecard": scorecard,
+        "botanical_model_card": model_card,
+        "custom_trait_schema": trait_schema,
     }
 
 

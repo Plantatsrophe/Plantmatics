@@ -386,7 +386,7 @@ export function App() {
           )}
 
           {workspace === "specimen_bench_3col" && (
-            <SpecimenBench vouchers={vouchers} activeGenus={activeGenus} curator={curator} selectedCatalog={selectedCatalog} verifiedCatalogs={verifiedCatalogs} autoAdvance={autoAdvance} locale={locale} isLiveStudy={isLiveStudy} activeStudyName={activeStudy?.name} onOpenHarvester={() => setWorkspace("voucher_harvester")} onOpenComposer={() => setWorkspace("composer")} onOpenWelcome={() => setWorkspace("welcome_hub")} onSelectCatalog={setSelectedCatalog} onToggleAutoAdvance={() => setSession((p) => ({ ...p, autoAdvance: !p.autoAdvance }))} onOpenHistory={() => setModals((m) => ({ ...m, history: true }))} onPrintSlip={handlePrintSlip} onCuratorialAction={handleCuratorialAction} onJumpToPlot={() => setWorkspace("triage_maps")} onOpenCuratorSettings={() => openSettingsAt("curator")} />
+            <SpecimenBench vouchers={vouchers} activeGenus={activeGenus} activeBauplanId={activeBauplanId} curator={curator} selectedCatalog={selectedCatalog} verifiedCatalogs={verifiedCatalogs} autoAdvance={autoAdvance} locale={locale} isLiveStudy={isLiveStudy} activeStudyName={activeStudy?.name} onOpenHarvester={() => setWorkspace("voucher_harvester")} onOpenComposer={() => setWorkspace("composer")} onOpenWelcome={() => setWorkspace("welcome_hub")} onSelectCatalog={setSelectedCatalog} onToggleAutoAdvance={() => setSession((p) => ({ ...p, autoAdvance: !p.autoAdvance }))} onOpenHistory={() => setModals((m) => ({ ...m, history: true }))} onPrintSlip={handlePrintSlip} onCuratorialAction={handleCuratorialAction} onJumpToPlot={() => setWorkspace("triage_maps")} onOpenCuratorSettings={() => openSettingsAt("curator")} />
           )}
 
           {workspace === "morphometrics_studio" && (
@@ -431,6 +431,7 @@ export function App() {
               activeBauplanId={activeBauplanId}
               curator={curator}
               sampleVoucher={vouchers[0] || null}
+              vouchers={vouchers}
               hubPlugins={hubPlugins}
               downloads={install.downloads}
               studyExportsDir={activeStudy?.exports_dir}

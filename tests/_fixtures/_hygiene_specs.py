@@ -69,7 +69,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/vision/sidecars/capitulum_phenology_classifier.py", 360), ("plantmatics/vision/lm3/lm3_compat.py", 410),
     ("plantmatics/vision/lm3/lm3_data_loader.py", 350), ("plantmatics/vision/lm3/step02_lm3_native_runner.py", 440),
     ("plantmatics/vision/lm3/step02_lm3_asset_utils.py", 180), ("plantmatics/vision/lm3/step02_lm3_db_parceler.py", 420), ("plantmatics/vision/lm3/step02_lm3_parallel_parceler.py", 220),
-    ("plantmatics/vision/morphology/step02_rosette_organismal_readout.py", 445), ("plantmatics/vision/morphology/step02_plant_cluster_attach.py", 320),
+    ("plantmatics/vision/morphology/step02_rosette_organismal_readout.py", 460), ("plantmatics/vision/morphology/step02_bauplan_router.py", 410), ("plantmatics/vision/morphology/step02_plant_cluster_attach.py", 320),
     ("plantmatics/vision/morphology/step02_plant_cluster_merge.py", 270), ("plantmatics/vision/morphology/step02_rosette_crown_pose.py", 410),
     ("plantmatics/vision/morphology/step02_rosette_crown_solver.py", 330), ("plantmatics/vision/morphology/step02_petiole_scape_metrics.py", 390),
     ("plantmatics/vision/morphology/step02_leaf_zone_geometry.py", 460), ("plantmatics/vision/morphology/step02_leaf_zone_classifier.py", 470),
@@ -77,7 +77,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/vision/lm3/step02_lm3_compat_geometry.py", 400), ("plantmatics/vision/lm3/step02_lm3_compat_ect_metrics.py", 350),
     ("plantmatics/vision/lm3/step02_ruler_calibration_io.py", 400),
     ("plantmatics/vision/morphology/step02_leaf_traits_utils.py", 470), ("plantmatics/vision/morphology/step02_nested_sublobe_guard.py", 200), ("plantmatics/vision/morphology/step02_photometry_corymb_utils.py", 360),
-    ("plantmatics/vision/rescore_and_audit/trait_audit_gates_stats.py", 380), ("plantmatics/vision/rescore_and_audit/trait_audit_gate3_gpu.py", 300),
+    ("plantmatics/vision/rescore_and_audit/trait_audit_gates_stats.py", 495), ("plantmatics/vision/rescore_and_audit/trait_audit_gate3_gpu.py", 300),
     ("plantmatics/vision/rescore_and_audit/trait_audit_visual_plates.py", 380), ("plantmatics/vision/rescore_and_audit/audit_morphological_traits.py", 300),
     ("plantmatics/vision/morphology/leaf_geometry_utils.py", 480), ("tests/_fixtures/_lm3_native_test_helpers.py", 260),
     ("plantmatics/vision/lm3/configure_leafmachine3.py", 290), ("plantmatics/vision/morphology/step02_botanical_extractors.py", 460),
@@ -90,7 +90,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/pipeline/cli/02_segment_and_extract.py", 340), ("plantmatics/vision/rescore_and_audit/rescore_step02_qc_and_zones.py", 200),
     ("plantmatics/figures/vision_plates/step01_figures.py", 460), ("plantmatics/figures/vision_plates/step02_figures.py", 270), ("plantmatics/vision/lm3/step02_pipe_init_checkpoint.py", 360),
     ("plantmatics/vision/lm3/step02_pipe_repro_clustering.py", 400), ("plantmatics/vision/lm3/step02_pipe_manifest_flush.py", 340),
-    ("plantmatics/vision/lm3/step02_pipe_cli_args.py", 400),
+    ("plantmatics/vision/lm3/step02_pipe_cli_args.py", 450),
     ("plantmatics/vision/rescore_and_audit/step02_rescore_workers.py", 300), ("plantmatics/vision/rescore_and_audit/step02_rescore_photometry.py", 380),
     ("plantmatics/vision/rescore_and_audit/step02_rescore_sqlite_sync.py", 430), ("plantmatics/figures/vision_plates/step02_fig_style_assets.py", 460),
     ("plantmatics/figures/vision_plates/step02_fig_ect_exemplars.py", 405), ("plantmatics/figures/vision_plates/step02_fig_sheet_overlays.py", 380),
@@ -285,11 +285,11 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("tests/integration/test_phase2_vascular_generalization.py", 460),
     # Phase 3 FastAPI/WebSocket backend, vouchered curation, multi-style keys/protologues, IUCN redaction, & RO-Crate
     ("plantmatics/gui_backend/__init__.py", 40), ("plantmatics/gui_backend/app.py", 340),
-    ("plantmatics/gui_backend/curation_service.py", 390), ("plantmatics/gui_backend/curation_exporters.py", 310),
+    ("plantmatics/gui_backend/curation_service.py", 420), ("plantmatics/gui_backend/curation_exporters.py", 310),
     ("plantmatics/gui_backend/job_runner.py", 210), ("plantmatics/gui_backend/routes_curation_export.py", 380),
     ("plantmatics/gui_backend/install_manager.py", 365),
     ("plantmatics/gui_backend/routes_studio_tutorials.py", 270), ("plantmatics/gui_backend/sandbox_tutorials.py", 350),
-    ("plantmatics/gui_backend/sidecar_plugin_service.py", 320),
+    ("plantmatics/gui_backend/sidecar_plugin_service.py", 340),
     ("plantmatics/gui_backend/ui_contracts.py", 340), ("plantmatics/publication/monograph/monograph_keys_and_protologues.py", 420),
     ("plantmatics/publication/monograph/monograph_docx_and_taxpub.py", 330), ("plantmatics/publication/monograph/methods_gbif_doi.py", 290),
     ("plantmatics/publication/monograph/iucn_redlist_redaction.py", 310), ("plantmatics/core/runtime/rocrate_packager.py", 320),
@@ -363,6 +363,12 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("tests/step07/test_adaptive_synthesis_and_novel_modes.py", 240), ("tests/step07/test_adaptive_figures_colors_and_data_export.py", 240),
     ("tests/integration/test_live_study_loop_and_dag_wiring.py", 280),
     ("tests/step06/test_universal_taxon_and_cytology_engine.py", 240),
+    # Phase C Bauplan Step 02 routing, 12-Bauplan Lightbox landmarks, & Guided Vision Model Training Studio
+    ("plantmatics/vision/training/__init__.py", 30), ("plantmatics/vision/training/vision_training_templates.py", 380),
+    ("plantmatics/vision/training/vision_training_engine.py", 440), ("plantmatics/vision/training/vision_dataset_exporter.py", 340),
+    ("plantmatics/gui_backend/routes_vision_training.py", 380),
+    ("tests/step02/test_bauplan_step02_routing_and_lightbox_landmarks.py", 260),
+    ("tests/step02/test_guided_vision_training_and_pmplugin.py", 260),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (

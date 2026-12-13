@@ -376,3 +376,111 @@ def run_gate4_fna_positive_controls(df: pd.DataFrame) -> pd.DataFrame:
         out["fna_bh_q"] = q_vals
     return out
 
+
+_DYNAMIC_SKIP_COLS = frozenset({
+    "catalognumber", "plant_individual_id", "leaf_id", "species_standardized",
+    "scientificname", "institutioncode", "decimallatitude", "decimallongitude",
+    "collection_year", "year", "month", "day", "pixels_per_mm", "is_calibrated_mm",
+    "efa_qc_pass", "ect_qc_pass", "bbox_x1", "bbox_y1", "bbox_x2", "bbox_y2",
+    "detector_class_id", "is_primary_duplicate", "duplicate_count",
+})
+
+
+def audit_dynamic_study_traits(
+    df: pd.DataFrame,
+    *,
+    trait_columns: Optional[Sequence[str]] = None,
+    species_col: str = "species_standardized",
+    specimen_col: str = "catalogNumber",
+    scale_col: str = "pixels_per_mm",
+) -> Dict[str, Any]:
+    """Run genus-agnostic 4-Gate Trait Validity Audit across any study's trait columns."""
+    if df is None or df.empty:
+        return {"n_rows": 0, "n_traits_audited": 0, "n_passed": 0, "traits": []}
+    if trait_columns is not None:
+        cand_cols = [str(c) for c in trait_columns if str(c) in df.columns]
+    else:
+        cand_cols = [
+            str(c) for c in df.columns
+            if str(c).lower() not in _DYNAMIC_SKIP_COLS and pd.api.types.is_numeric_dtype(df[c])
+        ]
+    results: List[Dict[str, Any]] = []
+    log_ppm = (
+        np.log(pd.to_numeric(df[scale_col], errors="coerce").clip(lower=1.0))
+        if scale_col in df.columns else pd.Series(np.nan, index=df.index)
+    )
+    for col in cand_cols:
+        vals = pd.to_numeric(df[col], errors="coerce")
+        valid_mask = vals.notna() & np.isfinite(vals)
+        n_obs = int(valid_mask.sum())
+        if n_obs < 6:
+            continue
+        sub_vals = vals[valid_mask].to_numpy(dtype=float)
+        if float(np.std(sub_vals)) < 1e-9:
+            continue
+        # Gate 1: Within-specimen repeatability (ICC when replicates exist, else coverage floor)
+        icc_val = np.nan
+        if specimen_col in df.columns:
+            rep = df.loc[valid_mask, [specimen_col]].copy()
+            rep["_v"] = sub_vals
+            multi = rep.groupby(specimen_col).filter(lambda g: len(g) >= 2)
+            if multi[specimen_col].nunique() >= 3:
+                groups = [g["_v"].to_numpy(dtype=float) for _, g in multi.groupby(specimen_col)]
+                k_bar = float(np.mean([len(g) for g in groups]))
+                grand = float(np.mean(multi["_v"]))
+                ss_b = sum(len(g) * (float(np.mean(g)) - grand) ** 2 for g in groups)
+                ss_w = sum(float(np.sum((g - float(np.mean(g))) ** 2)) for g in groups)
+                ms_b = ss_b / max(1.0, len(groups) - 1.0)
+                ms_w = ss_w / max(1.0, len(multi) - len(groups))
+                icc_val = max(0.0, min(1.0, (ms_b - ms_w) / max(1e-9, ms_b + (k_bar - 1.0) * ms_w)))
+        coverage = n_obs / max(1, len(df))
+        g1_pass = bool((np.isfinite(icc_val) and icc_val >= 0.50) or (not np.isfinite(icc_val) and coverage >= 0.70))
+        # Gate 2: Range & extreme-outlier sanity (IQR-fence outlier rate <= 15%)
+        q25, q75 = float(np.percentile(sub_vals, 25)), float(np.percentile(sub_vals, 75))
+        iqr = max(1e-9, q75 - q25)
+        out_rate = float(np.mean((sub_vals < q25 - 3.0 * iqr) | (sub_vals > q75 + 3.0 * iqr)))
+        g2_pass = bool(out_rate <= 0.15)
+        # Gate 3: Between-taxon biological signal (Kruskal-Wallis eta^2 across any species present)
+        kw_eta2, kw_p = np.nan, np.nan
+        if species_col in df.columns:
+            sp_df = pd.DataFrame({"sp": df.loc[valid_mask, species_col].astype(str), "v": sub_vals})
+            vc = sp_df["sp"].value_counts()
+            keep_sp = vc[vc >= 3].index
+            if len(keep_sp) >= 2:
+                sp_sub = sp_df[sp_df["sp"].isin(keep_sp)]
+                grps = [g["v"].to_numpy(dtype=float) for _, g in sp_sub.groupby("sp")]
+                h_stat, p_val = stats.kruskal(*grps)
+                kw_eta2 = max(0.0, (float(h_stat) - len(grps) + 1.0) / max(1.0, len(sp_sub) - len(grps)))
+                kw_p = float(p_val)
+        g3_pass = bool(not np.isfinite(kw_eta2) or kw_eta2 >= 0.05)
+        # Gate 4: Scale/DPI invariance (|Spearman rho| vs log(pixels_per_mm) <= 0.35)
+        dpi_rho = np.nan
+        both_m = valid_mask & log_ppm.notna() & np.isfinite(log_ppm)
+        if int(both_m.sum()) >= 6 and float(np.std(log_ppm[both_m])) > 1e-6:
+            r_res = stats.spearmanr(vals[both_m], log_ppm[both_m])
+            dpi_rho = float(r_res.statistic) if np.isfinite(r_res.statistic) else 0.0
+        g4_pass = bool(not np.isfinite(dpi_rho) or abs(dpi_rho) <= 0.35)
+        passed = bool(g1_pass and g2_pass and g3_pass and g4_pass)
+        results.append({
+            "trait_name": col,
+            "n_obs": n_obs,
+            "coverage": round(coverage, 4),
+            "gate1_icc": round(float(icc_val), 4) if np.isfinite(icc_val) else None,
+            "gate1_pass": g1_pass,
+            "gate2_extreme_outlier_rate": round(out_rate, 4),
+            "gate2_pass": g2_pass,
+            "gate3_kw_eta2": round(float(kw_eta2), 4) if np.isfinite(kw_eta2) else None,
+            "gate3_kw_p": signif_f(kw_p) if np.isfinite(kw_p) else None,
+            "gate3_pass": g3_pass,
+            "gate4_dpi_spearman_r": round(float(dpi_rho), 4) if np.isfinite(dpi_rho) else None,
+            "gate4_pass": g4_pass,
+            "passed_all_gates": passed,
+        })
+    return {
+        "n_rows": int(len(df)),
+        "n_traits_audited": len(results),
+        "n_passed": sum(1 for r in results if r["passed_all_gates"]),
+        "traits": results,
+    }
+
+

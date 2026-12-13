@@ -24,9 +24,14 @@ from plantmatics.core.db.store.db import (
     ensure_v2_curation_and_micro_schema,
     fetch_curatorial_actions,
     get_db_connection,
+    upsert_tabular_organ_measurements,
     upsert_vouchers_records,
 )
-from plantmatics.vision.sidecars.step02_micro_organ_pipeline import calibrate_pixels_per_mm_from_caliper
+from plantmatics.vision.morphology.step02_bauplan_router import write_tps_landmarks_file
+from plantmatics.vision.sidecars.step02_micro_organ_pipeline import (
+    calibrate_pixels_per_mm_from_caliper,
+    sanitize_trait_col_name,
+)
 
 Image.MAX_IMAGE_PIXELS = None
 
@@ -303,6 +308,59 @@ def record_curatorial_action_safe(
                                 (float(ppm), cat),
                             )
                             mutated_rows += int(cur.rowcount or 0)
+                elif act == "SAVE_2D_LANDMARKS" and isinstance(new_value, Mapping):
+                    lms = list(new_value.get("landmarks") or [])
+                    ppm_lm = float(new_value.get("pixels_per_mm") or 0.0)
+                    scale_mm = (1.0 / ppm_lm) if ppm_lm > 0.0 else 1.0
+                    tab_rows = []
+                    for idx_lm, lm in enumerate(lms, start=1):
+                        if not isinstance(lm, Mapping):
+                            continue
+                        lx, ly = float(lm.get("x", 0.0)), float(lm.get("y", 0.0))
+                        nm = sanitize_trait_col_name(str(lm.get("name") or f"lm{idx_lm:02d}"))
+                        for axis, val in (("x", lx * scale_mm), ("y", ly * scale_mm)):
+                            tab_rows.append({
+                                "catalogNumber": cat, "plant_individual_id": int(plant_individual_id),
+                                "trait_name": f"lm{idx_lm:02d}_{nm}_{axis}", "trait_value": round(val, 4),
+                                "trait_unit": "mm" if ppm_lm > 0.0 else "px", "organ_class": "landmark_2d",
+                                "measurement_method": "gui_lightbox_2d_clicker", "mfa_block_name": "Landmark_GPA",
+                                "curator_orcid": curator_orcid, "qc_status": "PASS",
+                            })
+                    if tab_rows:
+                        upsert_tabular_organ_measurements(conn, tab_rows)
+                        mutated_rows += len(tab_rows)
+                    tps_dir = Path(db_path).resolve().parent / "exports"
+                    safe_cat = re.sub(r"[^A-Za-z0-9._-]+", "_", cat)
+                    write_tps_landmarks_file(
+                        [{"catalogNumber": cat, "landmarks": lms, "scale_mm_per_px": scale_mm}],
+                        tps_dir / f"landmarks_{safe_cat}.tps",
+                    )
+                elif act == "SAVE_BENCH_TRAITS" and isinstance(new_value, Mapping):
+                    entries = list(new_value.get("traits") or [])
+                    tab_rows = []
+                    for ent in entries:
+                        if not isinstance(ent, Mapping):
+                            continue
+                        t_slug = sanitize_trait_col_name(str(ent.get("name") or ""))
+                        if not t_slug or t_slug == "unnamed_trait":
+                            continue
+                        raw_val = ent.get("value")
+                        unit_s = str(ent.get("unit") or "state").strip()
+                        org_s = str(ent.get("organ") or "bench_organ").strip()
+                        try:
+                            num_val = float(raw_val)
+                        except (TypeError, ValueError):
+                            num_val = float(ent.get("state_index", 0.0))
+                        tab_rows.append({
+                            "catalogNumber": cat, "plant_individual_id": int(plant_individual_id),
+                            "trait_name": f"bench_{t_slug}", "trait_value": num_val, "trait_unit": unit_s,
+                            "organ_class": org_s, "measurement_method": "gui_bench_drawer",
+                            "mfa_block_name": "Bench_Anatomy", "source_file": str(ent.get("state_label") or raw_val or ""),
+                            "curator_orcid": curator_orcid, "qc_status": "PASS",
+                        })
+                    if tab_rows:
+                        upsert_tabular_organ_measurements(conn, tab_rows)
+                        mutated_rows += len(tab_rows)
 
             action_id = append_curatorial_action(
                 conn,

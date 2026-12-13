@@ -10,6 +10,10 @@ import cv2
 import numpy as np
 
 from plantmatics.core.config.bauplan_registry import resolve_bauplan_profile
+from plantmatics.vision.morphology.step02_bauplan_router import (
+    empty_non_asteraceae_repro_ctx,
+    resolve_step02_bauplan_execution_plan,
+)
 from plantmatics.harvest.intake.step01_herbarium_sheet_gate import evaluate_herbarium_sheet_gate
 from plantmatics.vision.sidecars.capitulum_phenology_classifier import classify_voucher_phenology
 from plantmatics.vision.morphology.leaf_geometry_utils import (
@@ -112,8 +116,19 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
     paper_lab_ref = estimate_sheet_paper_cie_l_ref_and_ab(img_bgr)
     paper_l_ref = float(paper_lab_ref[0])
 
-    repro_ctx = route_capitula_phenology(
-        pipe, cat, img_bgr, sheet_h, sheet_w, sheet_parcel["capitulum_detections"], pixels_per_mm, is_calibrated_mm
+    taxa_cfg = getattr(getattr(pipe, "config", None), "taxa", None)
+    bauplan_plan = resolve_step02_bauplan_execution_plan(
+        bauplan_id=getattr(pipe, "bauplan_id", None) or (getattr(taxa_cfg, "bauplan_id", None) if taxa_cfg is not None else None),
+        target_genus=getattr(taxa_cfg, "target_genus", None) if taxa_cfg is not None else None,
+        target_family=getattr(taxa_cfg, "target_family", None) if taxa_cfg is not None else None,
+    )
+    bauplan = resolve_bauplan_profile(bauplan_id=bauplan_plan["bauplan_id"])
+    repro_ctx = (
+        route_capitula_phenology(
+            pipe, cat, img_bgr, sheet_h, sheet_w, sheet_parcel["capitulum_detections"], pixels_per_mm, is_calibrated_mm
+        )
+        if bauplan_plan["run_asteraceae_capitula"]
+        else empty_non_asteraceae_repro_ctx(cat)
     )
     parceled_leaves = list(sheet_parcel["parceled_leaves"])
     if not parceled_leaves:
@@ -258,12 +273,16 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
     repro_summary["scape_to_basal_leaf_ratio"] = pet_scape.get("scape_to_basal_leaf_ratio", np.nan)
     repro_summary["is_bent_stem"] = bool(pet_scape.get("is_bent_stem", False))
 
-    leaf_zones = classify_leaf_zone_anatomical(
-        pose_inputs, crowns_by_pid=crowns_by_pid if isinstance(crowns_by_pid, dict) else None,
-        rosette_centroids_by_pid=rosette_centroids, basal_stats_by_pid=basal_stats,
-        capitula_detections=cap_boxes_all, root_boxes=sheet_parcel["root_detections"],
-        is_bent_stem=bool(repro_summary["is_bent_stem"]), sheet_shape=(sheet_h, sheet_w), specimen_mask=spec_mask_sheet,
-    ) if pose_inputs else {}
+    if bauplan_plan["run_rosette_crown"] and pose_inputs:
+        leaf_zones = classify_leaf_zone_anatomical(
+            pose_inputs, crowns_by_pid=crowns_by_pid if isinstance(crowns_by_pid, dict) else None,
+            rosette_centroids_by_pid=rosette_centroids, basal_stats_by_pid=basal_stats,
+            capitula_detections=cap_boxes_all, root_boxes=sheet_parcel["root_detections"],
+            is_bent_stem=bool(repro_summary["is_bent_stem"]), sheet_shape=(sheet_h, sheet_w), specimen_mask=spec_mask_sheet,
+        )
+    else:
+        d_zone = str(bauplan_plan["default_leaf_zone"])
+        leaf_zones = {int(p_in["leaf_id"]): {"leaf_zone": d_zone, "leaf_zone_confidence": 1.0, "dist_from_crown_norm": np.nan} for p_in in pose_inputs}
     has_cauline = False
     for p_in in pose_inputs:
         lz = str((leaf_zones.get(int(p_in["leaf_id"])) or {}).get("leaf_zone", "basal") or "basal").lower()
@@ -278,15 +297,9 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
         )
         repro_summary["scape_to_basal_leaf_ratio"] = pet_scape.get("scape_to_basal_leaf_ratio", np.nan)
 
-    taxa_cfg = getattr(getattr(pipe, "config", None), "taxa", None)
-    bauplan = resolve_bauplan_profile(
-        bauplan_id=getattr(taxa_cfg, "bauplan_id", None) if taxa_cfg is not None else None,
-        target_genus=getattr(taxa_cfg, "target_genus", None) if taxa_cfg is not None else None,
-        target_family=getattr(taxa_cfg, "target_family", None) if taxa_cfg is not None else None,
-    )
     by_plant_pet = {int(k): dict(v) for k, v in (pet_scape.get("by_plant") or {}).items() if isinstance(v, dict)}
     per_leaf_pet = {int(r["leaf_id"]): r for r in (pet_scape.get("leaf_metrics") or []) if isinstance(r, dict) and r.get("leaf_id") is not None}
-    if bauplan.vision_routing.enable_stem_field_sidecar and not bauplan.vision_routing.allow_cut_branch_sheets:
+    if bauplan_plan["run_stem_field"]:
         resolve_sheet_stem_heights_and_zones(
             img_bgr, spec_mask_sheet, sheet_has_plant_fg, sheet_parcel.get("root_detections_conf") or sheet_parcel["root_detections"],
             cap_boxes_all, by_plant_pet, crowns_by_pid if isinstance(crowns_by_pid, dict) else {}, repro_summary,
@@ -311,9 +324,13 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
             r_sub["plant_height_cm"] = p_sub.get("plant_height_cm", np.nan)
             r_sub["scape_to_basal_leaf_ratio"] = p_sub.get("scape_to_basal_leaf_ratio", np.nan)
             r_sub["is_bent_stem"] = bool(p_sub.get("is_bent_stem", False))
-        ph_sub = dict(classify_voucher_phenology(
-            cat, [it["head_pheno"] for it in p_caps if it.get("head_pheno") is not None], min_anthesis_heads_for_flowering=pheno_params["min_anth_heads"]
-        ))
+        ph_sub = (
+            dict(classify_voucher_phenology(
+                cat, [it["head_pheno"] for it in p_caps if it.get("head_pheno") is not None], min_anthesis_heads_for_flowering=pheno_params["min_anth_heads"]
+            ))
+            if bauplan_plan["run_asteraceae_capitula"]
+            else dict(repro_ctx["pheno_rec"])
+        )
         ph_sub["plant_individual_id"], ph_sub["corymb_head_count_est"] = int(pid_r), int(sub_ex)
         ph_sub["total_capitula"] = int(ph_sub.get("total_capitula", 0)) + int(sub_ex)
         ph_sub.setdefault("radiate_head_fraction", np.nan)
@@ -400,7 +417,7 @@ def assemble_packera_voucher_readout(pipe: Any, sheet_parcel: Dict[str, Any]) ->
             "involucre_height_px": p_rep["involucre_height_px"], "involucre_width_px": p_rep["involucre_width_px"],
             "involucre_height_mm": p_rep["involucre_height_mm"], "involucre_width_mm": p_rep["involucre_width_mm"],
             "AR_inv": p_rep["AR_inv"],
-            "leaf_zone": "cauline" if (is_calibrated_mm and np.isfinite(bl_mm) and 0.0 < float(bl_mm) < 6.0) else str(lz_info.get("leaf_zone", "basal") or "basal"),
+            "leaf_zone": ("cauline" if (bauplan_plan["run_rosette_crown"] and is_calibrated_mm and np.isfinite(bl_mm) and 0.0 < float(bl_mm) < 6.0) else str(lz_info.get("leaf_zone", bauplan_plan["default_leaf_zone"]) or bauplan_plan["default_leaf_zone"])),
             "leaf_zone_confidence": round(max(float(lz_info["leaf_zone_confidence"]), 0.85), 4) if (is_calibrated_mm and np.isfinite(bl_mm) and 0.0 < float(bl_mm) < 6.0 and lz_info.get("leaf_zone_confidence") is not None and np.isfinite(lz_info["leaf_zone_confidence"])) else (0.85 if (is_calibrated_mm and np.isfinite(bl_mm) and 0.0 < float(bl_mm) < 6.0) else (round(float(lz_info["leaf_zone_confidence"]), 4) if lz_info.get("leaf_zone_confidence") is not None and np.isfinite(lz_info["leaf_zone_confidence"]) else np.nan)),
             "dist_from_crown_norm": round(float(lz_info["dist_from_crown_norm"]), 4) if lz_info.get("dist_from_crown_norm") is not None and np.isfinite(lz_info["dist_from_crown_norm"]) else np.nan,
             "cy_rel_plant_bbox": round(float(rel_y_map.get(inst.leaf_id, np.nan)), 4),

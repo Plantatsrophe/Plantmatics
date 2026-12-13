@@ -8,6 +8,7 @@ import type { CuratorProfile, LocaleCode, SandboxVoucher } from "../types/plantm
 interface SpecimenBenchProps {
   vouchers: SandboxVoucher[];
   activeGenus: string;
+  activeBauplanId?: string;
   curator: CuratorProfile;
   selectedCatalog: string;
   verifiedCatalogs: string[];
@@ -37,7 +38,7 @@ export function SpecimenBench(props: SpecimenBenchProps) {
   const [filter, setFilter] = useState<"all" | "misid" | "types" | "micro">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<"default" | "misid" | "taxon" | "institution">("default");
-  const [toolMode, setToolMode] = useState<"pan" | "caliper" | "mask_qc">("pan");
+  const [toolMode, setToolMode] = useState<"pan" | "caliper" | "landmark" | "mask_qc">("pan");
   const [showMask, setShowMask] = useState(true);
   const [compareType, setCompareType] = useState(false);
 
@@ -237,6 +238,7 @@ export function SpecimenBench(props: SpecimenBenchProps) {
       <DeepZoomCanvas
         voucher={active}
         holotypeVoucher={holotypeVoucher}
+        activeBauplanId={props.activeBauplanId}
         locale={props.locale}
         toolMode={toolMode}
         showMask={showMask}
@@ -267,6 +269,27 @@ export function SpecimenBench(props: SpecimenBenchProps) {
             action_type: "ORGAN_ZONE_OVERRIDE",
             new_value: { organ_id: organId, leaf_zone: zone },
             rationale: `Curator assigned ${organId} to ${zone} zone.`,
+          });
+        }}
+        onSaveLandmarks={async (landmarks) => {
+          await props.onCuratorialAction({
+            catalogNumber: active.catalogNumber,
+            action_type: "SAVE_2D_LANDMARKS",
+            new_value: { landmarks, pixels_per_mm: active.pixels_per_mm, bauplan_id: props.activeBauplanId || "herb_rosette_cauline" },
+            rationale: `Saved ${landmarks.length} homologous 2D landmarks (.tps + Study DB).`,
+          });
+        }}
+        onSaveBenchTraits={async (traits) => {
+          await props.onCuratorialAction({
+            catalogNumber: active.catalogNumber,
+            action_type: "SAVE_BENCH_TRAITS",
+            new_value: {
+              traits: traits.map((t, idx) => ({
+                name: t.name, value: t.value, unit: t.unit, organ: t.organ,
+                state_label: t.kind === "discrete" ? t.value : undefined, state_index: idx,
+              })),
+            },
+            rationale: `Saved ${traits.length} manual bench/micrometer trait(s).`,
           });
         }}
       />
