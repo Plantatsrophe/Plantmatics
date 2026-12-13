@@ -45,7 +45,8 @@ isTRUE_vec <- function(x) { !is.na(x) & as.logical(x) }
     if (cl %in% mm_c) v_all[!is_cal] <- NA_real_
     v0 <- v_all[idx_par]; v0 <- v0[is.finite(v0)]
     v1 <- v_all[idx_anc]; v1 <- v1[is.finite(v1)]
-    if (length(v0) < max(4L, ceiling(0.35 * n0)) || length(v1) < max(2L, ceiling(0.50 * n1))) next
+    min_v1 <- if (n1 == 1L) 1L else max(2L, ceiling(0.50 * n1))
+    if (length(v0) < max(4L, ceiling(0.35 * n0)) || length(v1) < min_v1) next
     sc0 <- max(1.4826 * stats::mad(v0, constant = 1.0), stats::sd(v0), 0.0, na.rm = TRUE)
     if (!is.finite(sc0) || sc0 <= 1e-6) next
     d_rob <- abs(stats::median(v1) - stats::median(v0)) / sc0
