@@ -179,6 +179,8 @@ def ensure_v2_curation_and_micro_schema(conn: sqlite3.Connection) -> None:
         conn.executescript(_CANONICAL_TAXON_SYNC_VIEWS_DDL)
     from plantmatics.core.db.schema.db_v2_bauplan_bench_schema import ensure_v2_bauplan_and_bench_schema
     ensure_v2_bauplan_and_bench_schema(conn)
+    from plantmatics.core.db.store.db_type_designations import ensure_taxon_type_designations_schema
+    ensure_taxon_type_designations_schema(conn)
 
 
 def _utc_now_iso() -> str:

@@ -3,7 +3,7 @@ import { DownloadCloud, FolderOpen, Play, Search } from "lucide-react";
 import { DeepZoomCanvas } from "../components/DeepZoomCanvas";
 import { EvidenceInspector } from "../components/EvidenceInspector";
 import { tr } from "../i18n/translations";
-import type { CuratorProfile, LocaleCode, SandboxVoucher } from "../types/plantmatics";
+import type { CuratorProfile, LocaleCode, SandboxVoucher, TypeModalRequest } from "../types/plantmatics";
 
 interface SpecimenBenchProps {
   vouchers: SandboxVoucher[];
@@ -32,6 +32,7 @@ interface SpecimenBenchProps {
   onOpenHarvester?: () => void;
   onOpenComposer?: () => void;
   onOpenWelcome?: () => void;
+  onOpenTypeModal?: (req: TypeModalRequest) => void;
 }
 
 export function SpecimenBench(props: SpecimenBenchProps) {
@@ -262,7 +263,7 @@ export function SpecimenBench(props: SpecimenBenchProps) {
                         <div className="mono-num" style={{ fontSize: 11, fontWeight: 600, display: "flex", justifyContent: "space-between", gap: 4 }}>
                           <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{v.catalogNumber}</span>
                           {isMisid && <span style={{ color: "var(--stream-conflict)" }}>MisID</span>}
-                          {v.is_type_specimen && <span style={{ color: "var(--accent-type-gold)" }}>TYPE</span>}
+                          {v.is_type_specimen && <span style={{ color: "var(--accent-type-gold)" }}>{v.designated_type_status || "TYPE"}</span>}
                         </div>
                         <div className="taxon-serif" style={{ fontSize: 12.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                           {v.species_standardized}
@@ -374,6 +375,12 @@ export function SpecimenBench(props: SpecimenBenchProps) {
         onOpenHistory={props.onOpenHistory}
         onPrintSlip={() => props.onPrintSlip(active)}
         onOpenCuratorSettings={props.onOpenCuratorSettings}
+        onDesignateType={props.onOpenTypeModal ? () => props.onOpenTypeModal?.({
+          conceptId: active.designated_type_concept_id || undefined,
+          preselectedCatalog: active.catalogNumber,
+          fallbackLabel: active.species_standardized,
+          parentSpecies: active.species_standardized,
+        }) : undefined}
       />
     </div>
   );

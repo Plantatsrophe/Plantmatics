@@ -7,7 +7,7 @@ import { NovelTaxaSynthesisTab } from "../components/NovelTaxaSynthesisTab";
 import { TriageQueueTableCard } from "../components/TriageQueueTableCard";
 import { useAdaptiveSynthesis } from "../hooks/useAdaptiveSynthesis";
 import { tr } from "../i18n/translations";
-import type { LocaleCode, SandboxVoucher } from "../types/plantmatics";
+import type { LocaleCode, SandboxVoucher, TypeModalRequest } from "../types/plantmatics";
 import type { CaptionMethodsBundle } from "../types/synthesis";
 import { formatTriageBadge } from "../utils/formatters";
 import {
@@ -31,6 +31,8 @@ interface TriageMapsWorkspaceProps {
   onSyncCaptionBundle?: (bundle: CaptionMethodsBundle) => void;
   onSelectCatalog: (cat: string) => void;
   onInspectVoucher: (cat: string) => void;
+  typeDesigRev?: number;
+  onOpenTypeModal?: (req: TypeModalRequest) => void;
   onToast?: (msg: string) => void;
 }
 
@@ -454,6 +456,8 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
           onReevaluate={() => void synth.runEvaluate()}
           onOpenPlateCustomizer={() => setViewTab("plate300")}
           onInspectVoucher={props.onInspectVoucher}
+          typeDesigRev={props.typeDesigRev}
+          onOpenTypeModal={props.onOpenTypeModal}
         />
       ) : (
         <AdaptivePlateCustomizerTab

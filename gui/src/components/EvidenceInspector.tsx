@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Award,
   Check,
   CheckCircle2,
   Circle,
@@ -33,6 +34,7 @@ interface EvidenceInspectorProps {
   onOpenHistory: () => void;
   onPrintSlip: () => Promise<void>;
   onOpenCuratorSettings: () => void;
+  onDesignateType?: () => void;
 }
 
 function PillIcon({ status }: { status: EvidencePill["status"] }) {
@@ -138,7 +140,7 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
           </span>
           <span className="chip" style={{ fontSize: 11 }}>
             <Shield size={11} color={props.voucher.is_type_specimen ? "var(--accent-type-gold)" : undefined} />
-            {formatTierLabel(props.voucher.determiner_tier)}
+            {props.voucher.designated_type_status || formatTierLabel(props.voucher.determiner_tier)}
           </span>
         </div>
       </div>
@@ -249,6 +251,18 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
             {tr(props.locale, "reassignAction")}: <span className="taxon-serif">{reassignDraft || props.voucher.recommended_taxon}</span>
           </button>
         </div>
+
+        {props.onDesignateType && (
+          <button
+            type="button"
+            className="btn"
+            data-testid="bench-designate-type-btn"
+            style={{ width: "100%", justifyContent: "center", borderColor: "var(--accent-type-gold)" }}
+            onClick={props.onDesignateType}
+          >
+            <Award size={14} color="var(--accent-type-gold)" /> Designate Type Specimen...
+          </button>
+        )}
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11.5 }}>
           <span className="muted">Auto-advance to next flagged sheet</span>

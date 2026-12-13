@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 from urllib.parse import quote
 
 from plantmatics.core.db.store.db import get_db_connection, upsert_vouchers_records
+from plantmatics.core.db.store.db_type_designations import list_active_type_designations
 from plantmatics.core.runtime.io_utils import safe_finite_float
 from plantmatics.gui_backend.ui_contracts import build_voucher_evidence_pills
 
@@ -223,6 +224,11 @@ def load_study_vouchers(
                         })
             except sqlite3.OperationalError:
                 pass
+        desig_by_cat: Dict[str, Dict[str, Any]] = {}
+        for td in list_active_type_designations(conn):
+            cn_d = str(td.get("catalogNumber") or "").strip()
+            if cn_d and (cn_d not in desig_by_cat or bool(td.get("is_primary_type"))):
+                desig_by_cat[cn_d] = td
     finally:
         conn.close()
 
@@ -237,6 +243,9 @@ def load_study_vouchers(
         rec_tx = str(merged.get("recommended_taxon") or sp).strip()
         type_raw = str(merged.get("type_status") or "").strip()
         is_type = bool(type_raw and type_raw.lower() not in {"none", "not a type", "false", "0"})
+        td = desig_by_cat.get(cat)
+        td_badge = str(td.get("type_status_badge") or "") if td else ""
+        td_cid = str(td.get("concept_id") or "") if td else ""
         lat = safe_finite_float(merged.get("decimalLatitude"))
         lon = safe_finite_float(merged.get("decimalLongitude"))
         sheet_uri = _format_study_image_uri(
@@ -252,7 +261,9 @@ def load_study_vouchers(
                 "recommended_taxon": rec_tx,
                 "triage_status": t_stat,
                 "determiner_tier": str(merged.get("determiner_tier") or ("Tier_0_Type_Anchor" if is_type else "Tier_2_Standard")),
-                "is_type_specimen": is_type,
+                "is_type_specimen": is_type or bool(td),
+                "designated_type_status": td_badge,
+                "designated_type_concept_id": td_cid,
                 "county": str(merged.get("county") or ""),
                 "stateProvince": str(merged.get("stateProvince") or ""),
                 "decimalLatitude": float(lat) if lat is not None else 0.0,
@@ -273,7 +284,9 @@ def load_study_vouchers(
             "recommended_taxon": rec_tx,
             "triage_status": t_stat,
             "determiner_tier": str(merged.get("determiner_tier") or ("Tier_0_Type_Anchor" if is_type else "Tier_2_Standard")),
-            "is_type_specimen": is_type,
+            "is_type_specimen": is_type or bool(td),
+            "designated_type_status": td_badge,
+            "designated_type_concept_id": td_cid,
             "recordedBy": str(merged.get("recordedBy") or "Herbarium Collector"),
             "recordNumber": str(merged.get("recordNumber") or "s.n."),
             "eventDate": str(merged.get("eventDate") or "s.d."),

@@ -9,6 +9,7 @@ import type {
   PipelineProgressState,
   SandboxVoucher,
   SettingsTabId,
+  TypeModalRequest,
 } from "../types/plantmatics";
 import type { ProjectScopeDraft, StudyScopePayload } from "../utils/projectScope";
 import { CommandPalette, type PaletteCommand } from "./CommandPalette";
@@ -18,6 +19,7 @@ import { InstallWizardModal } from "./InstallWizardModal";
 import { type CreateStudyPayload, NewStudyModal } from "./NewStudyModal";
 import { SettingsModal } from "./SettingsModal";
 import { type HelpModalTabId, ShortcutsModal } from "./ShortcutsModal";
+import { TypeDesignationModal } from "./TypeDesignationModal";
 import type { StructuredErrorInfo } from "../utils/errorCatalog";
 
 interface StudioModalsProps {
@@ -32,6 +34,10 @@ interface StudioModalsProps {
     wizard: boolean;
     palette: boolean;
   };
+  typeModalRequest?: TypeModalRequest | null;
+  onCloseTypeModal?: () => void;
+  onTypeDesignationSaved?: () => void;
+  onInspectVoucher?: (cat: string) => void;
   session: PersistedSession;
   setSession: Dispatch<SetStateAction<PersistedSession>>;
   bauplans: BauplanProfile[];
@@ -66,7 +72,7 @@ interface StudioModalsProps {
   onComputeSaved?: () => void;
   onStartInstallBatch: (profile: "full" | "core" | "custom", assetIds?: string[]) => Promise<void>;
   onFinishInstallWizard: () => Promise<void>;
-  onToast: (msg: string) => void;
+  onToast: (msg: string, kind?: "success" | "error" | "info" | "warning") => void;
 }
 
 export function StudioModals(p: StudioModalsProps) {
@@ -179,6 +185,15 @@ export function StudioModals(p: StudioModalsProps) {
         onClose={() => p.close("wizard")}
       />
       <CommandPalette open={p.open.palette} commands={p.paletteCommands} onClose={() => p.close("palette")} />
+      <TypeDesignationModal
+        open={Boolean(p.typeModalRequest)}
+        request={p.typeModalRequest || null}
+        curator={session.curator}
+        onClose={() => p.onCloseTypeModal?.()}
+        onSaved={() => p.onTypeDesignationSaved?.()}
+        onInspectVoucher={p.onInspectVoucher}
+        onToast={p.onToast}
+      />
     </>
   );
 }

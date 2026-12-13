@@ -21,6 +21,7 @@ from plantmatics.core.config.config import resolve_max_workers
 from plantmatics.core.db.store.db import get_db_connection
 from plantmatics.core.db.store.db_conn_pragmas import _ensure_dynamic_table_migrated, upsert_rows_generic
 from plantmatics.core.db.store.db_step02_loader import ensure_pipeline_run
+from plantmatics.core.db.store.db_type_designations import list_active_type_designations
 from plantmatics.core.runtime.io_utils import atomic_write_csv_rows, atomic_write_text
 from plantmatics.gui_backend.annotation_slip_renderer import DEFAULT_HERBARIUM_HEADER
 from plantmatics.pipeline.campaigns.step07_followup_corpus_utils import (
@@ -263,9 +264,17 @@ def run_followup_recruitment_and_mapping(
     if not defer_figs:
         _run_r(ws / "plantmatics" / "figures" / "synth_plates" / "step07_delimited_range_maps.R", ["--stage-dir", str(out_dir)])
 
+    active_desigs = []
+    if db_path is not None and Path(db_path).is_file():
+        conn_td = get_db_connection(db_path)
+        try:
+            active_desigs = list_active_type_designations(conn_td)
+        finally:
+            conn_td.close()
     exp_paths = export_keys_slips_and_report(
         concepts, master_df, q_rows, iucn_rows, out_dir,
-        skip_figures=defer_figs, determiner_name=eff_det, determiner_orcid=eff_orcid, herbarium_header=eff_hdr,
+        skip_figures=defer_figs, determiner_name=eff_det, determiner_orcid=eff_orcid,
+        herbarium_header=eff_hdr, type_designations=active_desigs,
     )
     sync_counts = _sync_triage_queue_and_tier_b(
         source_run_dir=Path(source_run_dir), queue_rows=q_rows, db_path=db_path,

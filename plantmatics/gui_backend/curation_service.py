@@ -38,7 +38,7 @@ Image.MAX_IMAGE_PIXELS = None
 SUPPORTED_SCAN_EXTS = frozenset({".tif", ".tiff", ".jpg", ".jpeg", ".png", ".webp"})
 
 _CITIZEN_SCIENCE_BLOCK_RE = re.compile(
-    r"(?:inaturalist\.org|inaturalist-open-data|human_?observation|citizen[_\s-]?science|obs\.inaturalist)",
+    r"(?:\binaturalist\b|inaturalist\.org|inaturalist-open-data|human_?observation|citizen[_\s-]?science|obs\.inaturalist)",
     re.IGNORECASE,
 )
 
@@ -52,11 +52,11 @@ def _utc_now_iso() -> str:
 def assert_physical_voucher_record(record: Mapping[str, Any]) -> None:
     """Reject unvouchered citizen-science observations (`iNaturalist` / `HumanObservation`)."""
     basis = str(record.get("basisOfRecord") or record.get("basis_of_record") or "PRESERVED_SPECIMEN").strip()
-    if basis and basis.upper() in {"HUMAN_OBSERVATION", "MACHINE_OBSERVATION", "OBSERVATION"}:
+    if basis and basis.upper() in {"HUMAN_OBSERVATION", "HUMANOBSERVATION", "MACHINE_OBSERVATION", "MACHINEOBSERVATION", "OBSERVATION"}:
         raise ValueError(
             f"Rejected unvouchered citizen-science record ({basis}): Plantmatics restricts intake strictly to physical herbarium vouchers."
         )
-    for key in ("institutionCode", "collectionCode", "datasetName", "image_url", "image_path", "references", "source_url", "catalogNumber"):
+    for key in ("institutionCode", "collectionCode", "datasetName", "data_source", "image_url", "image_path", "references", "source_url", "catalogNumber"):
         val = str(record.get(key) or "")
         if val and _CITIZEN_SCIENCE_BLOCK_RE.search(val):
             raise ValueError(

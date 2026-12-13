@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import pandas as pd
 
+from plantmatics.core.db.store.db_type_designations import format_type_designation_taxon_label, list_active_type_designations
 from plantmatics.pipeline.campaigns.step07_followup_gis_and_export import format_icn_slip_determination_label
 
 STAGE6B_TRIGGER_VERDICTS = frozenset({
@@ -274,6 +275,29 @@ def collect_delimited_taxa_concepts(
             }
             c_rec["formal_or_provisional_name"] = format_icn_slip_determination_label(c_rec)
             concepts[eid] = c_rec
+
+    if db_path is not None and Path(db_path).is_file():
+        con_t = sqlite3.connect(f"file:{Path(db_path).resolve()}?mode=ro", uri=True)
+        try:
+            tbls_t = {r[0] for r in con_t.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()}
+            if "taxon_type_designations" in tbls_t:
+                by_c: Dict[str, List[Dict[str, Any]]] = {}
+                for td in list_active_type_designations(con_t):
+                    by_c.setdefault(_nz(td.get("concept_id")), []).append(td)
+                for cid_t, c_obj in concepts.items():
+                    dlist = by_c.get(cid_t)
+                    if not dlist:
+                        continue
+                    prim = next((d for d in dlist if d.get("is_primary_type")), dlist[0])
+                    c_obj["working_taxon_name"] = _nz(prim.get("working_taxon_name"))
+                    c_obj["proposed_authorship"] = _nz(prim.get("proposed_authorship"))
+                    c_obj["effectively_published"] = bool(prim.get("effectively_published"))
+                    c_obj["formal_or_provisional_name"] = format_type_designation_taxon_label({**c_obj, **prim})
+                    ex_t = set(re.split(r"[;|,]+", _nz(c_obj.get("type_catalog_numbers")))) - {""}
+                    ex_t.update(_nz(d.get("catalogNumber")) for d in dlist if _nz(d.get("type_status")) != "Paratype")
+                    c_obj["type_catalog_numbers"] = ";".join(sorted(ex_t))
+        finally:
+            con_t.close()
 
     return [concepts[k] for k in sorted(concepts)]
 

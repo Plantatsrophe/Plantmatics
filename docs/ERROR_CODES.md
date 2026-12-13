@@ -68,6 +68,10 @@ I maintain this single-source error reference from `plantmatics/core/errors/erro
 | `PM-SYN-404` | `404` | Synthesis Run Output Not Found | Run the analysis pipeline first so Step 07 synthesis tables and manifests exist. |
 | `PM-SYN-501` | `500` | Synthesis Stage Failed | Review upstream modality outputs and Technical Details for the failing Step 07 script. |
 | `PM-PUB-001` | `422` | Invalid Curation or Export Request | Verify curator identity, output path, and requested export portal format. |
+| `PM-PUB-010` | `422` | Missing Herbarium Institution Code (ICN Art. 40.7) | Specify the conserving herbarium institution code (for example, NCU, GH, US) before saving a type designation. |
+| `PM-PUB-011` | `422` | Ambiguous Multi-Ramet Type Mount (ICN Art. 8.2) | Select the specific plant individual (ramet) on this multi-specimen herbarium sheet before designating it as a type. |
+| `PM-PUB-012` | `422` | Invalid ICN Type Category or Missing Epitype Reference | Choose a type category permitted for this taxon's publication status, and cite the interpreted primary type when designating an Epitype (ICN Art. 9.9). |
+| `PM-PUB-013` | `422` | Unvouchered or Missing Physical Type Specimen | Select a verified physical herbarium voucher from the study database; citizen-science observations cannot serve as nomenclatural types. |
 | `PM-PUB-203` | `422` | Archive Integrity Verification Failed | The .pmplugin or RO-Crate SHA-256 checksum does not match; re-export or re-download the bundle. |
 | `PM-PUB-404` | `404` | Archive or Bundle File Not Found | Confirm the .pmplugin or .plantmatics archive path exists on disk. |
 | `PM-SYS-001` | `422` | Invalid Compute or Update Setting | Verify storage directory paths, worker counts, and update feed URLs. |

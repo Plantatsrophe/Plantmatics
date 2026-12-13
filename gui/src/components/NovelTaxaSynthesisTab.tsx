@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Compass, Dna, MapPin, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
+import { AlertTriangle, Award, CheckCircle2, Compass, Dna, MapPin, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
 import { apiClient } from "../api/client";
+import { typeDesignationsApi } from "../api/typeDesignationsApi";
 import { tr } from "../i18n/translations";
 import type { LocaleCode } from "../types/plantmatics";
+import type { TypeModalRequest, TypificationConcept } from "../types/typeDesignation";
 import type {
   EvolutionaryModeSpec,
   FollowupAnnotationsResponse,
@@ -20,6 +22,7 @@ interface NovelTaxaSynthesisTabProps {
   scaleCalibrated: boolean;
   singleLocusOnly: boolean;
   busy: boolean;
+  typeDesigRev?: number;
   onChangeScenario: (id: string) => void;
   onChangeEvoMode: (modeId: string) => void;
   onToggleScaleCalibrated: (val: boolean) => void;
@@ -27,6 +30,7 @@ interface NovelTaxaSynthesisTabProps {
   onReevaluate: () => void;
   onOpenPlateCustomizer: () => void;
   onInspectVoucher?: (catalogNumber: string) => void;
+  onOpenTypeModal?: (req: TypeModalRequest) => void;
 }
 
 function streamBadgeTone(status: string): { bg: string; fg: string; border: string } {
@@ -42,6 +46,8 @@ export function NovelTaxaSynthesisTab(props: NovelTaxaSynthesisTabProps) {
   const man = props.evalResult?.manifest;
   const entities = props.evalResult?.entities || [];
   const [followup, setFollowup] = useState<FollowupAnnotationsResponse | null>(null);
+  const [typeConcepts, setTypeConcepts] = useState<TypificationConcept[]>([]);
+  const [untypifiedOnly, setUntypifiedOnly] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -50,8 +56,18 @@ export function NovelTaxaSynthesisTab(props: NovelTaxaSynthesisTabProps) {
     }).catch(() => {
       if (active) setFollowup(null);
     });
+    typeDesignationsApi.listTypeDesignations().then((res) => {
+      if (active) setTypeConcepts(res.concepts);
+    }).catch(() => {
+      if (active) setTypeConcepts([]);
+    });
     return () => { active = false; };
-  }, []);
+  }, [props.typeDesigRev]);
+
+  const conceptById = Object.fromEntries(typeConcepts.map((c) => [c.concept_id, c]));
+  const untypifiedCount = typeConcepts.filter((c) => c.needs_type).length;
+  const visibleEntities = untypifiedOnly ? entities.filter((e) => conceptById[e.novel_entity_id]?.needs_type ?? true) : entities;
+  const visibleIucnRows = (followup?.iucn_summary || []).filter((ir) => !untypifiedOnly || (conceptById[ir.concept_id]?.needs_type ?? true));
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="novel-synthesis-tab">
@@ -62,6 +78,16 @@ export function NovelTaxaSynthesisTab(props: NovelTaxaSynthesisTabProps) {
             {tr(loc, "synthTitle")}
           </span>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            {typeConcepts.length > 0 && (
+              <button
+                type="button"
+                className={`chip ${untypifiedOnly ? "active" : ""}`}
+                data-testid="synth-untypified-filter-btn"
+                onClick={() => setUntypifiedOnly((v) => !v)}
+              >
+                <Award size={12} color="var(--accent-type-gold)" /> Untypified Only ({untypifiedCount})
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-primary"
@@ -177,7 +203,9 @@ export function NovelTaxaSynthesisTab(props: NovelTaxaSynthesisTabProps) {
       )}
 
       <div style={{ display: "grid", gap: 12 }} data-testid="novel-entity-cards-list">
-        {entities.map((ent) => {
+        {visibleEntities.map((ent) => {
+          const tc = conceptById[ent.novel_entity_id];
+          const prim = tc?.primary_designation;
           const streamPairs: Array<[string, string]> = [
             ["Morphology", ent.stream_morphology],
             ["Ecology", ent.stream_ecology],
@@ -193,19 +221,44 @@ export function NovelTaxaSynthesisTab(props: NovelTaxaSynthesisTabProps) {
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <strong className="mono-num" style={{ fontSize: 14 }}>{ent.novel_entity_id}</strong>
                     <span className="status-badge pass" data-testid="entity-recommended-rank">{ent.recommended_rank}</span>
+                    {prim ? (
+                      <span className="status-badge pass" style={{ borderColor: "var(--accent-type-gold)", color: "var(--accent-type-gold)" }} data-testid={`entity-type-badge-${ent.novel_entity_id}`}>
+                        <Award size={11} /> {prim.type_status_badge}: {prim.catalogNumber}
+                      </span>
+                    ) : (
+                      <span className="status-badge warn" data-testid={`entity-type-badge-${ent.novel_entity_id}`}>
+                        Needs Type Specimen
+                      </span>
+                    )}
                     <span className="mono-num muted" style={{ fontSize: 11.5 }}>
                       Consensus {ent.consensus_fraction} • n = {ent.n_vouchers}
                     </span>
                   </div>
                   <div className="taxon-serif" style={{ fontSize: 14.5, marginTop: 4 }} data-testid="entity-recommended-label">
-                    {ent.recommended_label}
+                    {tc?.display_taxon_label || ent.recommended_label}
                   </div>
                 </div>
-                <div className="muted" style={{ fontSize: 11.5, textAlign: "right" }}>
-                  Nearest sister: <span className="taxon-serif">{ent.target_parent_or_sister}</span>
-                  <div>
-                    {ent.decimalLatitude.toFixed(2)}°, {ent.decimalLongitude.toFixed(2)}°
+                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 5 }}>
+                  <div className="muted" style={{ fontSize: 11.5, textAlign: "right" }}>
+                    Nearest sister: <span className="taxon-serif">{ent.target_parent_or_sister}</span> ({ent.decimalLatitude.toFixed(2)}°, {ent.decimalLongitude.toFixed(2)}°)
                   </div>
+                  {props.onOpenTypeModal && (
+                    <button
+                      type="button"
+                      className="btn"
+                      data-testid={`assign-type-btn-${ent.novel_entity_id}`}
+                      style={{ padding: "4px 9px", fontSize: 11.5 }}
+                      onClick={() => props.onOpenTypeModal?.({
+                        conceptId: ent.novel_entity_id,
+                        fallbackLabel: ent.recommended_label,
+                        isPublishedName: false,
+                        sourceStage: "Phase_C2_Novel",
+                        parentSpecies: ent.target_parent_or_sister,
+                      })}
+                    >
+                      <Award size={12} color="var(--accent-type-gold)" /> {prim ? "Edit Type..." : "Assign Type..."}
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -258,21 +311,49 @@ export function NovelTaxaSynthesisTab(props: NovelTaxaSynthesisTabProps) {
               {followup.iucn_summary.length} taxa • {followup.annotation_queue.length} flagged sheets
             </span>
           </div>
-          {followup.iucn_summary.length > 0 && (
+          {visibleIucnRows.length > 0 && (
             <div style={{ display: "grid", gap: 8, marginBottom: 12 }}>
-              {followup.iucn_summary.map((ir) => (
-                <div key={ir.concept_id} style={{ padding: "8px 10px", borderRadius: 8, background: "var(--bg-canvas)", border: "1px solid var(--border-subtle)", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, fontSize: 12 }}>
-                  <div>
-                    <strong className="taxon-serif">{ir.formal_or_provisional_name}</strong>
-                    <span className="muted" style={{ marginLeft: 8 }}>({ir.source_stage})</span>
+              {visibleIucnRows.map((ir) => {
+                const tc = conceptById[ir.concept_id];
+                const prim = tc?.primary_designation;
+                return (
+                  <div key={ir.concept_id} style={{ padding: "8px 10px", borderRadius: 8, background: "var(--bg-canvas)", border: "1px solid var(--border-subtle)", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, fontSize: 12 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+                      <strong className="taxon-serif">{tc?.display_taxon_label || ir.formal_or_provisional_name}</strong>
+                      <span className="muted">({ir.source_stage})</span>
+                      {prim ? (
+                        <span className="status-badge pass" style={{ fontSize: 10.5, color: "var(--accent-type-gold)" }}>
+                          <Award size={10} /> {prim.type_status_badge}: {prim.catalogNumber}
+                        </span>
+                      ) : tc?.needs_type ? (
+                        <span className="status-badge warn" style={{ fontSize: 10.5 }}>Needs Type</span>
+                      ) : null}
+                    </div>
+                    <div className="mono-num" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                      <span>Recruits: {ir.n_high_confidence_recruits} hi / {ir.n_manual_review_recruits} rev</span>
+                      <span>EOO: {ir.pre_eoo_km2} -&gt; {ir.post_eoo_km2} km2</span>
+                      <span className="status-badge info">{ir.iucn_preliminary_category} / {ir.natureserve_g_rank_est}</span>
+                      {props.onOpenTypeModal && (
+                        <button
+                          type="button"
+                          className="btn"
+                          data-testid={`followup-assign-type-${ir.concept_id}`}
+                          style={{ padding: "3px 8px", fontSize: 11 }}
+                          onClick={() => props.onOpenTypeModal?.({
+                            conceptId: ir.concept_id,
+                            fallbackLabel: ir.formal_or_provisional_name,
+                            isPublishedName: ir.source_stage === "Stage_6B_Historical",
+                            sourceStage: ir.source_stage,
+                            parentSpecies: ir.parent_species,
+                          })}
+                        >
+                          <Award size={11} color="var(--accent-type-gold)" /> {prim ? "Edit Type" : "Assign Type"}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="mono-num" style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                    <span>Recruits: {ir.n_high_confidence_recruits} hi / {ir.n_manual_review_recruits} rev</span>
-                    <span>EOO: {ir.pre_eoo_km2} -&gt; {ir.post_eoo_km2} km2</span>
-                    <span className="status-badge info">{ir.iucn_preliminary_category} / {ir.natureserve_g_rank_est}</span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
           {followup.annotation_queue.length > 0 && (

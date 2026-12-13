@@ -200,7 +200,16 @@ def render_archival_annotation_slips(
                 cur_y += int(0.105 * dpi)
             rule_y = cur_y + 4
             draw.line([x0 + pad_x, rule_y, x1 - pad_x, rule_y], fill=(140, 134, 122), width=2)
-            cur_y = rule_y + 14
+            cur_y = rule_y + 12
+
+            t_badge = str(rec.get("type_status_badge") or rec.get("type_status") or "").strip()
+            if t_badge and t_badge.lower() not in {"none", "not a type", "false", "0"}:
+                b_txt = f"TYPE DESIGNATION: {t_badge.upper()}"
+                f_badge = _fit_single_line_font(draw, b_txt, inner_w - 16, int(0.080 * dpi), int(0.056 * dpi), bold=True)
+                b_h = int(0.112 * dpi)
+                draw.rectangle([x0 + pad_x, cur_y, x1 - pad_x, cur_y + b_h], fill=(254, 243, 199), outline=(180, 83, 9), width=2)
+                draw.text((x0 + pad_x + 8, cur_y + int(0.015 * dpi)), b_txt, fill=(120, 53, 15), font=f_badge)
+                cur_y += b_h + 8
 
             taxon = str(rec.get("species_standardized") or rec.get("scientificName") or "Unassigned").strip()
             cat = str(rec.get("catalogNumber") or "").strip()

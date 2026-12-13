@@ -14,6 +14,7 @@ import pandas as pd
 from shapely.geometry import MultiPoint, mapping as shapely_mapping
 
 from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.core.db.store.db_type_designations import enrich_stage9_slips_and_dwc, format_type_designation_taxon_label
 from plantmatics.core.runtime.io_utils import atomic_write_csv_rows, atomic_write_text
 from plantmatics.gui_backend.curation_exporters import render_archival_annotation_slips
 from plantmatics.publication.monograph.iucn_redlist_redaction import compute_iucn_criterion_b_metrics
@@ -62,6 +63,8 @@ def _is_truthy(val: Any) -> bool:
 
 def format_icn_slip_determination_label(concept: Mapping[str, Any]) -> str:
     """Format an ICN-compliant determination label, stamping provisional 'ined.' on unpublished taxa."""
+    if _nz(concept.get("working_taxon_name")):
+        return format_type_designation_taxon_label(concept)
     stage = _nz(concept.get("source_stage"))
     cid = _nz(concept.get("concept_id"))
     t_lbl = _nz(concept.get("target_taxon_label"))
@@ -323,6 +326,7 @@ def export_keys_slips_and_report(
     determiner_name: str = "Pending Curator Approval",
     determiner_orcid: str = "",
     herbarium_header: str = "UNIVERSITY OF NORTH CAROLINA HERBARIUM (NCU) | ANNOTATION SLIP",
+    type_designations: Optional[Sequence[Mapping[str, Any]]] = None,
 ) -> Dict[str, Optional[str]]:
     """Regenerate purified dichotomous keys, ICN Specimens Examined, DwC staging CSVs, 300-DPI PNG slips, and report."""
     hi_rows = [r for r in queue_rows if _nz(r.get("annotation_tier")) == _HIGH_TIER]
@@ -427,13 +431,17 @@ def export_keys_slips_and_report(
                 "catalogNumber": cn, "institutionCode": inst_a, "species_standardized": det_lbl,
                 "original_taxon": orig_a, "identifiedBy": eff_det, "curator_orcid": eff_orcid, "rationale": rem_a,
             })
+    enrich_stage9_slips_and_dwc(
+        dwc_rows, slip_entries, seen_slip_cats, master_by_cat, type_designations,
+        eff_det=eff_det, eff_orcid=eff_orcid, eff_orcid_uri=eff_orcid_uri,
+    )
     slip_entries.sort(key=lambda e: (_nz(e.get("institutionCode")) or "ZZZ", _nz(e.get("species_standardized")), _nz(e.get("catalogNumber"))))
     dwc_rows.sort(key=lambda e: (_nz(e.get("institutionCode")) or "ZZZ", _nz(e.get("sciname")), _nz(e.get("catalogNumber"))))
 
     dwc_csv = out_dir / "Symbiota_Delimited_Taxa_Annotations_DwC.csv"
     dwc_cols = [
         "catalogNumber", "institutionCode", "sciname", "identifiedBy",
-        "identifiedByID", "dateIdentified", "identificationRemarks", "identificationVerificationStatus",
+        "identifiedByID", "dateIdentified", "identificationRemarks", "identificationVerificationStatus", "typeStatus",
     ]
     atomic_write_csv_rows(dwc_csv, dwc_cols, dwc_rows)
 
@@ -462,11 +470,13 @@ def export_keys_slips_and_report(
         "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | :--- | :--- | :--- |",
     ]
     for ir in iucn_rows:
+        pre_eoo, post_eoo = (_to_float_opt(ir.get("pre_eoo_km2")) or 0.0), (_to_float_opt(ir.get("post_eoo_km2")) or 0.0)
+        pre_aoo, post_aoo = (_to_float_opt(ir.get("pre_aoo_km2")) or 0.0), (_to_float_opt(ir.get("post_aoo_km2")) or 0.0)
         md_lines.append(
             f"| {ir['formal_or_provisional_name']} | `{ir['source_stage']}` | *{ir['parent_species']}* | "
             f"{ir['n_seed_anchors']} | {ir['n_high_confidence_recruits']} | {ir['n_county_only_recruits']} | "
-            f"{ir['n_manual_review_recruits']} | {ir['pre_eoo_km2']:.1f} -> {ir['post_eoo_km2']:.1f} | "
-            f"{ir['pre_aoo_km2']:.1f} -> {ir['post_aoo_km2']:.1f} | "
+            f"{ir['n_manual_review_recruits']} | {pre_eoo:.1f} -> {post_eoo:.1f} | "
+            f"{pre_aoo:.1f} -> {post_aoo:.1f} | "
             f"`{ir['iucn_preliminary_category']}` / `{ir['natureserve_g_rank_est']}` |"
         )
     report_md = out_dir / "Followup_Annotation_and_Range_Report.md"

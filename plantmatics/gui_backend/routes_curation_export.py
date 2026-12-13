@@ -43,6 +43,7 @@ from plantmatics.gui_backend.curation_service import (
     import_local_herbarium_scans,
     record_curatorial_action_safe,
 )
+from plantmatics.gui_backend.type_designation_service import build_concept_type_citation_for_export
 
 router = APIRouter(prefix="/api/v2")
 
@@ -99,6 +100,9 @@ class MonographExportRequest(BaseModel):
     verified_catalog_numbers: List[str] = Field(default_factory=list)
     output_dir: str
     redact_locality_details: bool = False
+    concept_id: Optional[str] = None
+    type_citation: str = ""
+    include_verbatim_type_locality: bool = False
 
 
 class MethodsAndIucnRequest(BaseModel):
@@ -239,10 +243,20 @@ def api_export_keys_and_protologue(body: MonographExportRequest, request: Reques
             redact_locality_details=body.redact_locality_details,
         )
         comp_tbl = build_comparative_diagnosis_table(body.focal_taxon, body.sister_taxa, cmat)
+        ws_root = Path(getattr(request.app.state, "workspace_root", Path.cwd())).resolve()
+        act_st = getattr(request.app.state, "active_study", None)
+        st_dir = Path(str(act_st["study_dir"])) if isinstance(act_st, dict) and act_st.get("study_dir") else None
+        t_info = build_concept_type_citation_for_export(
+            db_path=_db_from_req(request), workspace_root=ws_root, concept_id=body.concept_id,
+            focal_taxon=body.focal_taxon, vouchers=body.vouchers, redact_locality_details=body.redact_locality_details,
+            include_verbatim_type_locality=body.include_verbatim_type_locality, study_dir=st_dir,
+        )
+        eff_type_cit = body.type_citation.strip() or t_info["type_citation"]
         treat = {
             "taxon_name": body.focal_taxon,
             "authorship": body.authorship,
             "taxon_status": body.taxon_status,
+            "type_citation": eff_type_cit,
             "diagnosis": body.diagnosis,
             "description": body.description,
             "distribution": body.distribution,
@@ -257,6 +271,9 @@ def api_export_keys_and_protologue(body: MonographExportRequest, request: Reques
             "key_markdown": key_md,
             "ranked_morph_key_characters": ranked_chars,
             "specimens_examined": spec_exam,
+            "type_citation": eff_type_cit,
+            "type_locality_redacted": bool(t_info["type_locality_redacted"]),
+            "has_primary_type": bool(t_info["has_primary_type"] or eff_type_cit),
             "delta_paths": delta_paths,
             "lucid_json_path": lucid_path,
             "taxpub_xml_path": xml_p,

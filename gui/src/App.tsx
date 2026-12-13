@@ -14,7 +14,7 @@ import { applyScopeToSession, applyStudyToSession, type StudySummary, useSession
 import { usePipelineRunner, useStudioHotkeys, useStudioUndoAndProjects } from "./hooks/useStudioState";
 import { applyLocalVoucherMutation, buildStudioPaletteCommands } from "./utils/commands";
 import type { StudyScopePayload } from "./utils/projectScope";
-import type { BauplanProfile, CommunityPlugin, EcologySessionResponse, GenomicsSessionResponse, GoalRecipe, HarvestSessionSummary, MorphSessionResponse, SandboxVoucher, SettingsTabId, TutorialCohort, TutorialSummary, WorkspaceId } from "./types/plantmatics";
+import type { BauplanProfile, CommunityPlugin, EcologySessionResponse, GenomicsSessionResponse, GoalRecipe, HarvestSessionSummary, MorphSessionResponse, SandboxVoucher, SettingsTabId, TutorialCohort, TutorialSummary, TypeModalRequest, WorkspaceId } from "./types/plantmatics";
 import type { CaptionMethodsBundle } from "./types/synthesis";
 import { WelcomeHub } from "./workspaces/WelcomeHub";
 
@@ -57,6 +57,8 @@ export function App() {
   const [customAlpha, setCustomAlpha] = useState("");
   const [benchCsv, setBenchCsv] = useState("");
   const [computeRev, setComputeRev] = useState(0);
+  const [typeDesigRev, setTypeDesigRev] = useState(0);
+  const [typeModalReq, setTypeModalReq] = useState<TypeModalRequest | null>(null);
 
   const [vouchers, setVouchers] = useState<SandboxVoucher[]>([]);
   const [selectedCatalog, setSelectedCatalog] = useState("");
@@ -303,7 +305,7 @@ export function App() {
       try {
         const baseDir = activeStudy?.exports_dir || `/tmp/plantmatics_gui_pub_${activeGenus.toLowerCase()}`;
         const res = await apiClient.exportAnnotationSlips({
-          entries: [{ catalogNumber: voucher.catalogNumber, species_standardized: voucher.species_standardized, determiner: curator.curatorName, orcid: curator.curatorOrcid, institutionCode: voucher.institutionCode }],
+          entries: [{ catalogNumber: voucher.catalogNumber, species_standardized: voucher.species_standardized, type_status_badge: voucher.designated_type_status || "", determiner: curator.curatorName, orcid: curator.curatorOrcid, institutionCode: voucher.institutionCode }],
           output_png_path: `${baseDir}/${voucher.catalogNumber}_annotation_slip.png`,
           ...(curator.herbariumHeader || activeStudy?.herbarium_header ? { herbarium_header: curator.herbariumHeader || activeStudy?.herbarium_header } : {}),
         });
@@ -417,7 +419,7 @@ export function App() {
           )}
 
           {workspace === "specimen_bench_3col" && (
-            <SpecimenBench vouchers={vouchers} activeGenus={activeGenus} activeBauplanId={activeBauplanId} curator={curator} selectedCatalog={selectedCatalog} verifiedCatalogs={verifiedCatalogs} autoAdvance={autoAdvance} locale={locale} isLiveStudy={isLiveStudy} activeStudyName={activeStudy?.name} onOpenHarvester={() => setWorkspace("voucher_harvester")} onOpenComposer={() => setWorkspace("composer")} onOpenWelcome={() => setWorkspace("welcome_hub")} onSelectCatalog={setSelectedCatalog} onToggleAutoAdvance={() => setSession((p) => ({ ...p, autoAdvance: !p.autoAdvance }))} onOpenHistory={() => setModals((m) => ({ ...m, history: true }))} onPrintSlip={handlePrintSlip} onCuratorialAction={handleCuratorialAction} onJumpToPlot={() => setWorkspace("triage_maps")} onOpenCuratorSettings={() => openSettingsAt("curator")} />
+            <SpecimenBench vouchers={vouchers} activeGenus={activeGenus} activeBauplanId={activeBauplanId} curator={curator} selectedCatalog={selectedCatalog} verifiedCatalogs={verifiedCatalogs} autoAdvance={autoAdvance} locale={locale} isLiveStudy={isLiveStudy} activeStudyName={activeStudy?.name} onOpenHarvester={() => setWorkspace("voucher_harvester")} onOpenComposer={() => setWorkspace("composer")} onOpenWelcome={() => setWorkspace("welcome_hub")} onSelectCatalog={setSelectedCatalog} onToggleAutoAdvance={() => setSession((p) => ({ ...p, autoAdvance: !p.autoAdvance }))} onOpenHistory={() => setModals((m) => ({ ...m, history: true }))} onPrintSlip={handlePrintSlip} onCuratorialAction={handleCuratorialAction} onJumpToPlot={() => setWorkspace("triage_maps")} onOpenCuratorSettings={() => openSettingsAt("curator")} onOpenTypeModal={setTypeModalReq} />
           )}
 
           {workspace === "morphometrics_studio" && (
@@ -442,7 +444,7 @@ export function App() {
               vouchers={vouchers} selectedCatalog={selectedCatalog} locale={locale} activeGenus={activeGenus}
               activeBauplanId={activeBauplanId} activeEvoMode={activeEvoMode} studyExportsDir={activeStudy?.exports_dir}
               taxonColorOverrides={taxonColorOverrides} onChangeTaxonColorOverrides={setTaxonColorOverrides}
-              onSyncCaptionBundle={setSyncedCaptionBundle} onSelectCatalog={setSelectedCatalog}
+              onSyncCaptionBundle={setSyncedCaptionBundle} onSelectCatalog={setSelectedCatalog} typeDesigRev={typeDesigRev} onOpenTypeModal={setTypeModalReq}
               onInspectVoucher={(cat) => { setSelectedCatalog(cat); setWorkspace("specimen_bench_3col"); }} onToast={showToast}
             />
           )}
@@ -451,7 +453,7 @@ export function App() {
             <PublicationStudio
               vouchers={vouchers} verifiedCatalogs={verifiedCatalogs} curator={curator} activeGenus={activeGenus}
               activeBauplanId={activeBauplanId} activeEvoMode={activeEvoMode} activeModalities={modalities}
-              studyExportsDir={activeStudy?.exports_dir} syncedCaptionBundle={syncedCaptionBundle} locale={locale}
+              studyExportsDir={activeStudy?.exports_dir} syncedCaptionBundle={syncedCaptionBundle} locale={locale} typeDesigRev={typeDesigRev} onOpenTypeModal={setTypeModalReq}
               onRevealExports={(dir) => void handleRevealFolder(dir)} onOpenVaultSettings={() => openSettingsAt("curator")} onToast={showToast}
             />
           )}
@@ -473,6 +475,8 @@ export function App() {
 
       <StudioModals
         open={{ ...modals, wizard: install.wizardOpen }} session={session} setSession={setSession} bauplans={bauplans} vouchers={vouchers}
+        typeModalRequest={typeModalReq} onCloseTypeModal={() => setTypeModalReq(null)} onInspectVoucher={(cat) => { setSelectedCatalog(cat); setWorkspace("specimen_bench_3col"); }}
+        onTypeDesignationSaved={() => { setTypeDesigRev((r) => r + 1); if (isLiveStudy && activeStudy?.study_id) void hydrateLiveStudy(activeStudy.study_id); void refreshHistory(); }}
         modalities={modalities} activeWorkspace={workspace} sessionErrors={sessionErrors} bugPrefillError={bugPrefillError}
         onClearSessionErrors={() => setSessionErrors([])} customAlpha={customAlpha} benchCsv={benchCsv} updateStatus={install.updateStatus}
         installStatus={install.installStatus} downloads={install.downloads} pipelineProgress={runner.pipelineProgress}

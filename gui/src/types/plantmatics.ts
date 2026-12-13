@@ -308,6 +308,8 @@ export interface SandboxVoucher {
   triage_status: string;
   determiner_tier: string;
   is_type_specimen: boolean;
+  designated_type_status?: string;
+  designated_type_concept_id?: string;
   recordedBy: string;
   recordNumber: string;
   eventDate: string;
@@ -432,3 +434,4 @@ export * from "./ecology";
 export * from "./genomics";
 export * from "./harvester";
 export * from "./morphometrics";
+export * from "./typeDesignation";

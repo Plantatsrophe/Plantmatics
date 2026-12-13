@@ -114,6 +114,10 @@ _RAW_SPECS: Tuple[ErrorSpec, ...] = (
     ErrorSpec("PM-SYN-501", "PM-SYN", "runtime", "Synthesis Stage Failed", "Review upstream modality outputs and Technical Details for the failing Step 07 script.", 500),
     # PM-PUB: Curation, Exports, Plugins & RO-Crate
     ErrorSpec("PM-PUB-001", "PM-PUB", "validation", "Invalid Curation or Export Request", "Verify curator identity, output path, and requested export portal format.", 422),
+    ErrorSpec("PM-PUB-010", "PM-PUB", "validation", "Missing Herbarium Institution Code (ICN Art. 40.7)", "Specify the conserving herbarium institution code (for example, NCU, GH, US) before saving a type designation.", 422),
+    ErrorSpec("PM-PUB-011", "PM-PUB", "validation", "Ambiguous Multi-Ramet Type Mount (ICN Art. 8.2)", "Select the specific plant individual (ramet) on this multi-specimen herbarium sheet before designating it as a type.", 422),
+    ErrorSpec("PM-PUB-012", "PM-PUB", "validation", "Invalid ICN Type Category or Missing Epitype Reference", "Choose a type category permitted for this taxon's publication status, and cite the interpreted primary type when designating an Epitype (ICN Art. 9.9).", 422),
+    ErrorSpec("PM-PUB-013", "PM-PUB", "validation", "Unvouchered or Missing Physical Type Specimen", "Select a verified physical herbarium voucher from the study database; citizen-science observations cannot serve as nomenclatural types.", 422),
     ErrorSpec("PM-PUB-203", "PM-PUB", "guardrail", "Archive Integrity Verification Failed", "The .pmplugin or RO-Crate SHA-256 checksum does not match; re-export or re-download the bundle.", 422),
     ErrorSpec("PM-PUB-404", "PM-PUB", "resource", "Archive or Bundle File Not Found", "Confirm the .pmplugin or .plantmatics archive path exists on disk.", 404),
     # PM-SYS: Compute, Storage, SQLite, Updates & Jobs

@@ -78,6 +78,7 @@ def export_taxpub_jats_xml(
         st_el.text = status_lbl
 
     for sec_type, field_key, heading in (
+        ("type-material", "type_citation", "Type"),
         ("diagnosis", "diagnosis", "Diagnosis"),
         ("description", "description", "Description"),
         ("distribution", "distribution", "Distribution and Habitat"),
@@ -147,6 +148,7 @@ def export_protologue_latex(treatment: Mapping[str, Any], out_tex_path: Union[st
         "",
     ]
     for title, key in (
+        ("Type", "type_citation"),
         ("Diagnosis", "diagnosis"),
         ("Description", "description"),
         ("Distribution and Habitat", "distribution"),
@@ -208,6 +210,7 @@ def export_protologue_docx(treatment: Mapping[str, Any], out_docx_path: Union[st
         _docx_paragraph_xml(f"*{taxon}* {authorship} {status_lbl}".strip(), bold=True, size_half_pt=28)
     ]
     for heading, key in (
+        ("Type", "type_citation"),
         ("Diagnosis", "diagnosis"),
         ("Description", "description"),
         ("Distribution and Habitat", "distribution"),

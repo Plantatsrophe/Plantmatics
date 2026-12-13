@@ -148,7 +148,8 @@ render_single_delimited_range_plate_png <- function(
   verd <- .rm_nz(concept_row$taxonomic_verdict[1L])
   is_pub <- isTRUE(as.logical(concept_row$is_published_name[1L]))
   anc_cats <- .rm_parse_set(concept_row$anchor_catalog_numbers[1L])
-  typ_cats <- if (is_pub && "type_catalog_numbers" %in% names(concept_row)) .rm_parse_set(concept_row$type_catalog_numbers[1L]) else character(0)
+  typ_cats <- if ("type_catalog_numbers" %in% names(concept_row)) .rm_parse_set(concept_row$type_catalog_numbers[1L]) else character(0)
+  anc_cats <- unique(c(anc_cats, typ_cats))
 
   q_hi <- if (is.data.frame(queue_sub) && nrow(queue_sub) > 0L) queue_sub[queue_sub$annotation_tier == "High_Confidence_Annotation_Reassign", , drop = FALSE] else data.frame()
   q_rev <- if (is.data.frame(queue_sub) && nrow(queue_sub) > 0L) queue_sub[queue_sub$annotation_tier != "High_Confidence_Annotation_Reassign", , drop = FALSE] else data.frame()
@@ -173,7 +174,7 @@ render_single_delimited_range_plate_png <- function(
     lo <- lon_v[g]; la <- lat_v[g]
     if (req_redact && tier_lbl != "Parent_Sensu_Stricto") { lo <- round(lo, 1); la <- round(la, 1) }
     data.frame(decimalLongitude = lo, decimalLatitude = la, tier = rep(tier_lbl, length(g)),
-               is_type = is_pub & (cat_v[g] %in% typ_cats), stringsAsFactors = FALSE)
+               is_type = (cat_v[g] %in% typ_cats), stringsAsFactors = FALSE)
   }
   pts_par <- mk_pts(idx_par, "Parent_Sensu_Stricto")
   pts_anc <- mk_pts(idx_anc, "Seed_Anchor")
@@ -227,7 +228,7 @@ render_single_delimited_range_plate_png <- function(
     if (nrow(p_fg) > 0L) {
       p_map <- p_map + ggplot2::geom_point(data = p_fg, ggplot2::aes(x = .data$map_x, y = .data$map_y, color = .data$tier, shape = .data$tier), size = 2.9, alpha = 0.92, stroke = 0.85)
     }
-    p_typ <- p_proj[isTRUE(is_pub) & p_proj$is_type, , drop = FALSE]
+    p_typ <- p_proj[p_proj$is_type, , drop = FALSE]
     if (nrow(p_typ) > 0L) {
       p_map <- p_map +
         ggplot2::geom_point(data = p_typ, ggplot2::aes(x = .data$map_x, y = .data$map_y), shape = 21L, size = 5.4, fill = NA, color = "#B45309", stroke = 1.2) +
@@ -236,10 +237,12 @@ render_single_delimited_range_plate_png <- function(
   }
 
   n_cty_hi <- length(cty_hi_k[nzchar(cty_hi_k)])
+  n_typ_plotted <- sum(pts_all$is_type)
+  typ_tag <- if (n_typ_plotted > 0L) sprintf(" | %s: %d", if (is_pub) "Type" else "Designated Type [ined.]", n_typ_plotted) else ""
   title_a <- .rm_wrap_lines(sprintf("A. Verified Range & Herbarium Recruitment: %s", f_nm), width = 62L)
   sub_a <- .rm_wrap_lines(sprintf(
-    "CRS: %s | Anchors: %d | High-Conf. Recruits: %d (county-only: %d) | Review: %d%s",
-    m_ctx$crs_spec$crs_label, length(idx_anc), nrow(q_hi), n_cty_hi, nrow(q_rev),
+    "CRS: %s | Anchors: %d | High-Conf. Recruits: %d (county-only: %d) | Review: %d%s%s",
+    m_ctx$crs_spec$crs_label, length(idx_anc), nrow(q_hi), n_cty_hi, nrow(q_rev), typ_tag,
     if (req_redact) " | [LOCALITY GENERALIZED 0.1 DEG: IUCN CR/EN OR SENSITIVE]" else ""
   ), width = 82L)
   p_map <- p_map +

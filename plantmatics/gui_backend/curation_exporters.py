@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from plantmatics.core.db.store.db import fetch_curatorial_actions, get_db_connection
+from plantmatics.core.db.store.db_type_designations import list_active_type_designations
 from plantmatics.core.runtime.io_utils import atomic_write_csv_rows
 from plantmatics.gui_backend.annotation_slip_renderer import render_archival_annotation_slips
 
@@ -67,8 +68,15 @@ def export_herbarium_dwc_writeback(
         v_rows = conn.execute(
             "SELECT catalogNumber, institutionCode, species_standardized, scientificName, type_status FROM vouchers;"
         ).fetchall()
+        desig_rows = list_active_type_designations(conn)
     finally:
         conn.close()
+
+    desig_by_cat: Dict[str, Dict[str, Any]] = {}
+    for dr in desig_rows:
+        cn = str(dr.get("catalogNumber") or "").strip()
+        if cn and (cn not in desig_by_cat or bool(dr.get("is_primary_type"))):
+            desig_by_cat[cn] = dr
 
     v_map = {
         str(r[0]): {
@@ -83,7 +91,8 @@ def export_herbarium_dwc_writeback(
     latest_det: Dict[str, Dict[str, Any]] = {}
     for act in actions:
         if str(act.get("action_type") or "").upper() not in {
-            "DETERMINATION_APPROVE", "DETERMINATION_REASSIGN", "MARK_HYBRID", "IMPORT_LOCAL_VOUCHER",
+            "DETERMINATION_APPROVE", "DETERMINATION_REASSIGN", "MARK_HYBRID",
+            "IMPORT_LOCAL_VOUCHER", "DESIGNATE_TYPE_SPECIMEN",
         }:
             continue
         cat = str(act.get("catalogNumber") or "").strip()
@@ -91,17 +100,34 @@ def export_herbarium_dwc_writeback(
             continue
         latest_det[cat] = act
 
+    for cat, dr in desig_by_cat.items():
+        if cat in latest_det or (filter_set and cat not in filter_set):
+            continue
+        latest_det[cat] = {
+            "catalogNumber": cat, "action_type": "DESIGNATE_TYPE_SPECIMEN",
+            "curator_name": dr.get("curator_name") or "", "curator_orcid": dr.get("curator_orcid") or "",
+            "created_at_utc": dr.get("designated_at_utc") or "", "rationale": dr.get("rationale") or "",
+            "new_value_json": "{}",
+        }
+
     out_rows: List[Dict[str, Any]] = []
     for cat in sorted(latest_det):
         act = latest_det[cat]
         nv = _parse_json_safe(act.get("new_value_json"))
         vinfo = v_map.get(cat, {})
-        taxon = str(nv.get("species_standardized") or nv.get("scientificName") or vinfo.get("species_standardized") or "").strip()
-        inst = str(vinfo.get("institutionCode") or "").strip()
+        dinfo = desig_by_cat.get(cat)
+        taxon = str(
+            (dinfo.get("display_taxon_label") if dinfo else "")
+            or nv.get("species_standardized") or nv.get("scientificName") or vinfo.get("species_standardized") or ""
+        ).strip()
+        inst = str((dinfo.get("institutionCode") if dinfo else "") or vinfo.get("institutionCode") or "").strip()
+        type_badge = str((dinfo.get("type_status_badge") if dinfo else "") or vinfo.get("type_status") or "").strip()
         det_by = str(act.get("curator_name") or "").strip()
         orcid = str(act.get("curator_orcid") or "").strip()
         date_iso = str(act.get("created_at_utc") or datetime.now(timezone.utc).strftime("%Y-%m-%d"))[:10]
         remarks = str(act.get("rationale") or f"Plantmatics {act.get('action_type')}").strip()
+        if type_badge and type_badge not in remarks:
+            remarks = f"{remarks} [TypeStatus: {type_badge}]".strip()
         if portal == "symbiota":
             out_rows.append({
                 "catalogNumber": cat,
@@ -123,7 +149,7 @@ def export_herbarium_dwc_writeback(
                 "DeterminedDate": date_iso,
                 "IsCurrent": "TRUE",
                 "Remarks": remarks,
-                "TypeStatus": vinfo.get("type_status", ""),
+                "TypeStatus": type_badge,
             })
         else:
             gen, sp1 = _split_genus_epithet(taxon)

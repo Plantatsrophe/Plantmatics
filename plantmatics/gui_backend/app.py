@@ -35,6 +35,7 @@ from plantmatics.gui_backend.routes_morphometrics import router as morphometrics
 from plantmatics.gui_backend.routes_projects import router as projects_router
 from plantmatics.gui_backend.routes_studio_tutorials import router as studio_tutorials_router
 from plantmatics.gui_backend.routes_synthesis_figures import router as synthesis_figures_router
+from plantmatics.gui_backend.routes_type_designations import router as type_designations_router
 from plantmatics.gui_backend.routes_updates import router as updates_router
 from plantmatics.gui_backend.routes_vision_training import router as vision_training_router
 from plantmatics.gui_backend.update_manager import AppUpdateManager
@@ -374,6 +375,7 @@ def create_plantmatics_app(
     app.include_router(projects_router)
     app.include_router(studio_tutorials_router)
     app.include_router(synthesis_figures_router)
+    app.include_router(type_designations_router)
     app.include_router(updates_router)
     app.include_router(vision_training_router)
     tut_assets = PROJECT_ROOT / "gui" / "public" / "tutorial_assets"

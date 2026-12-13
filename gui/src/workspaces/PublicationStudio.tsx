@@ -2,8 +2,9 @@ import { useState } from "react";
 import { Archive, BookOpen, CheckCircle2, Edit3, FileCheck2, FileSpreadsheet, FolderOpen, Lock, Printer, Save, Settings, ShieldCheck } from "lucide-react";
 import { apiClient } from "../api/client";
 import { GlossaryTip } from "../components/GlossaryTip";
+import { TypeReadinessBar } from "../components/TypeReadinessBar";
 import { tr } from "../i18n/translations";
-import type { CuratorProfile, LocaleCode, SandboxVoucher } from "../types/plantmatics";
+import type { CuratorProfile, LocaleCode, SandboxVoucher, TypeModalRequest, TypificationConcept } from "../types/plantmatics";
 import type { CaptionMethodsBundle } from "../types/synthesis";
 
 interface PublicationStudioProps {
@@ -19,6 +20,8 @@ interface PublicationStudioProps {
   locale: LocaleCode;
   onRevealExports: (dir: string) => void;
   onOpenVaultSettings: () => void;
+  typeDesigRev?: number;
+  onOpenTypeModal?: (req: TypeModalRequest) => void;
   onToast: (msg: string) => void;
 }
 
@@ -40,10 +43,12 @@ export function PublicationStudio(props: PublicationStudioProps) {
   const [exportLabel, setExportLabel] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState("");
+  const [selectedConcept, setSelectedConcept] = useState<TypificationConcept | null>(null);
+  const [includeVerbatimTypeLoc, setIncludeVerbatimTypeLoc] = useState(false);
 
   const taxa = Array.from(new Set(props.vouchers.map((v) => v.species_standardized)));
-  const focalTaxon = taxa[0] || `${props.activeGenus} sp.`;
-  const sisterTaxa = taxa.slice(1);
+  const focalTaxon = selectedConcept?.display_taxon_label || taxa[0] || `${props.activeGenus} sp.`;
+  const sisterTaxa = taxa.filter((t) => t !== focalTaxon);
   const baseOutDir = props.studyExportsDir || `/tmp/plantmatics_gui_pub_${props.activeGenus.toLowerCase()}`;
 
   async function handleGenerateMonograph(useEditedDraft = false) {
@@ -57,8 +62,8 @@ export function PublicationStudio(props: PublicationStudioProps) {
       const mOut = await apiClient.exportKeysAndProtologue({
         focal_taxon: focalTaxon,
         sister_taxa: sisterTaxa,
-        authorship: "Plantmatics Empirical Synthesis",
-        taxon_status: "sp. reval.",
+        authorship: selectedConcept?.proposed_authorship || "Plantmatics Empirical Synthesis",
+        taxon_status: selectedConcept ? (selectedConcept.is_published_name ? "stat. reval." : "sp. nov.") : "sp. reval.",
         key_style: keyStyle,
         diagnosis: effDiag,
         description: effDesc,
@@ -67,6 +72,8 @@ export function PublicationStudio(props: PublicationStudioProps) {
         vouchers: props.vouchers,
         verified_catalog_numbers: props.verifiedCatalogs,
         output_dir: baseOutDir,
+        concept_id: selectedConcept?.concept_id || undefined,
+        include_verbatim_type_locality: includeVerbatimTypeLoc,
       });
       setExportLabel("Computing IUCN Criterion B (EOO/AOO) & encrypting sensitive localities...");
       setExportPct(74);
@@ -159,12 +166,9 @@ export function PublicationStudio(props: PublicationStudioProps) {
     setErrMsg("");
     try {
       const entries = props.vouchers.slice(0, 12).map((v) => ({
-        catalogNumber: v.catalogNumber,
-        institutionCode: v.institutionCode,
-        species_standardized: v.species_standardized,
-        curator_name: props.curator.curatorName,
-        curator_orcid: props.curator.curatorOrcid,
-        date: new Date().toISOString().slice(0, 10),
+        catalogNumber: v.catalogNumber, institutionCode: v.institutionCode, species_standardized: v.species_standardized,
+        type_status_badge: v.designated_type_status || "", curator_name: props.curator.curatorName,
+        curator_orcid: props.curator.curatorOrcid, date: new Date().toISOString().slice(0, 10),
       }));
       await apiClient.exportAnnotationSlips({
         entries,
@@ -282,19 +286,10 @@ export function PublicationStudio(props: PublicationStudioProps) {
 
       {errMsg && <div className="guardrail-banner err" role="alert">{errMsg}</div>}
 
+      <TypeReadinessBar selectedConceptId={selectedConcept?.concept_id || ""} includeVerbatimTypeLocality={includeVerbatimTypeLoc} typeDesigRev={props.typeDesigRev} onChangeConcept={setSelectedConcept} onToggleVerbatimTypeLocality={setIncludeVerbatimTypeLoc} onOpenTypeModal={props.onOpenTypeModal} />
+
       <article className="reading-sheet" data-testid="hybrid-reading-sheet" style={{ minHeight: 440, paddingTop: 18 }}>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-            gap: 10,
-            paddingBottom: 14,
-            marginBottom: 18,
-            borderBottom: "1px solid var(--reading-border)",
-          }}
-        >
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10, paddingBottom: 14, marginBottom: 18, borderBottom: "1px solid var(--reading-border)" }}>
           <div className="segmented-control" role="tablist" aria-label="Publication Output Views" style={{ background: "rgba(27,32,37,0.07)", borderColor: "var(--reading-border)" }}>
             {[
               ["key", "Dichotomous Key"],
@@ -394,6 +389,11 @@ export function PublicationStudio(props: PublicationStudioProps) {
             <p style={{ fontSize: 12.5, color: "var(--reading-muted)" }}>
               Specimens verified on the Specimen Bench automatically display an ICN exclamation mark (<strong>!</strong>) beside the herbarium code.
             </p>
+            {Boolean(monoRes?.type_citation) && (
+              <div data-testid="protologue-type-citation" style={{ marginBottom: 12, padding: "10px 12px", borderRadius: 8, border: "1px solid var(--reading-border)", background: "rgba(216, 169, 91, 0.14)", fontFamily: "var(--font-serif)", fontSize: 14, lineHeight: 1.55 }}>
+                {String(monoRes?.type_citation || "")}
+              </div>
+            )}
             <div data-testid="specimens-examined-output" style={{ fontFamily: "var(--font-serif)", fontSize: 14.5, whiteSpace: "pre-wrap", lineHeight: 1.65 }}>
               {String(monoRes?.specimens_examined || "Generate monograph to format hierarchical ICN Specimens Examined.")}
             </div>

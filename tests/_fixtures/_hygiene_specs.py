@@ -284,9 +284,9 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/genomics/download/step06_universal_bait_kits.py", 300), ("plantmatics/genomics/coalescent/step06_evolutionary_modes.R", 440),
     ("tests/integration/test_phase2_vascular_generalization.py", 460),
     # Phase 3 FastAPI/WebSocket backend, vouchered curation, multi-style keys/protologues, IUCN redaction, & RO-Crate
-    ("plantmatics/gui_backend/__init__.py", 40), ("plantmatics/gui_backend/app.py", 400),
+    ("plantmatics/gui_backend/__init__.py", 40), ("plantmatics/gui_backend/app.py", 415),
     ("plantmatics/gui_backend/curation_service.py", 420), ("plantmatics/gui_backend/curation_exporters.py", 200),
-    ("plantmatics/gui_backend/annotation_slip_renderer.py", 285),
+    ("plantmatics/gui_backend/annotation_slip_renderer.py", 305),
     ("plantmatics/gui_backend/job_runner.py", 250), ("plantmatics/gui_backend/routes_curation_export.py", 395),
     ("plantmatics/gui_backend/install_manager.py", 365),
     ("plantmatics/gui_backend/routes_studio_tutorials.py", 340), ("plantmatics/gui_backend/sandbox_tutorials.py", 350),
@@ -391,8 +391,14 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/gui_backend/media_thumb_cache.py", 180), ("tools/bench_plantmatics_perf.py", 190),
     ("tests/core/test_perf_warm_r_cache_and_thumbs.py", 285),
     # PM-<DOMAIN>-<NNN> Error Code System & Help-tab redacted bug reporter
-    ("plantmatics/core/errors/__init__.py", 50), ("plantmatics/core/errors/error_catalog.py", 360),
+    ("plantmatics/core/errors/__init__.py", 50), ("plantmatics/core/errors/error_catalog.py", 390),
     ("plantmatics/core/errors/bug_report_bundle.py", 260), ("plantmatics/gui_backend/routes_diagnostics.py", 160),
+    # ICN Type Specimen Designation GUI & Stage 9/Protologue integration
+    ("plantmatics/core/db/store/db_type_designations.py", 490),
+    ("plantmatics/gui_backend/type_designation_scoring.py", 440),
+    ("plantmatics/gui_backend/type_designation_service.py", 410),
+    ("plantmatics/gui_backend/routes_type_designations.py", 150),
+    ("tests/step07/test_gui_type_designations.py", 460),
 )
 
 EXTRA_500_LINE_BOUNDED_MODULES: Tuple[str, ...] = (
