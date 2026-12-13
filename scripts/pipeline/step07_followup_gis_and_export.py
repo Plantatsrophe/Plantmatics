@@ -362,13 +362,27 @@ def export_keys_slips_and_report(
     eff_det = _nz(determiner_name) or "J. Brandon Fuller"
     eff_orcid = _nz(determiner_orcid)
     eff_hdr = _nz(herbarium_header) or "UNIVERSITY OF NORTH CAROLINA HERBARIUM (NCU) | ANNOTATION SLIP"
+    relabel_stages = {"Phase_C2_Novel", "Stage_6A_Untypified"}
+    relabel_verdicts = {
+        "Resurrect_as_Distinct_Species", "Elevate_to_Distinct_Species",
+        "Resurrect_as_Valid_Variety", "Recognize_Valid_Variety",
+    }
+    master_by_cat = {
+        _nz(r.get("catalogNumber")): r
+        for r in (master_df.to_dict(orient="records") if not master_df.empty and "catalogNumber" in master_df.columns else [])
+        if _nz(r.get("catalogNumber"))
+    }
     dwc_rows: List[Dict[str, Any]] = []
     slip_entries: List[Dict[str, Any]] = []
+    seen_slip_cats: set[str] = set()
     for r in hi_rows:
         cid = _nz(r.get("concept_id"))
         c_obj = concept_map.get(cid, r)
         det_lbl = format_icn_slip_determination_label(c_obj)
         cat = _nz(r.get("catalogNumber"))
+        if not cat or cat in seen_slip_cats:
+            continue
+        seen_slip_cats.add(cat)
         inst = _nz(r.get("institutionCode"))
         orig_tx = _nz(r.get("original_taxon"))
         rem = (
@@ -386,6 +400,32 @@ def export_keys_slips_and_report(
             "catalogNumber": cat, "institutionCode": inst, "original_taxon": orig_tx,
             "species_standardized": det_lbl, "identifiedBy": eff_det, "rationale": rem,
         })
+    for c in concepts:
+        s_st, verd = _nz(c.get("source_stage")), _nz(c.get("taxonomic_verdict"))
+        if s_st not in relabel_stages and verd not in relabel_verdicts:
+            continue
+        det_lbl = format_icn_slip_determination_label(c)
+        rem_a = f"Plantmatics delimited taxon voucher ({s_st}; {verd})"
+        for cn in sorted(set(_parse_set(c.get("anchor_catalog_numbers")))):
+            if not cn or cn in seen_slip_cats:
+                continue
+            mr = master_by_cat.get(cn, {})
+            if _is_truthy(mr.get("is_type_specimen")) and s_st != "Stage_6B_Historical":
+                continue
+            seen_slip_cats.add(cn)
+            inst_a = _nz(mr.get("institutionCode"))
+            orig_a = _nz(mr.get("species_standardized") or c.get("parent_species"))
+            dwc_rows.append({
+                "catalogNumber": cn, "institutionCode": inst_a, "sciname": det_lbl,
+                "identifiedBy": eff_det, "identifiedByID": eff_orcid, "dateIdentified": "",
+                "identificationRemarks": rem_a, "identificationVerificationStatus": "Delimited_Taxon_Seed_Anchor",
+            })
+            slip_entries.append({
+                "catalogNumber": cn, "institutionCode": inst_a, "original_taxon": orig_a,
+                "species_standardized": det_lbl, "identifiedBy": eff_det, "rationale": rem_a,
+            })
+    slip_entries.sort(key=lambda e: (_nz(e.get("institutionCode")) or "ZZZ", _nz(e.get("species_standardized")), _nz(e.get("catalogNumber"))))
+    dwc_rows.sort(key=lambda e: (_nz(e.get("institutionCode")) or "ZZZ", _nz(e.get("sciname")), _nz(e.get("catalogNumber"))))
 
     dwc_csv = out_dir / "Symbiota_Delimited_Taxa_Annotations_DwC.csv"
     dwc_cols = [
@@ -403,13 +443,14 @@ def export_keys_slips_and_report(
         if slip_res.get("png_paths"):
             slip_png = str(slip_res["png_paths"][0])
 
-    inst_counts = Counter(_nz(r.get("institutionCode")) or "UNSPECIFIED" for r in hi_rows)
+    n_anchor_slips = max(0, len(slip_entries) - len(hi_rows))
+    inst_counts = Counter(_nz(r.get("institutionCode")) or "UNSPECIFIED" for r in slip_entries)
     inst_summary = "; ".join(f"`{k}` ({v})" for k, v in inst_counts.most_common(12)) if inst_counts else "None"
     md_lines: List[str] = [
         "# Post-Delimitation Follow-Up Annotation and Range Dossier", "",
         f"I screened parent herbarium folders alongside complex peers and non-taphonomic quarantines across **{len(concepts)}** delimited taxa. "
-        f"This pass flagged **{len(hi_rows)}** high-confidence vouchers for herbarium annotation and **{len(queue_rows) - len(hi_rows)}** specimens for manual bench review.", "",
-        f"* **Leading Herbaria for High-Confidence Slips:** {inst_summary}",
+        f"This pass flagged **{len(hi_rows)}** newly recruited parent vouchers plus **{n_anchor_slips}** newly delimited or resurrected anchor sheets (**{len(slip_entries)}** total annotation slips) and **{len(queue_rows) - len(hi_rows)}** specimens for manual bench review.", "",
+        f"* **Leading Herbaria for Printed Annotation Slips:** {inst_summary}",
         f"* **Purified Dichotomous Key:** `{key_md_path.name}`",
         f"* **Symbiota Staging CSV:** `{dwc_csv.name}`", "",
         "## 1. Taxon Recruitment and Conservation Summary", "",

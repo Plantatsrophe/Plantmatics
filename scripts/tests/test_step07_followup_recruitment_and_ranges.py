@@ -209,9 +209,10 @@ class TestFollowupRecruitmentAndRanges(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="fup_collect_") as td:
             root = Path(td)
-            for sp_dir, k_thin, eco_gate, tol_sep, c_lbl in [
-                ("Packera_aurea", 2, "True_Differentiated_Ecotype", 0.42, "Untyp_Lin_Valid"),
-                ("Packera_dubia", 1, "Facultative_Edaphic_Breadth_or_Plasticity", 0.0, "Western_South_Central_Plains_Disjunct"),
+            for sp_dir, k_thin, eco_gate, tol_sep, c_lbl, allo, gdi in [
+                ("Packera_aurea", 2, "True_Differentiated_Ecotype", 0.42, "Untyp_Lin_Valid", False, np.nan),
+                ("Packera_dubia", 1, "Facultative_Edaphic_Breadth_or_Plasticity", -0.16, "Western_Plains_Genomic", True, 0.62),
+                ("Packera_anonyma", 1, "Facultative_Edaphic_Breadth_or_Plasticity", 0.0, "Plastic_Unsequenced_Drop", False, np.nan),
             ]:
                 s6_rep = root / sp_dir / "06_lineage_diagnosability" / "outputs" / "reports"
                 s6_tbl = root / sp_dir / "06_lineage_diagnosability" / "data" / "tables"
@@ -220,9 +221,10 @@ class TestFollowupRecruitmentAndRanges(unittest.TestCase):
                     d.mkdir(parents=True, exist_ok=True)
                 pd.DataFrame([{"K": k_thin, "BIC": -100.0, "is_optimal": True}]).to_csv(s4_tbl / "gmm_bic_model_selection.csv", index=False)
                 pd.DataFrame([{
-                    "candidate_lineage": c_lbl, "recommended_rank": "Distinct_Species_Candidate",
+                    "candidate_lineage": c_lbl, "recommended_rank": "Formal_Subspecies_or_Variety",
                     "available_basionym": "None_Matched (Untypified_Lineage)",
-                    "ecotype_biological_gate_status": eco_gate,
+                    "ecotype_biological_gate_status": eco_gate, "is_verified_biological_allopatry": allo,
+                    "median_coalescent_gdi": gdi, "non_clinal_step_p": 0.005,
                     "passes_conformal_diagnosability": True, "zj_tol_sep_50": tol_sep,
                     "has_non_overlapping_key_trait": False, "organismal_corroborating_barriers": "None",
                 }]).to_csv(s6_rep / "candidate_lineage_diagnosability.csv", index=False)
@@ -254,8 +256,8 @@ class TestFollowupRecruitmentAndRanges(unittest.TestCase):
             self.assertEqual(sorted(s6b_df["catalogNumber"].tolist()), ["VAR_A_1", "VAR_A_2"])
             concepts = collect_delimited_taxa_concepts(parent_dir=root)
             by_id = {c["concept_id"]: c for c in concepts}
-            self.assertEqual(set(by_id.keys()), {"packera_aurea__var_a", "stage6a__packera_aurea__untyp_lin_valid", "nov_pend_1"})
-            self.assertNotIn("stage6a__packera_dubia__western_south_central_plains_disjunct", by_id)
+            self.assertEqual(set(by_id.keys()), {"packera_aurea__var_a", "stage6a__packera_aurea__untyp_lin_valid", "stage6a__packera_dubia__western_plains_genomic", "nov_pend_1"})
+            self.assertNotIn("stage6a__packera_anonyma__plastic_unsequenced_drop", by_id)
 
             fup_d = root / "09_followup_annotation_and_ranges"
             fup_d.mkdir()
@@ -464,8 +466,9 @@ class TestFollowupRecruitmentAndRanges(unittest.TestCase):
             if figures_enabled():
                 figs_d = out_w1 / "outputs" / "figures"
                 self.assertTrue((figs_d / "Figure_Delimited_Taxa_Range_Atlas.png").is_file())
-                self.assertTrue((out_w1 / "Archival_Annotation_Slips_Preview.png").is_file())
+                self.assertTrue(bool(list(out_w1.glob("Archival_Annotation_Slips_Preview*.png"))))
                 self.assertEqual(list(out_w1.rglob("*.pdf")), [])
+            self.assertIn("NOV_ANC_00", set(dwc_df["catalogNumber"]))
             self.assertEqual(int(man1["n_high_confidence"]), int(man4["n_high_confidence"]))
 
 

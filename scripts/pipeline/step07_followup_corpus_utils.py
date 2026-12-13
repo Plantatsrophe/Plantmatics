@@ -166,7 +166,14 @@ def _stage4_thinned_optimal_k(stage6_dir: Path) -> Optional[int]:
 
 
 def _stage6a_passes_conservative_delimitation_gate(stage6_dir: Path, rec: Dict[str, Any]) -> bool:
-    """Require Stage 4 persistence, non-plasticity, and positive diagnosability for untypified Stage 6A clusters."""
+    """Require conformal diagnosability plus either (a) verified genomic allopatry or (b) persistent non-plastic ecotype."""
+    if "passes_conformal_diagnosability" in rec and not _to_bool(rec.get("passes_conformal_diagnosability")):
+        return False
+    is_allo = _to_bool(rec.get("is_verified_biological_allopatry"))
+    gdi = _to_float_opt(rec.get("median_coalescent_gdi"))
+    step_p = _to_float_opt(rec.get("non_clinal_step_p"))
+    if is_allo and gdi is not None and gdi >= 0.50 and (step_p is None or step_p < 0.05):
+        return True
     eco_gate = _nz(rec.get("ecotype_biological_gate_status")).lower()
     if "plasticity" in eco_gate or "facultative" in eco_gate:
         return False
@@ -175,8 +182,6 @@ def _stage6a_passes_conservative_delimitation_gate(stage6_dir: Path, rec: Dict[s
         return False
     s4_pers = _nz(rec.get("stage4_spatial_persistence")).lower()
     if s4_pers and any(b in s4_pers for b in ("collapse", "fail", "unimodal", "k=1", "k_1")):
-        return False
-    if "passes_conformal_diagnosability" in rec and not _to_bool(rec.get("passes_conformal_diagnosability")):
         return False
     zj = _to_float_opt(rec.get("zj_tol_sep_50"))
     has_key = _to_bool(rec.get("has_non_overlapping_key_trait"))

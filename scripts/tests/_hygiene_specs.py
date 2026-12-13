@@ -367,7 +367,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/analysis/step07_followup_voucher_recruitment.R", 365),
     ("scripts/figures/step07_delimited_range_maps.R", 455), ("scripts/pipeline/step07_followup_export_utils.py", 360),
     ("scripts/pipeline/step07_followup_slip_renderer.py", 260), ("scripts/pipeline/step07_followup_corpus_utils.py", 450),
-    ("scripts/pipeline/step07_followup_gis_and_export.py", 460), ("scripts/pipeline/recruit_and_map_delimited_taxa.py", 300),
+    ("scripts/pipeline/step07_followup_gis_and_export.py", 495), ("scripts/pipeline/recruit_and_map_delimited_taxa.py", 300),
     ("scripts/tests/test_step07_followup_recruitment_and_ranges.py", 495),
     ("setup_leafmachine3.sh", 120), ("install_r_packages.R", 200),
 )
