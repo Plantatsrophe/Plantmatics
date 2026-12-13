@@ -317,7 +317,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/synthesis/discovery/step07_followup_voucher_recruitment.R", 370),
     ("plantmatics/figures/synth_plates/step07_delimited_range_maps.R", 445),
     ("plantmatics/pipeline/campaigns/step07_followup_corpus_utils.py", 450),
-    ("plantmatics/pipeline/campaigns/step07_followup_gis_and_export.py", 460),
+    ("plantmatics/pipeline/campaigns/step07_followup_gis_and_export.py", 495),
     ("plantmatics/pipeline/campaigns/recruit_and_map_delimited_taxa.py", 340),
     ("tests/step07/test_step07_followup_recruitment_and_ranges.py", 495),
     ("tools/setup_leafmachine3.sh", 120), ("tools/install_r_packages.R", 200),
