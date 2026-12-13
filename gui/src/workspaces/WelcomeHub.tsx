@@ -13,6 +13,7 @@ import {
 import type { StudySummary } from "../hooks/useSessionPersistence";
 import { tr } from "../i18n/translations";
 import type { GoalRecipe, InstallStatusResponse, LocaleCode, TutorialSummary } from "../types/plantmatics";
+import { formatGeographicScopeBadge, formatTaxonScopeBadge } from "../utils/projectScope";
 
 interface WelcomeHubProps {
   locale: LocaleCode;
@@ -141,10 +142,12 @@ export function WelcomeHub(props: WelcomeHubProps) {
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                     <strong style={{ fontSize: 14 }}>{st.name}</strong>
-                    <span className="taxon-serif chip active">{st.target_genus}</span>
+                    <span className="taxon-serif chip active">
+                      {formatTaxonScopeBadge(st.target_genus, st.target_species, st.target_family, st.target_genera)}
+                    </span>
                   </div>
                   <div className="muted" style={{ fontSize: 11.5 }}>
-                    {st.bauplan_id} • Updated {st.updated_at.slice(0, 10)}
+                    {formatGeographicScopeBadge(st.geographic_scope, st.countries, st.states_provinces, st.tdwg_regions)} • {st.bauplan_id} • Updated {st.updated_at.slice(0, 10)}
                   </div>
                   <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
                     <button type="button" className="btn btn-primary" style={{ flex: 1, padding: "6px 10px", fontSize: 12 }} onClick={() => props.onSelectStudy(st)}>

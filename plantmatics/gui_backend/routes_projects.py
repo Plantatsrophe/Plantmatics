@@ -9,11 +9,11 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from plantmatics.core.config.bauplan_registry import resolve_bauplan_profile
 from plantmatics.core.config.compute_profiles import load_compute_settings
@@ -29,6 +29,10 @@ from plantmatics.gui_backend.media_thumb_cache import (
     get_or_build_thumbnail,
     get_thumb_cache_stats,
 )
+from plantmatics.gui_backend.project_scope_utils import (
+    build_study_harvester_plan,
+    normalize_study_scope_fields,
+)
 from plantmatics.gui_backend.study_hydration import (
     load_study_vouchers,
     resolve_safe_study_media_path,
@@ -40,12 +44,38 @@ router = APIRouter(prefix="/api/v2")
 
 class ProjectCreateRequest(BaseModel):
     name: str
+    taxon_rank_mode: str = "genus"
     target_genus: str = "Packera"
+    target_genera: List[str] = Field(default_factory=list)
+    target_family: Optional[str] = None
+    target_species: Union[str, List[str]] = Field(default_factory=list)
+    auto_recruit_neighbors: bool = False
+    geographic_scope: str = "global"
+    countries: Union[str, List[str]] = Field(default_factory=list)
+    states_provinces: Union[str, List[str]] = Field(default_factory=list)
+    tdwg_regions: Union[str, List[str]] = Field(default_factory=list)
+    bbox: Optional[Union[str, List[float]]] = None
     bauplan_id: str = "auto"
     evolutionary_mode: str = "auto"
     intake_mode: str = "hybrid"
-    local_scan_paths: List[str] = []
+    local_scan_paths: List[str] = Field(default_factory=list)
     metadata_csv: Optional[str] = None
+
+
+class ProjectScopeUpdateRequest(BaseModel):
+    taxon_rank_mode: Optional[str] = None
+    target_genus: Optional[str] = None
+    target_genera: Optional[List[str]] = None
+    target_family: Optional[str] = None
+    target_species: Optional[Union[str, List[str]]] = None
+    auto_recruit_neighbors: Optional[bool] = None
+    geographic_scope: Optional[str] = None
+    countries: Optional[Union[str, List[str]]] = None
+    states_provinces: Optional[Union[str, List[str]]] = None
+    tdwg_regions: Optional[Union[str, List[str]]] = None
+    bbox: Optional[Union[str, List[float]]] = None
+    bauplan_id: Optional[str] = None
+    evolutionary_mode: Optional[str] = None
 
 
 class RevealPathRequest(BaseModel):
@@ -68,6 +98,7 @@ class TableImportRequest(BaseModel):
     image_folder: Optional[str] = None
     curator_name: str = "Curator"
     curator_orcid: Optional[str] = None
+    filter_to_study_scope: bool = False
 
 
 def _studies_root(request: Request) -> Path:
@@ -131,13 +162,18 @@ def api_create_project(body: ProjectCreateRequest, request: Request) -> Dict[str
         )
         imported_count = int(imp.get("imported_count") or len(valid_local))
 
-    prof = resolve_bauplan_profile(bauplan_id=body.bauplan_id, target_genus=body.target_genus)
+    scope = normalize_study_scope_fields(body.model_dump())
+    prof = resolve_bauplan_profile(
+        bauplan_id=body.bauplan_id,
+        target_genus=scope["target_genus"],
+        target_family=scope.get("target_family"),
+    )
     eff_evo = prof.default_evolutionary_mode if body.evolutionary_mode == "auto" else body.evolutionary_mode
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     meta: Dict[str, Any] = {
         "study_id": slug,
-        "name": body.name.strip() or f"{body.target_genus} Revision",
-        "target_genus": body.target_genus.strip() or "Packera",
+        "name": body.name.strip() or f"{scope['target_genus']} Revision",
+        **scope,
         "bauplan_id": prof.bauplan_id,
         "evolutionary_mode": eff_evo,
         "intake_mode": body.intake_mode,
@@ -148,6 +184,47 @@ def api_create_project(body: ProjectCreateRequest, request: Request) -> Dict[str
         "updated_at": now_iso,
     }
     _atomic_write_json(study_dir / "study.json", meta)
+    vault = getattr(request.app.state, "credential_vault", None)
+    _atomic_write_json(study_dir / "harvester_plan.json", build_study_harvester_plan(meta, vault=vault))
+    return meta
+
+
+@router.patch("/projects/{study_id}/scope")
+def api_update_project_scope(study_id: str, body: ProjectScopeUpdateRequest, request: Request) -> Dict[str, Any]:
+    """Atomically update a study's taxonomic and geographic scope in `study.json` and `harvester_plan.json`."""
+    root = _studies_root(request)
+    try:
+        study_dir = resolve_study_dir(root, study_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    meta_p = study_dir / "study.json"
+    meta = json.loads(meta_p.read_text(encoding="utf-8"))
+    updates = body.model_dump(exclude_unset=True)
+    merged_in = {**meta, **updates}
+    if "target_genus" in updates and "target_genera" not in updates:
+        merged_in.pop("target_genera", None)
+    scope = normalize_study_scope_fields(merged_in)
+    req_bp = str(updates.get("bauplan_id") or meta.get("bauplan_id") or "auto")
+    prof = resolve_bauplan_profile(
+        bauplan_id=req_bp,
+        target_genus=scope["target_genus"],
+        target_family=scope.get("target_family"),
+    )
+    req_evo = str(updates.get("evolutionary_mode") or meta.get("evolutionary_mode") or "auto")
+    eff_evo = prof.default_evolutionary_mode if req_evo == "auto" else req_evo
+    meta.update(scope)
+    meta["bauplan_id"] = prof.bauplan_id
+    meta["evolutionary_mode"] = eff_evo
+    meta["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _atomic_write_json(meta_p, meta)
+    vault = getattr(request.app.state, "credential_vault", None)
+    _atomic_write_json(study_dir / "harvester_plan.json", build_study_harvester_plan(meta, vault=vault))
+    act = getattr(request.app.state, "active_study", None)
+    if isinstance(act, dict) and str(act.get("study_id")) == study_id:
+        request.app.state.active_study = meta
     return meta
 
 
@@ -348,6 +425,8 @@ def api_import_voucher_table(study_id: str, body: TableImportRequest, request: R
             copy_into_dir=scans_dir,
             curator_name=body.curator_name,
             curator_orcid=body.curator_orcid,
+            study_scope=meta,
+            filter_to_study_scope=bool(body.filter_to_study_scope),
         )
     except (ValueError, FileNotFoundError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

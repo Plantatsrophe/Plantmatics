@@ -19,8 +19,10 @@ class HarvestQuery:
 
     taxa: List[str]
     target_genus: str = ""
+    target_family: str = ""
     geographic_scope: str = "global"
     countries: List[str] = field(default_factory=list)
+    states_provinces: List[str] = field(default_factory=list)
     tdwg_regions: List[str] = field(default_factory=list)
     bbox: Optional[Tuple[float, float, float, float]] = None  # (min_lon, min_lat, max_lon, max_lat)
     max_records_per_taxon: int = 1000

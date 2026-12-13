@@ -173,9 +173,10 @@ def run_preflight_cohort(argv: Sequence[str]) -> int:
 
         has_geo_cols = (
             ("stateProvince" in df.columns and df["stateProvince"].astype(str).str.strip().replace({"nan": "", "None": ""}).ne("").any())
+            or ("countryCode" in df.columns and df["countryCode"].astype(str).str.strip().replace({"nan": "", "None": ""}).ne("").any())
             or ("decimalLongitude" in df.columns and pd.to_numeric(df["decimalLongitude"], errors="coerce").notna().any())
         )
-        if eff_geo_scope == "eastern_na" and not inc_west_pf and not custom_taxa and has_geo_cols:
+        if eff_geo_scope == "eastern_na" and not inc_west_pf and not custom_taxa and has_geo_cols and active_g.lower() == "packera":
             keep_east_pf, east_pf_stats = evaluate_eastern_na_cohort_filter(df, standardize_packera_taxon)
             if not keep_east_pf.all():
                 before_east_pf = len(df)
@@ -185,6 +186,19 @@ def run_preflight_cohort(argv: Sequence[str]) -> int:
                     f"across {len(east_pf_stats.get('retained_species', []))} cis-Mississippi Eastern species "
                     f"(dropped non-Eastern/western species: {east_pf_stats.get('dropped_species', [])})."
                 )
+        else:
+            pf_cc = [c.strip() for c in os.environ.get("PLANTMATICS_COUNTRIES", "").split(",") if c.strip()]
+            pf_st = [s.strip() for s in os.environ.get("PLANTMATICS_STATES", "").split(",") if s.strip()]
+            pf_td = [t.strip() for t in os.environ.get("PLANTMATICS_TDWG", "").split(",") if t.strip()]
+            pf_bb_raw = [x.strip() for x in os.environ.get("PLANTMATICS_BBOX", "").split(",") if x.strip()]
+            pf_bb = tuple(float(x) for x in pf_bb_raw) if len(pf_bb_raw) == 4 else None
+            if has_geo_cols and (eff_geo_scope not in {"global", "auto"} or pf_cc or pf_st or pf_td or pf_bb):
+                from plantmatics.harvest.spatial.step01_global_geo_scope import record_in_global_scope
+                keep_geo = [record_in_global_scope(r, geographic_scope=eff_geo_scope, countries=pf_cc, states_provinces=pf_st, tdwg_regions=pf_td, bbox=pf_bb) for r in df.to_dict("records")]
+                if not all(keep_geo):
+                    before_g = len(df)
+                    df = df.loc[keep_geo].reset_index(drop=True)
+                    print(f"[Preflight: Global Geographic Scope ({eff_geo_scope})] Retained {len(df)} / {before_g} vouchers.")
 
         if custom_taxa:
             before_custom_n = len(df)

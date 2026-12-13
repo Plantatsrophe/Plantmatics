@@ -28,11 +28,18 @@ export function usePipelineRunner(showToast: (msg: string, undoable?: boolean) =
     async (args: {
       modalities: string[];
       activeGenus: string;
+      activeFamily?: string | null;
+      activeSpecies?: string[];
+      autoRecruitNeighbors?: boolean;
       activeBauplanId: string;
       activeEvoMode: string;
       benchCsv: string;
       studyId?: string;
       geographicScope?: string;
+      countries?: string[];
+      statesProvinces?: string[];
+      tdwgRegions?: string[];
+      bbox?: number[] | null;
       dryRun?: boolean;
       overrides?: Record<string, unknown>;
       onCompleted?: () => void;
@@ -44,13 +51,21 @@ export function usePipelineRunner(showToast: (msg: string, undoable?: boolean) =
         label: m.charAt(0).toUpperCase() + m.slice(1),
         status: "pending" as const,
       }));
+      const focalTaxon = args.activeSpecies?.length === 1 ? args.activeSpecies[0] : args.activeGenus;
       let res: { job_id: string; status: string };
       try {
         res = await apiClient.submitJob({
           study_id: args.studyId || undefined,
           modalities: args.modalities,
-          focal_taxon: args.activeGenus,
+          focal_taxon: focalTaxon,
+          taxa: args.activeSpecies?.length ? args.activeSpecies : undefined,
+          target_family: args.activeFamily || undefined,
+          discover_complexes: Boolean(args.autoRecruitNeighbors && args.activeSpecies?.length === 1),
           geographic_scope: args.geographicScope || "auto",
+          countries: args.countries?.length ? args.countries : undefined,
+          states_provinces: args.statesProvinces?.length ? args.statesProvinces : undefined,
+          tdwg_regions: args.tdwgRegions?.length ? args.tdwgRegions : undefined,
+          bbox: args.bbox?.length === 4 ? args.bbox : undefined,
           bauplan_id: args.activeBauplanId,
           evolutionary_mode: args.activeEvoMode,
           bench_traits_csv: args.benchCsv,

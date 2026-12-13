@@ -297,7 +297,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     # Phase 5 dual-flavor cross-OS packaging, resumable asset manager, auto-updater, and cold-boot smoke harness
     ("plantmatics/core/config/version.py", 80),
     ("plantmatics/gui_backend/update_manager.py", 375), ("plantmatics/gui_backend/routes_updates.py", 90),
-    ("plantmatics/gui_backend/routes_projects.py", 385), ("plantmatics/gui_backend/study_hydration.py", 380),
+    ("plantmatics/gui_backend/routes_projects.py", 465), ("plantmatics/gui_backend/project_scope_utils.py", 320), ("plantmatics/gui_backend/study_hydration.py", 380),
     ("plantmatics/gui_backend/byo_table_importer.py", 410), ("plantmatics/core/runtime/hpc_script_exporter.py", 290),
     ("plantmatics/packaging_tools/__init__.py", 30), ("plantmatics/packaging_tools/resumable_downloader.py", 360),
     ("plantmatics/packaging_tools/bundle_packager.py", 410), ("plantmatics/packaging_tools/cold_boot_smoke.py", 280),
@@ -358,10 +358,10 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/harvest/connectors/connector_base.py", 240), ("plantmatics/harvest/connectors/connector_global_keyless.py", 490),
     ("plantmatics/harvest/connectors/connector_regional_keyless.py", 470), ("plantmatics/harvest/connectors/connector_keyed_optional.py", 240),
     ("plantmatics/harvest/connectors/connector_dwca_iiif.py", 390), ("plantmatics/harvest/connectors/multi_portal_orchestrator.py", 340),
-    ("plantmatics/harvest/spatial/step01_index_herbariorum.py", 210), ("plantmatics/harvest/spatial/step01_global_geo_scope.py", 190),
+    ("plantmatics/harvest/spatial/step01_index_herbariorum.py", 210), ("plantmatics/harvest/spatial/geographic_scope_catalog.py", 340), ("plantmatics/harvest/spatial/step01_global_geo_scope.py", 265),
     ("plantmatics/harvest/curation/step01_cross_portal_dedup.py", 240), ("plantmatics/harvest/intake/step01_global_media_resolver.py", 110),
-    ("plantmatics/gui_backend/routes_harvester.py", 430),
-    ("tests/step01/test_global_harvester_connectors_and_dedup.py", 220), ("tests/step01/test_credential_vault_and_harvester_api.py", 180),
+    ("plantmatics/gui_backend/routes_harvester.py", 465),
+    ("tests/step01/test_global_harvester_connectors_and_dedup.py", 320), ("tests/step01/test_credential_vault_and_harvester_api.py", 180),
     # Adaptive Step 07 synthesis, 4 evolutionary modes, global auto-projection, custom plate styling, & plot-data export
     ("plantmatics/synthesis/adaptive/__init__.py", 40), ("plantmatics/synthesis/adaptive/synthesis_registry.py", 400),
     ("plantmatics/synthesis/adaptive/evidence_manifest.py", 320), ("plantmatics/synthesis/adaptive/caption_synthesizer.py", 220),
@@ -369,7 +369,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/figures/shared/basemap_global_adaptive.R", 220), ("plantmatics/figures/synth_plates/step07_adaptive_plate_router.R", 420),
     ("plantmatics/gui_backend/routes_synthesis_figures.py", 280),
     ("tests/step07/test_adaptive_synthesis_and_novel_modes.py", 240), ("tests/step07/test_adaptive_figures_colors_and_data_export.py", 240),
-    ("tests/integration/test_live_study_loop_and_dag_wiring.py", 280),
+    ("tests/integration/test_live_study_loop_and_dag_wiring.py", 380),
     ("tests/step06/test_universal_taxon_and_cytology_engine.py", 240),
     # Phase C Bauplan Step 02 routing, 12-Bauplan Lightbox landmarks, & Guided Vision Model Training Studio
     ("plantmatics/vision/training/__init__.py", 30), ("plantmatics/vision/training/vision_training_templates.py", 380),

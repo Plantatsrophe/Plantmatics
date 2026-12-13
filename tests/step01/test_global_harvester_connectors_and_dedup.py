@@ -18,11 +18,13 @@ from plantmatics.harvest.connectors.connector_dwca_iiif import (
     parse_jstor_specimen_identifier,
     resolve_jstor_citation_bridge,
 )
+from plantmatics.harvest.connectors.connector_global_keyless import _gbif_params
 from plantmatics.harvest.connectors.multi_portal_orchestrator import run_global_voucher_harvest
 from plantmatics.harvest.connectors.portal_registry import resolve_smart_portals_for_scope
 from plantmatics.harvest.curation.step01_cross_portal_dedup import dedup_by_image_sha256, fuse_cross_portal_records
 from plantmatics.harvest.intake.step01_global_media_resolver import build_candidate_image_urls, optimize_global_herbarium_image_url
-from plantmatics.harvest.spatial.step01_global_geo_scope import classify_tdwg_range_status, validate_global_coordinates
+from plantmatics.harvest.spatial.geographic_scope_catalog import GEOGRAPHIC_SCOPE_CATALOG
+from plantmatics.harvest.spatial.step01_global_geo_scope import classify_tdwg_range_status, record_in_global_scope, validate_global_coordinates
 from plantmatics.harvest.spatial.step01_index_herbariorum import load_index_herbariorum_registry, parse_index_herbariorum_payload
 
 
@@ -175,3 +177,39 @@ class TestGlobalHarvesterConnectorsAndDedup(unittest.TestCase):
             self.assertEqual(dropped, 1)
             self.assertEqual(len(kept), 1)
             self.assertEqual(kept[0]["image_sha256"], hashlib.sha256(b"IDENTICAL_HERBARIUM_SCAN_BYTES").hexdigest())
+
+    def test_25_region_geographic_scope_filtering_label_matching_and_type_protection(self) -> None:
+        self.assertEqual(len(GEOGRAPHIC_SCOPE_CATALOG), 25)
+        scope_ids = [s.scope_id for s in GEOGRAPHIC_SCOPE_CATALOG]
+        self.assertEqual(len(scope_ids), len(set(scope_ids)))
+        self.assertTrue({"global", "north_america", "southeastern_us", "california_fp", "andes", "mediterranean", "cape_floristic", "madagascar", "himalaya_hengduan", "australia"}.issubset(scope_ids))
+
+        # Continental & biogeographic enforcement on georeferenced records
+        au_rec = {"countryCode": "AU", "stateProvince": "Tasmania", "decimalLatitude": -42.88, "decimalLongitude": 147.32}
+        us_nc = {"countryCode": "US", "stateProvince": "North Carolina", "decimalLatitude": 35.5, "decimalLongitude": -80.2}
+        us_ca = {"countryCode": "US", "stateProvince": "California", "decimalLatitude": 37.8, "decimalLongitude": -122.4}
+        self.assertTrue(record_in_global_scope(au_rec, geographic_scope="australia"))
+        self.assertFalse(record_in_global_scope(us_nc, geographic_scope="australia"))
+        self.assertTrue(record_in_global_scope(us_nc, geographic_scope="southeastern_us"))
+        self.assertFalse(record_in_global_scope(us_ca, geographic_scope="southeastern_us"))
+        self.assertTrue(record_in_global_scope(us_ca, geographic_scope="california_fp"))
+
+        # Ungeoreferenced sheets: retain when label country/state matches scope; drop when off-region or blank
+        ungeo_nc = {"countryCode": "US", "stateProvince": "NC", "decimalLatitude": None, "decimalLongitude": None}
+        ungeo_ca = {"countryCode": "US", "stateProvince": "CA", "decimalLatitude": None, "decimalLongitude": None}
+        ungeo_blank = {"countryCode": "", "stateProvince": "", "decimalLatitude": None, "decimalLongitude": None}
+        self.assertTrue(record_in_global_scope(ungeo_nc, geographic_scope="southeastern_us"))
+        self.assertFalse(record_in_global_scope(ungeo_ca, geographic_scope="southeastern_us"))
+        self.assertFalse(record_in_global_scope(ungeo_blank, geographic_scope="australia"))
+        self.assertTrue(record_in_global_scope({"country": "Australia", "decimalLatitude": None, "decimalLongitude": None}, geographic_scope="australia"))
+
+        # Nomenclatural Types are always protected as morphometric anchors even outside the regional filter
+        off_type = {"countryCode": "ID", "typeStatus": "HOLOTYPE", "decimalLatitude": -6.9, "decimalLongitude": 107.6}
+        self.assertTrue(record_in_global_scope(off_type, geographic_scope="southeastern_us", countries=["US"]))
+
+        # GBIF query pushdown sends continent & geometry for regional scopes
+        q_reg = HarvestQuery(taxa=["Quercus alba"], target_genus="Quercus", geographic_scope="southeastern_us", states_provinces=["North Carolina"])
+        gbif_p = _gbif_params("Quercus alba", q_reg, limit=100, offset=0)
+        self.assertEqual(gbif_p.get("continent"), "NORTH_AMERICA")
+        self.assertEqual(gbif_p.get("stateProvince"), "North Carolina")
+        self.assertIn("POLYGON((", str(gbif_p.get("geometry") or ""))

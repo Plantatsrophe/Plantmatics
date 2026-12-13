@@ -20,6 +20,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from plantmatics.core.db.store.db import get_db_connection, upsert_vouchers_records
 from plantmatics.gui_backend.app import create_plantmatics_app
+from plantmatics.gui_backend.project_scope_utils import parse_higher_taxon_input, parse_species_list_input
 from plantmatics.pipeline.dag.engine_dag import CrossPlatformDAGEngine
 from plantmatics.pipeline.dag.step01_07_adaptive_bridge import (
     emit_step07_manifest_and_adaptive_plate,
@@ -182,6 +183,109 @@ class TestLiveStudyLoopAndDAGWiring(unittest.TestCase):
             self.assertEqual(man["gbif_download_doi"], "10.15468/dl.euc999")
             self.assertEqual(man["map_projection"]["crs_epsg"], 3577)
             self.assertTrue(emitted["adaptive_plate_triggered"])
+
+    def test_project_scope_species_parsing_patch_byo_flagging_and_job_inheritance(self) -> None:
+        # 1. Higher taxon & comma-separated species parser (bare epithets, abbreviated genera, hybrids, varieties, family)
+        higher = parse_higher_taxon_input("Packera, Senecio", rank_mode="genus")
+        self.assertEqual(higher["target_genus"], "Packera")
+        self.assertEqual(higher["target_genera"], ["Packera", "Senecio"])
+        parsed_sp = parse_species_list_input(
+            "dubia, P. paupercula var. appalachiana, S. vulgaris, Packera x memmingeri (Britton), dubia",
+            primary_genus=higher["target_genus"],
+            allowed_genera=higher["target_genera"],
+        )
+        self.assertEqual(
+            parsed_sp,
+            ["Packera dubia", "Packera paupercula var. appalachiana", "Senecio vulgaris", "Packera × memmingeri"],
+        )
+        fam = parse_higher_taxon_input("Asteraceae", rank_mode="family")
+        self.assertEqual(fam["taxon_rank_mode"], "family")
+        self.assertEqual(fam["target_family"], "Asteraceae")
+
+        with tempfile.TemporaryDirectory() as td:
+            ws = Path(td)
+            studies_dir = ws / "studies"
+            captured_jobs: list[dict] = []
+
+            def _fake_exec(params: dict, emit_fn) -> dict:
+                captured_jobs.append(dict(params))
+                emit_fn({"type": "progress", "pct": 100, "message": "ok"})
+                return {"ok": True}
+
+            with mock.patch.dict(os.environ, {"PLANTMATICS_STUDIES_DIR": str(studies_dir)}):
+                app = create_plantmatics_app(workspace_root=ws, db_path=ws / "default.sqlite", job_executor=_fake_exec)
+                client = TestClient(app)
+
+                # Create study with comma-separated species + biogeographic scope + country & state filters
+                res = client.post("/api/v2/projects/create", json={
+                    "name": "Appalachian Packera Scope Study",
+                    "target_genus": "Packera",
+                    "target_species": "dubia",
+                    "auto_recruit_neighbors": True,
+                    "geographic_scope": "southeastern_us",
+                    "countries": ["United States"],
+                    "states_provinces": ["NC", "VA"],
+                    "tdwg_regions": ["NCA", "VRG"],
+                    "intake_mode": "hybrid",
+                })
+                self.assertEqual(res.status_code, 200)
+                meta = res.json()
+                sid = meta["study_id"]
+                self.assertEqual(meta["target_species"], ["Packera dubia"])
+                self.assertEqual(meta["focal_taxon"], "Packera dubia")
+                self.assertTrue(meta["auto_recruit_neighbors"])
+                self.assertEqual(meta["geographic_scope"], "southeastern_us")
+                self.assertEqual(meta["countries"], ["US"])
+                self.assertEqual(meta["states_provinces"], ["North Carolina", "Virginia"])
+                h_plan = Path(meta["study_dir"]) / "harvester_plan.json"
+                self.assertTrue(h_plan.is_file())
+                h_plan_obj = json.loads(h_plan.read_text(encoding="utf-8"))
+                self.assertEqual(h_plan_obj["taxa"], ["Packera dubia"])
+                self.assertEqual(h_plan_obj["geographic_scope"], "southeastern_us")
+
+                # Activate and test BYO spreadsheet import: default protects & flags out-of-scope; opt-in filters
+                self.assertEqual(client.post(f"/api/v2/projects/{sid}/activate").status_code, 200)
+                csv_txt = (
+                    "catalogNumber,species,countryCode,stateProvince,decimalLatitude,decimalLongitude\n"
+                    "NCU001,Packera dubia,US,North Carolina,35.5,-80.2\n"
+                    "CAS999,Packera breweri,US,California,37.8,-122.4\n"
+                )
+                imp_flag = client.post(f"/api/v2/projects/{sid}/import-table", json={
+                    "filename": "mix.csv", "content_text": csv_txt, "column_mapping": {}, "filter_to_study_scope": False,
+                })
+                self.assertEqual(imp_flag.status_code, 200)
+                self.assertEqual(imp_flag.json()["import_summary"]["n_imported"], 2)
+                self.assertEqual(imp_flag.json()["import_summary"]["n_out_of_scope_flagged"], 1)
+
+                imp_filt = client.post(f"/api/v2/projects/{sid}/import-table", json={
+                    "filename": "mix.csv", "content_text": csv_txt, "column_mapping": {}, "filter_to_study_scope": True,
+                })
+                self.assertEqual(imp_filt.status_code, 200)
+                self.assertEqual(imp_filt.json()["import_summary"]["n_imported"], 1)
+                self.assertEqual(imp_filt.json()["import_summary"]["n_filtered_out_of_scope"], 1)
+
+                # PATCH scope updates study.json, harvester_plan.json, and active_study atomically
+                patched = client.patch(f"/api/v2/projects/{sid}/scope", json={
+                    "target_genus": "Packera",
+                    "target_species": "dubia, aurea",
+                    "geographic_scope": "eastern_na",
+                    "countries": ["US", "CA"],
+                })
+                self.assertEqual(patched.status_code, 200)
+                p_meta = patched.json()
+                self.assertEqual(p_meta["target_species"], ["Packera dubia", "Packera aurea"])
+                self.assertFalse(p_meta["auto_recruit_neighbors"])
+                self.assertEqual(p_meta["geographic_scope"], "eastern_na")
+                self.assertEqual(app.state.active_study["target_species"], ["Packera dubia", "Packera aurea"])
+
+                # Submitting a job inherits active_study taxa & geographic scope automatically
+                j_res = client.post("/api/v2/jobs", json={"modalities": ["morphometrics", "synthesis"], "dry_run": True})
+                self.assertEqual(j_res.status_code, 200)
+                jid = j_res.json()["job_id"]
+                job_info = client.get(f"/api/v2/jobs/{jid}").json()
+                self.assertEqual(job_info["params"]["taxa"], ["Packera dubia", "Packera aurea"])
+                self.assertEqual(job_info["params"]["geographic_scope"], "eastern_na")
+                self.assertEqual(job_info["params"]["countries"], ["US", "CA"])
 
 
 if __name__ == "__main__":

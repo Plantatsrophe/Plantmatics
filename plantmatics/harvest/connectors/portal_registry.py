@@ -10,6 +10,7 @@ from urllib import parse as _uparse
 
 from plantmatics.core.runtime.io_utils import default_http_get, to_text
 from plantmatics.core.security.credential_vault import CredentialVault, get_default_vault
+from plantmatics.harvest.spatial.geographic_scope_catalog import list_geographic_scope_catalog, resolve_geographic_scope_def
 
 _PROBE_UA = "PlantmaticsHarvester/2.0 (Universal Botanical Voucher Engine)"
 
@@ -345,6 +346,7 @@ def list_portals_with_status(vault: Optional[CredentialVault] = None) -> Dict[st
         "symbiota_presets": list(SYMBIOTA_PORTAL_PRESETS),
         "living_atlas_presets": list(LIVING_ATLAS_PRESETS),
         "custom_portals": [cp.to_dict() for cp in v.list_custom_portals()],
+        "geographic_scopes": list_geographic_scope_catalog(),
     }
 
 
@@ -360,7 +362,8 @@ def resolve_smart_portals_for_scope(
     """Smart Auto-Routing: always select GBIF + iDigBio plus keyless portals matching the scope."""
     v = vault or get_default_vault()
     matched_regions: List[str] = []
-    scope_low = str(geographic_scope or "global").strip().lower()
+    scope_def = resolve_geographic_scope_def(geographic_scope)
+    scope_low = scope_def.portal_region if scope_def.scope_id != "global" else str(geographic_scope or "global").strip().lower()
     if scope_low in _SCOPE_REGION_TO_KEYLESS and scope_low != "global":
         matched_regions.append(scope_low)
     for c in countries or ():

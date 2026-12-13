@@ -13,11 +13,27 @@ import type {
 } from "../types/harvester";
 import { tr } from "../i18n/translations";
 import type { LocaleCode, WorkspaceId } from "../types/plantmatics";
+import {
+  parseCommaSeparatedSpecies,
+  parseCsvList,
+  type StudyScopePayload,
+} from "../utils/projectScope";
 
 interface VoucherHarvesterWorkspaceProps {
   locale?: LocaleCode;
+  activeStudyId?: string;
+  activeTaxonRankMode?: "genus" | "family";
   activeGenus: string;
+  activeGenera?: string[];
+  activeFamily?: string | null;
+  activeSpecies?: string[];
+  activeGeographicScope?: string;
+  activeCountries?: string[];
+  activeStatesProvinces?: string[];
+  activeTdwgRegions?: string[];
+  activeBbox?: number[] | null;
   activeBauplanId: string;
+  onUpdateStudyScope?: (scope: StudyScopePayload) => Promise<void>;
   onSessionChange: (sess: HarvestSessionSummary | null) => void;
   onNavigateWorkspace: (ws: WorkspaceId) => void;
   onOpenPortalSettings: () => void;
@@ -31,16 +47,30 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
   const [livingAtlasPresets, setLivingAtlasPresets] = useState<SubPortalPreset[]>([]);
   const [customPortals, setCustomPortals] = useState<CustomPortalEntry[]>([]);
 
-  const [targetTaxon, setTargetTaxon] = useState(props.activeGenus || "Eucalyptus");
-  const [geographicScope, setGeographicScope] = useState("global");
+  const seededTaxon = props.activeSpecies?.length
+    ? props.activeSpecies.join(", ")
+    : props.activeTaxonRankMode === "family" && props.activeFamily
+      ? props.activeFamily
+      : props.activeGenera?.length
+        ? props.activeGenera.join(", ")
+        : props.activeGenus || "Eucalyptus";
+  const seededGeo = props.activeGeographicScope || "global";
+  const seededCountries = (props.activeCountries || []).join(", ");
+  const seededStates = (props.activeStatesProvinces || []).join(", ");
+  const seededTdwg = (props.activeTdwgRegions || []).join(", ");
+  const seededBbox = props.activeBbox?.length === 4 ? props.activeBbox.join(", ") : "";
+
+  const [targetTaxon, setTargetTaxon] = useState(seededTaxon);
+  const [geographicScope, setGeographicScope] = useState(seededGeo);
   const [selectedPortals, setSelectedPortals] = useState<string[]>(["gbif", "idigbio", "avh_ala", "symbiota", "naturalis", "dissco", "jacq"]);
   const [selectedSymbiota, setSelectedSymbiota] = useState<string[]>(["sernec", "seinet", "neotrop"]);
   const [selectedAtlases, setSelectedAtlases] = useState<string[]>(["avh"]);
   const [recommendedOptional, setRecommendedOptional] = useState<Array<{ portal_id: string; name: string; reason: string }>>([]);
 
-  const [countriesText, setCountriesText] = useState("");
-  const [tdwgText, setTdwgText] = useState("");
-  const [bboxText, setBboxText] = useState("");
+  const [countriesText, setCountriesText] = useState(seededCountries);
+  const [statesText, setStatesText] = useState(seededStates);
+  const [tdwgText, setTdwgText] = useState(seededTdwg);
+  const [bboxText, setBboxText] = useState(seededBbox);
   const [maxRecords, setMaxRecords] = useState(500);
   const [maxUncertaintyM, setMaxUncertaintyM] = useState(5000);
   const [minMegapixels, setMinMegapixels] = useState(4);
@@ -65,16 +95,77 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
       setCustomPortals(cat.custom_portals);
       if (cat.active_session) {
         setSession(cat.active_session);
-        props.onSessionChange(cat.active_session);
       }
     } catch {
       // offline tolerance
     }
-  }, [props.onSessionChange]);
+  }, []);
 
   useEffect(() => {
     void loadCatalog();
   }, [loadCatalog]);
+
+  const studySyncKey = `${props.activeStudyId || ""}|${seededTaxon}|${seededGeo}|${seededCountries}|${seededStates}|${seededTdwg}|${seededBbox}`;
+  useEffect(() => {
+    setTargetTaxon(seededTaxon);
+    setGeographicScope(seededGeo);
+    setCountriesText(seededCountries);
+    setStatesText(seededStates);
+    setTdwgText(seededTdwg);
+    setBboxText(seededBbox);
+    if (seededGeo !== "global" || seededCountries || seededTdwg) {
+      void apiClient
+        .routeHarvesterPortals({
+          geographic_scope: seededGeo,
+          countries: parseCsvList(seededCountries, true),
+          tdwg_regions: parseCsvList(seededTdwg, true),
+          target_genus: props.activeGenus,
+          bauplan_id: props.activeBauplanId,
+        })
+        .then((res) => {
+          setSelectedPortals(res.selected_portals);
+          setSelectedSymbiota(res.recommended_symbiota_portals);
+          setRecommendedOptional(res.recommended_optional_keys);
+        })
+        .catch(() => undefined);
+    }
+  }, [studySyncKey]);
+
+  const scopeDiffersFromStudy = Boolean(
+    props.activeStudyId &&
+      props.onUpdateStudyScope &&
+      (targetTaxon.trim() !== seededTaxon.trim() ||
+        geographicScope !== seededGeo ||
+        countriesText.trim() !== seededCountries.trim() ||
+        statesText.trim() !== seededStates.trim() ||
+        tdwgText.trim() !== seededTdwg.trim() ||
+        bboxText.trim() !== seededBbox.trim()),
+  );
+
+  async function handleSyncScopeToStudy() {
+    if (!props.onUpdateStudyScope) return;
+    const rawItems = parseCsvList(targetTaxon, false);
+    const hasSpecies = rawItems.some((t) => /\s/.test(t));
+    const firstGen = rawItems[0]?.split(/\s+/)[0] || props.activeGenus;
+    const generaList = hasSpecies
+      ? Array.from(new Set(rawItems.map((t) => t.split(/\s+/)[0]).filter(Boolean)))
+      : rawItems.length ? rawItems : [props.activeGenus];
+    const parsedSp = hasSpecies ? parseCommaSeparatedSpecies(targetTaxon, firstGen, generaList) : [];
+    const bboxNums = bboxText.split(",").map((s) => Number(s.trim())).filter((n) => Number.isFinite(n));
+    await props.onUpdateStudyScope({
+      taxon_rank_mode: props.activeTaxonRankMode || "genus",
+      target_genus: firstGen,
+      target_genera: props.activeTaxonRankMode === "family" ? [] : generaList,
+      target_family: props.activeTaxonRankMode === "family" ? (rawItems[0] || props.activeFamily || firstGen) : null,
+      target_species: parsedSp,
+      auto_recruit_neighbors: false,
+      geographic_scope: geographicScope,
+      countries: parseCsvList(countriesText, false),
+      states_provinces: parseCsvList(statesText, false),
+      tdwg_regions: parseCsvList(tdwgText, true),
+      bbox: bboxNums.length === 4 ? bboxNums : null,
+    });
+  }
 
   const applySmartRoute = useCallback(async (scopeOverride?: string) => {
     const sc = scopeOverride || geographicScope;
@@ -100,13 +191,16 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
   function buildPayload(demo: boolean): Record<string, unknown> {
     const taxa = targetTaxon.split(",").map((s) => s.trim()).filter(Boolean);
     const countries = countriesText.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
+    const states_provinces = statesText.split(",").map((s) => s.trim()).filter(Boolean);
     const tdwg_regions = tdwgText.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
     const bboxNums = bboxText.split(",").map((s) => Number(s.trim())).filter((n) => Number.isFinite(n));
     return {
       taxa: taxa.length ? taxa : [props.activeGenus],
       target_genus: taxa[0]?.split(/\s+/)[0] || props.activeGenus,
+      target_family: props.activeFamily || "",
       geographic_scope: geographicScope,
       countries,
+      states_provinces,
       tdwg_regions,
       bbox: bboxNums.length === 4 ? bboxNums : null,
       portals: selectedPortals,
@@ -120,6 +214,7 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
       request_gbif_doi: requestGbifDoi,
       iiif_manifest_urls: iiifDraft.trim() ? [iiifDraft.trim()] : [],
       jstor_refs: jstorDraft.trim() ? [jstorDraft.trim()] : [],
+      study_id: props.activeStudyId || undefined,
       demo,
     };
   }
@@ -225,6 +320,8 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
           recommendedOptionalKeys={recommendedOptional}
           iiifUrlDraft={iiifDraft}
           jstorRefDraft={jstorDraft}
+          scopeDiffersFromStudy={scopeDiffersFromStudy}
+          onSyncScopeToStudy={() => void handleSyncScopeToStudy()}
           onChangeTargetTaxon={setTargetTaxon}
           onChangeGeographicScope={(sc) => { setGeographicScope(sc); void applySmartRoute(sc); }}
           onSmartAutoRoute={() => void applySmartRoute()}
@@ -241,6 +338,7 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
       {tab === "scope" && (
         <HarvesterGeoQualityPanel
           countriesText={countriesText}
+          statesText={statesText}
           tdwgText={tdwgText}
           bboxText={bboxText}
           maxRecords={maxRecords}
@@ -251,6 +349,7 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
           requestGbifDoi={requestGbifDoi}
           gbifAcctReady={Boolean(gbifDlDef?.ready)}
           onChangeCountries={setCountriesText}
+          onChangeStates={setStatesText}
           onChangeTdwg={setTdwgText}
           onChangeBbox={setBboxText}
           onChangeMaxRecords={setMaxRecords}

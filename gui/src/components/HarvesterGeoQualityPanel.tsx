@@ -2,6 +2,7 @@ import { ShieldCheck, Sliders } from "lucide-react";
 
 interface HarvesterGeoQualityPanelProps {
   countriesText: string;
+  statesText: string;
   tdwgText: string;
   bboxText: string;
   maxRecords: number;
@@ -12,6 +13,7 @@ interface HarvesterGeoQualityPanelProps {
   requestGbifDoi: boolean;
   gbifAcctReady: boolean;
   onChangeCountries: (v: string) => void;
+  onChangeStates: (v: string) => void;
   onChangeTdwg: (v: string) => void;
   onChangeBbox: (v: string) => void;
   onChangeMaxRecords: (n: number) => void;
@@ -30,19 +32,29 @@ export function HarvesterGeoQualityPanel(props: HarvesterGeoQualityPanelProps) {
           <Sliders size={15} color="var(--accent-botanical)" /> Global Geographic Filters & Resolution Thresholds
         </div>
 
-        <div className="grid-3" style={{ gap: 10 }}>
+        <div className="grid-2" style={{ gap: 10 }}>
           <label style={{ display: "grid", gap: 4 }}>
-            <span className="muted" style={{ fontSize: 12 }}>ISO Country Filter (optional, e.g. AU, NZ, BR)</span>
+            <span className="muted" style={{ fontSize: 12 }}>ISO Country / Country Name Filter (comma-separated, e.g. AU, NZ, Brazil)</span>
             <input
               className="input-ctrl"
               data-testid="harvester-countries-input"
               value={props.countriesText}
               onChange={(e) => props.onChangeCountries(e.target.value)}
-              placeholder="Leave blank for all countries"
+              placeholder="Leave blank for all countries in selected region"
             />
           </label>
           <label style={{ display: "grid", gap: 4 }}>
-            <span className="muted" style={{ fontSize: 12 }}>TDWG Botanical Regions (optional, e.g. TAS, NSW)</span>
+            <span className="muted" style={{ fontSize: 12 }}>State / Province Filter (comma-separated, e.g. North Carolina, TAS)</span>
+            <input
+              className="input-ctrl"
+              data-testid="harvester-states-input"
+              value={props.statesText}
+              onChange={(e) => props.onChangeStates(e.target.value)}
+              placeholder="Leave blank for all states or provinces"
+            />
+          </label>
+          <label style={{ display: "grid", gap: 4 }}>
+            <span className="muted" style={{ fontSize: 12 }}>TDWG Botanical Regions (comma-separated, e.g. TAS, NSW, NCA)</span>
             <input
               className="input-ctrl"
               value={props.tdwgText}

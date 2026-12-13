@@ -24,6 +24,7 @@ from plantmatics.gui_backend.curation_service import (
     _inspect_single_scan,
     assert_physical_voucher_record,
 )
+from plantmatics.gui_backend.project_scope_utils import voucher_matches_study_scope
 
 CANONICAL_VOUCHER_FIELDS: Tuple[str, ...] = (
     "catalogNumber",
@@ -276,6 +277,8 @@ def import_mapped_voucher_table(
     copy_into_dir: Optional[Union[str, Path]] = None,
     curator_name: str = "Curator",
     curator_orcid: Optional[str] = None,
+    study_scope: Optional[Mapping[str, Any]] = None,
+    filter_to_study_scope: bool = False,
 ) -> Dict[str, Any]:
     """Import a column-mapped CSV/TSV/XLSX voucher table into SQLite, optionally matching local images."""
     fmt, headers, rows = parse_spreadsheet_rows(
@@ -298,6 +301,8 @@ def import_mapped_voucher_table(
     voucher_rows: List[Dict[str, Any]] = []
     rejected_cs = 0
     matched_images = 0
+    out_of_scope_flagged = 0
+    filtered_out_of_scope = 0
 
     for idx, raw in enumerate(rows, start=1):
         get_val = lambda f: str(raw.get(effective_map.get(f, ""), "")).strip()
@@ -327,6 +332,9 @@ def import_mapped_voucher_table(
         if lat is not None and lon is not None:
             candidate["decimalLatitude"] = lat
             candidate["decimalLongitude"] = lon
+        for raw_k, dst_k in (("countryCode", "countryCode"), ("country_code", "countryCode"), ("country", "country"), ("stateProvince", "stateProvince"), ("state_province", "stateProvince"), ("state", "stateProvince"), ("typeStatus", "type_status"), ("type_status", "type_status")):
+            if dst_k not in candidate and str(raw.get(raw_k) or "").strip():
+                candidate[dst_k] = str(raw.get(raw_k)).strip()
         if img_ref:
             candidate["image_path"] = img_ref
 
@@ -335,6 +343,13 @@ def import_mapped_voucher_table(
         except ValueError:
             rejected_cs += 1
             continue
+
+        if study_scope and not voucher_matches_study_scope({**raw, **candidate}, study_scope):
+            if filter_to_study_scope:
+                filtered_out_of_scope += 1
+                continue
+            out_of_scope_flagged += 1
+            candidate["georef_qc_status"] = "outside_study_scope_flagged"
 
         matched_p: Optional[Path] = None
         for key in (img_ref, Path(img_ref).name if img_ref else "", Path(img_ref).stem if img_ref else "", cat, cat.lower()):
@@ -384,6 +399,8 @@ def import_mapped_voucher_table(
         "n_imported": len(voucher_rows),
         "n_matched_images": matched_images,
         "rejected_citizen_science": rejected_cs,
+        "n_out_of_scope_flagged": out_of_scope_flagged,
+        "n_filtered_out_of_scope": filtered_out_of_scope,
         "catalog_numbers": [r["catalogNumber"] for r in voucher_rows],
         "column_mapping": effective_map,
     }

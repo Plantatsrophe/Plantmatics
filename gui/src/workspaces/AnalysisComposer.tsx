@@ -13,11 +13,19 @@ import type {
   WorkspaceId,
 } from "../types/plantmatics";
 import { formatBauplanLabel, formatEvoModeLabel } from "../utils/formatters";
+import { formatGeographicScopeBadge, formatTaxonScopeBadge } from "../utils/projectScope";
 
 interface AnalysisComposerProps {
   locale: LocaleCode;
   recipes: GoalRecipe[];
   activeGenus: string;
+  activeGenera?: string[];
+  activeFamily?: string | null;
+  activeSpecies?: string[];
+  activeGeographicScope?: string;
+  activeCountries?: string[];
+  activeStatesProvinces?: string[];
+  activeTdwgRegions?: string[];
   activeBauplanId: string;
   activeEvoMode: string;
   modalities: string[];
@@ -245,17 +253,27 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1380, margin: "0 auto" }}>
       <div className="kpi-strip">
-        <div className="kpi-tile">
-          <div className="muted" style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase" }}>Active Genus</div>
-          <div className="taxon-serif" style={{ fontSize: 18, fontWeight: 650, marginTop: 2 }}>{props.activeGenus}</div>
+        <div className="kpi-tile" data-testid="composer-taxon-scope-kpi">
+          <div className="muted" style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase" }}>Taxonomic Scope</div>
+          <div className="taxon-serif" style={{ fontSize: 16, fontWeight: 650, marginTop: 2 }}>
+            {formatTaxonScopeBadge(props.activeGenus, props.activeSpecies, props.activeFamily, props.activeGenera)}
+          </div>
+          {props.activeSpecies && props.activeSpecies.length > 1 && (
+            <div className="muted taxon-serif" style={{ fontSize: 11, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {props.activeSpecies.join(", ")}
+            </div>
+          )}
+        </div>
+        <div className="kpi-tile" data-testid="composer-geo-scope-kpi">
+          <div className="muted" style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase" }}>Geographic Scope</div>
+          <div style={{ fontSize: 14, fontWeight: 650, marginTop: 4 }}>
+            {formatGeographicScopeBadge(props.activeGeographicScope, props.activeCountries, props.activeStatesProvinces, props.activeTdwgRegions)}
+          </div>
         </div>
         <div className="kpi-tile">
-          <div className="muted" style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase" }}>Architecture</div>
-          <div style={{ fontSize: 14, fontWeight: 650, marginTop: 4 }}>{formatBauplanLabel(props.activeBauplanId)}</div>
-        </div>
-        <div className="kpi-tile">
-          <div className="muted" style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase" }}>Evolutionary Engine</div>
-          <div style={{ fontSize: 14, fontWeight: 650, marginTop: 4 }}>{formatEvoModeLabel(plan?.resolved_evolutionary_mode || props.activeEvoMode)}</div>
+          <div className="muted" style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase" }}>Architecture &amp; Engine</div>
+          <div style={{ fontSize: 13.5, fontWeight: 650, marginTop: 4 }}>{formatBauplanLabel(props.activeBauplanId)}</div>
+          <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>{formatEvoModeLabel(plan?.resolved_evolutionary_mode || props.activeEvoMode)}</div>
         </div>
         <div className="kpi-tile">
           <div className="muted" style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase" }}>Cohort Status</div>

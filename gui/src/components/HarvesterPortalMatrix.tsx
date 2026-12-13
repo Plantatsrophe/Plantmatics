@@ -1,5 +1,6 @@
-import { CheckCircle2, Globe2, KeyRound, Link2, Sparkles, UploadCloud } from "lucide-react";
+import { CheckCircle2, Globe2, KeyRound, Link2, Save, Sparkles, UploadCloud } from "lucide-react";
 import type { CustomPortalEntry, HarvesterPortalDef, SubPortalPreset } from "../types/harvester";
+import { GEOGRAPHIC_SCOPE_GROUPS } from "../utils/projectScope";
 
 interface HarvesterPortalMatrixProps {
   targetTaxon: string;
@@ -14,6 +15,8 @@ interface HarvesterPortalMatrixProps {
   recommendedOptionalKeys: Array<{ portal_id: string; name: string; reason: string }>;
   iiifUrlDraft: string;
   jstorRefDraft: string;
+  scopeDiffersFromStudy?: boolean;
+  onSyncScopeToStudy?: () => void;
   onChangeTargetTaxon: (v: string) => void;
   onChangeGeographicScope: (scope: string) => void;
   onSmartAutoRoute: () => void;
@@ -26,16 +29,6 @@ interface HarvesterPortalMatrixProps {
   onOpenKeyPrompt: (portal: HarvesterPortalDef) => void;
 }
 
-const SCOPE_OPTIONS = [
-  { id: "global", label: "Global (All Continents)" },
-  { id: "north_america", label: "North America" },
-  { id: "south_america", label: "South America / Neotropics" },
-  { id: "europe", label: "Europe & Mediterranean" },
-  { id: "africa", label: "Africa & Madagascar" },
-  { id: "malesia", label: "Malesia & Asia" },
-  { id: "oceania", label: "Oceania (Australia & NZ)" },
-];
-
 export function HarvesterPortalMatrix(props: HarvesterPortalMatrixProps) {
   const keyless = props.portals.filter((p) => !p.requires_api_key && p.portal_id !== "universal_dropin");
   const keyed = props.portals.filter((p) => p.requires_api_key);
@@ -45,31 +38,49 @@ export function HarvesterPortalMatrix(props: HarvesterPortalMatrixProps) {
       <div className="panel-card" style={{ boxShadow: "none", display: "grid", gap: 10 }}>
         <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr auto", gap: 10, alignItems: "end" }}>
           <label style={{ display: "grid", gap: 4 }}>
-            <span className="muted" style={{ fontSize: 12 }}>Target Vascular Plant Genus, Species, or List (comma-separated)</span>
+            <span className="muted" style={{ fontSize: 12 }}>
+              Target Genus, Focal Species, or List <strong style={{ color: "var(--text-primary)" }}>(separate multiple names with commas)</strong>
+            </span>
             <input
               className="input-ctrl taxon-serif"
               data-testid="harvester-taxon-input"
               value={props.targetTaxon}
               onChange={(e) => props.onChangeTargetTaxon(e.target.value)}
-              placeholder="e.g. Eucalyptus, Packera dubia, Protea cynaroides, Begonia"
+              placeholder="e.g. Eucalyptus globulus, Eucalyptus regnans or Packera"
             />
           </label>
           <label style={{ display: "grid", gap: 4 }}>
-            <span className="muted" style={{ fontSize: 12 }}>Study Region (Smart Portal Routing)</span>
+            <span className="muted" style={{ fontSize: 12 }}>Study Region (Filter &amp; Smart Portal Routing)</span>
             <select
               className="select-ctrl"
               data-testid="harvester-region-select"
               value={props.geographicScope}
               onChange={(e) => props.onChangeGeographicScope(e.target.value)}
             >
-              {SCOPE_OPTIONS.map((o) => (
-                <option key={o.id} value={o.id}>{o.label}</option>
+              {GEOGRAPHIC_SCOPE_GROUPS.map((grp) => (
+                <optgroup key={grp.groupId} label={grp.groupLabel}>
+                  {grp.options.map((o) => (
+                    <option key={o.id} value={o.id}>{o.label}</option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           </label>
-          <button type="button" className="btn" data-testid="harvester-smart-route-btn" onClick={props.onSmartAutoRoute}>
-            <Sparkles size={14} /> Smart Auto-Route
-          </button>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button type="button" className="btn" data-testid="harvester-smart-route-btn" onClick={props.onSmartAutoRoute}>
+              <Sparkles size={14} /> Smart Auto-Route
+            </button>
+            {props.scopeDiffersFromStudy && props.onSyncScopeToStudy && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                data-testid="harvester-sync-study-scope-btn"
+                onClick={props.onSyncScopeToStudy}
+              >
+                <Save size={13} /> Update Study Scope
+              </button>
+            )}
+          </div>
         </div>
 
         {props.recommendedOptionalKeys.length > 0 && (

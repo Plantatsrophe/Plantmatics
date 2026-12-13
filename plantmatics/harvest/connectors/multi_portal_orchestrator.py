@@ -62,37 +62,41 @@ def _expand_query_taxa_and_tdwg(
     profiles: List[Dict[str, Any]] = []
     expanded = list(dict.fromkeys(clean_taxa))
 
+    is_genus_level = all(len(t.split()) == 1 for t in clean_taxa)
     if expand_synonyms and eff_genus:
         v = vault or get_default_vault()
-        try:
-            bb = synthesize_universal_taxonomic_backbone(
-                eff_genus,
-                bauplan_id=bauplan_id,
-                http_get_fn=backbone_http_fn,
-                tropicos_api_key=v.get_api_key("tropicos"),
-            )
-            profiles = list(bb.get("profiles") or [])
-            for prof in profiles:
-                sp = clean_str(prof.get("species_standardized"))
-                if len(clean_taxa) == 1 and clean_taxa[0].lower() == eff_genus.lower() and sp and sp not in expanded:
-                    expanded.append(sp)
-                for col, target_set in (("tdwg_native_codes_json", native_tdwg), ("tdwg_introduced_codes_json", intro_tdwg)):
-                    raw_j = prof.get(col)
-                    if isinstance(raw_j, str) and raw_j.strip().startswith("["):
-                        try:
-                            target_set.update(str(c).upper() for c in json.loads(raw_j) if c)
-                        except Exception:
-                            pass
-            for syn in bb.get("synonym_rows") or ():
-                cand_sp = clean_str(syn.get("canonical_taxon"))
-                if not clean_taxa or any(t.lower() in {eff_genus.lower(), cand_sp.lower()} for t in clean_taxa):
-                    raw_s = clean_str(syn.get("raw_name_lower"))
-                    if raw_s and len(raw_s.split()) >= 2:
-                        bin_s = " ".join(raw_s.split()[:2]).capitalize()
-                        if bin_s not in expanded and len(expanded) < 250:
-                            expanded.append(bin_s)
-        except Exception:
-            pass
+        genera_to_query = list(dict.fromkeys([t for t in clean_taxa if len(t.split()) == 1] or [eff_genus]))[:6]
+        for gen_q in genera_to_query:
+            try:
+                bb = synthesize_universal_taxonomic_backbone(
+                    gen_q,
+                    bauplan_id=bauplan_id,
+                    http_get_fn=backbone_http_fn,
+                    tropicos_api_key=v.get_api_key("tropicos"),
+                )
+                gen_profiles = list(bb.get("profiles") or [])
+                profiles.extend(gen_profiles)
+                for prof in gen_profiles:
+                    sp = clean_str(prof.get("species_standardized"))
+                    if is_genus_level and sp and sp not in expanded and len(expanded) < 250:
+                        expanded.append(sp)
+                    for col, target_set in (("tdwg_native_codes_json", native_tdwg), ("tdwg_introduced_codes_json", intro_tdwg)):
+                        raw_j = prof.get(col)
+                        if isinstance(raw_j, str) and raw_j.strip().startswith("["):
+                            try:
+                                target_set.update(str(c).upper() for c in json.loads(raw_j) if c)
+                            except Exception:
+                                pass
+                for syn in bb.get("synonym_rows") or ():
+                    cand_sp = clean_str(syn.get("canonical_taxon"))
+                    if not clean_taxa or is_genus_level or any(t.lower() == cand_sp.lower() for t in clean_taxa):
+                        raw_s = clean_str(syn.get("raw_name_lower"))
+                        if raw_s and len(raw_s.split()) >= 2:
+                            bin_s = " ".join(raw_s.split()[:2]).capitalize()
+                            if bin_s not in expanded and len(expanded) < 250:
+                                expanded.append(bin_s)
+            except Exception:
+                pass
     return expanded or ([eff_genus] if eff_genus else []), native_tdwg, intro_tdwg, profiles
 
 
@@ -170,8 +174,10 @@ def run_global_voucher_harvest(
     eff_query = HarvestQuery(
         taxa=eff_taxa,
         target_genus=query.target_genus or (eff_taxa[0].split()[0] if eff_taxa else ""),
+        target_family=query.target_family,
         geographic_scope=query.geographic_scope,
         countries=list(query.countries),
+        states_provinces=list(query.states_provinces),
         tdwg_regions=list(query.tdwg_regions),
         bbox=query.bbox,
         max_records_per_taxon=query.max_records_per_taxon,
@@ -275,6 +281,8 @@ def run_global_voucher_harvest(
             row,
             geographic_scope=eff_query.geographic_scope,
             countries=eff_query.countries,
+            states_provinces=eff_query.states_provinces,
+            tdwg_regions=eff_query.tdwg_regions,
             bbox=eff_query.bbox,
             retain_ungeoreferenced=retain_ungeoreferenced,
         ):

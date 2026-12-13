@@ -101,6 +101,7 @@ class CrossPlatformDAGEngine:
         geographic_scope: str = "auto",
         include_western: bool = False,
         countries: Optional[Sequence[str]] = None,
+        states_provinces: Optional[Sequence[str]] = None, tdwg_regions: Optional[Sequence[str]] = None, bbox: Optional[Sequence[float]] = None,
         demo: bool = False,
         no_warm_r: bool = False,
         defer_figures: bool = False,
@@ -160,24 +161,21 @@ class CrossPlatformDAGEngine:
         self.geographic_scope = str(geographic_scope or "auto").strip()
         self.include_western = bool(include_western)
         self.countries = tuple(str(c).strip().upper() for c in (countries or ()) if str(c).strip())
+        self.states_provinces = tuple(str(s).strip() for s in (states_provinces or ()) if str(s).strip())
+        self.tdwg_regions = tuple(str(t).strip().upper() for t in (tdwg_regions or ()) if str(t).strip())
+        self.bbox = tuple(float(x) for x in bbox) if (bbox and len(bbox) == 4) else None
         self.no_warm_r = bool(no_warm_r or os.environ.get("PLANTMATICS_NO_WARM_R") == "1" or not self.compute_plan.warm_r_enabled)
         self.defer_figures = bool(defer_figures or os.environ.get("PLANTMATICS_DEFER_FIGURES") == "1")
         self.force = bool(force)
         self.resegment = bool(resegment)
         self.limit = limit
-        self.skip_env_download = bool(skip_env_download)
-        self.skip_cytology_download = bool(skip_cytology_download)
-        self.skip_backbone_download = bool(skip_backbone_download)
-        self.skip_nwi_network = bool(skip_nwi_network)
-        self.discover_complexes = bool(discover_complexes)
-        self.lineage_diagnosability_source = str(lineage_diagnosability_source or "").strip()
-        self.bauplan_id = str(bauplan_id or "auto").strip()
-        self.evolutionary_mode = str(evolutionary_mode or "auto").strip()
+        self.skip_env_download, self.skip_cytology_download = bool(skip_env_download), bool(skip_cytology_download)
+        self.skip_backbone_download, self.skip_nwi_network = bool(skip_backbone_download), bool(skip_nwi_network)
+        self.discover_complexes, self.lineage_diagnosability_source = bool(discover_complexes), str(lineage_diagnosability_source or "").strip()
+        self.bauplan_id, self.evolutionary_mode = str(bauplan_id or "auto").strip(), str(evolutionary_mode or "auto").strip()
         self.bench_traits_csv = str(bench_traits_csv or "").strip()
-        self.genomics_plan_path = str(genomics_plan_path or "").strip()
-        self.genomics_inputs = list(genomics_inputs or [])
-        self.ecology_plan_path = str(ecology_plan_path or "").strip()
-        self.ecology_inputs = list(ecology_inputs or [])
+        self.genomics_plan_path, self.genomics_inputs = str(genomics_plan_path or "").strip(), list(genomics_inputs or [])
+        self.ecology_plan_path, self.ecology_inputs = str(ecology_plan_path or "").strip(), list(ecology_inputs or [])
         self.morph_plan_path, self.morph_inputs = str(morph_plan_path or "").strip(), list(morph_inputs or [])
         self.harvester_plan_path = str(harvester_plan_path or "").strip()
         self.harvester_config = dict(harvester_config) if isinstance(harvester_config, Mapping) else None
@@ -247,6 +245,9 @@ class CrossPlatformDAGEngine:
             env["PLANTMATICS_MORPH_INPUTS"] = json.dumps(self.morph_inputs)
         if self.harvester_plan_path:
             env["PLANTMATICS_HARVESTER_PLAN"] = self.harvester_plan_path
+        for ek, ev in (("PLANTMATICS_COUNTRIES", ",".join(self.countries)), ("PLANTMATICS_STATES", ",".join(self.states_provinces)), ("PLANTMATICS_TDWG", ",".join(self.tdwg_regions)), ("PLANTMATICS_BBOX", ",".join(str(x) for x in self.bbox) if self.bbox else "")):
+            if ev:
+                env[ek] = ev
         for thr_k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
             env.setdefault(thr_k, "1")
         if self.demo:

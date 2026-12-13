@@ -13,7 +13,15 @@ import {
   X,
 } from "lucide-react";
 import { apiClient } from "../api/client";
+import {
+  buildScopePayloadFromDraft,
+  formatGeographicScopeBadge,
+  formatTaxonScopeBadge,
+  type ProjectScopeDraft,
+  type StudyScopePayload,
+} from "../utils/projectScope";
 import { ModalShell } from "./ModalShell";
+import { ProjectScopeFields } from "./ProjectScopeFields";
 import { SettingsComputeTab } from "./SettingsComputeTab";
 import { SettingsConnectionsTab } from "./SettingsConnectionsTab";
 import { SettingsUpdatesTab } from "./SettingsUpdatesTab";
@@ -37,6 +45,7 @@ interface SettingsModalProps {
   bauplans: BauplanProfile[];
   vouchers?: SandboxVoucher[];
   activeGenus: string;
+  activeScope: ProjectScopeDraft;
   activeBauplanId: string;
   activeEvoMode: string;
   modalities?: string[];
@@ -47,7 +56,7 @@ interface SettingsModalProps {
   onClose: () => void;
   onChangeTheme: (m: ThemeMode) => void;
   onChangeLocale: (l: LocaleCode) => void;
-  onChangeProject: (genus: string, bauplanId: string, evoMode: string) => void;
+  onChangeProjectScope: (scope: StudyScopePayload, bauplanId: string, evoMode: string) => Promise<void> | void;
   onChangeCurator: (c: CuratorProfile) => void;
   onChangeCustomAlpha: (val: string) => void;
   onChangeBenchCsv: (val: string) => void;
@@ -69,7 +78,7 @@ const EVO_MODES = [
 
 export function SettingsModal(props: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTabId>(props.initialTab);
-  const [genus, setGenus] = useState(props.activeGenus);
+  const [scopeDraft, setScopeDraft] = useState<ProjectScopeDraft>(props.activeScope);
   const [bauplanId, setBauplanId] = useState(props.activeBauplanId);
   const [evoMode, setEvoMode] = useState(props.activeEvoMode);
   const [ipniText, setIpniText] = useState("");
@@ -81,14 +90,25 @@ export function SettingsModal(props: SettingsModalProps) {
   const [analysisTier, setAnalysisTier] = useState<"preset" | "guided" | "expert">("preset");
   const [leakageNotice, setLeakageNotice] = useState("");
 
+  const activeScopeKey = JSON.stringify(props.activeScope);
+
   useEffect(() => {
     if (props.open) {
       setTab(props.initialTab);
-      setGenus(props.activeGenus);
+    }
+  }, [props.open, props.initialTab]);
+
+  useEffect(() => {
+    if (props.open) {
+      setScopeDraft(props.activeScope);
       setBauplanId(props.activeBauplanId);
       setEvoMode(props.activeEvoMode);
     }
-  }, [props.open, props.initialTab, props.activeGenus, props.activeBauplanId, props.activeEvoMode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.open, activeScopeKey, props.activeBauplanId, props.activeEvoMode]);
+
+  const parsedScope = buildScopePayloadFromDraft(scopeDraft);
+  const genus = parsedScope.target_genus;
 
   async function runBootstrap() {
     setBootstrapping(true);
@@ -122,22 +142,26 @@ export function SettingsModal(props: SettingsModalProps) {
   }
 
   async function applyScope() {
-    const trimmed = genus.trim();
-    if (!trimmed || !/^[A-Za-z][A-Za-z\s.-]{1,60}$/.test(trimmed)) {
-      props.onToast("[PM-SCOPE-001] Enter a valid Latin genus name (letters only).");
+    const rawHigher = scopeDraft.targetHigherTaxon.trim();
+    if (!rawHigher || !/^[A-Za-z][A-Za-z,\s.-]{1,120}$/.test(rawHigher)) {
+      props.onToast("[PM-SCOPE-001] Enter a valid Latin genus or family name (letters only).");
       return;
     }
     setApplyingScope(true);
     try {
+      const nextScope = buildScopePayloadFromDraft(scopeDraft);
       const plan = await apiClient.planComposer({
-        target_genus: trimmed,
+        target_genus: nextScope.target_genus,
+        target_family: nextScope.target_family,
         bauplan_id: bauplanId,
         evolutionary_mode: evoMode,
         modalities: props.modalities,
       });
-      props.onChangeProject(trimmed, bauplanId, evoMode);
+      await props.onChangeProjectScope(nextScope, bauplanId, evoMode);
+      const txLbl = formatTaxonScopeBadge(nextScope.target_genus, nextScope.target_species, nextScope.target_family, nextScope.target_genera);
+      const geoLbl = formatGeographicScopeBadge(nextScope.geographic_scope, nextScope.countries, nextScope.states_provinces, nextScope.tdwg_regions);
       props.onToast(
-        `Applied study scope: ${trimmed} (${plan.resolved_bauplan.display_name}, ${plan.resolved_evolutionary_mode.replace(/_/g, " ")}).`,
+        `Applied study scope: ${txLbl} · ${geoLbl} (${plan.resolved_bauplan.display_name}, ${plan.resolved_evolutionary_mode.replace(/_/g, " ")}).`,
       );
     } catch (err) {
       props.onToast(`Failed to apply study scope: ${err instanceof Error ? err.message : String(err)}`);
@@ -258,21 +282,14 @@ export function SettingsModal(props: SettingsModalProps) {
 
             {tab === "project" && (
               <>
-                <div className="grid-2" style={{ gap: 10 }}>
-                  <label style={{ display: "grid", gap: 4 }}>
-                    <span className="muted">Target Vascular Genus</span>
-                    <input className="input-ctrl taxon-serif" data-testid="wizard-genus-input" value={genus} onChange={(e) => setGenus(e.target.value)} />
-                  </label>
-                  <label style={{ display: "grid", gap: 4 }}>
-                    <span className="muted">Bauplan Profile</span>
-                    <select className="select-ctrl" value={bauplanId} onChange={(e) => setBauplanId(e.target.value)}>
-                      <option value="auto">Auto-detect from Genus</option>
-                      {props.bauplans.map((b) => (
-                        <option key={b.bauplan_id} value={b.bauplan_id}>{b.display_name}</option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
+                <ProjectScopeFields
+                  value={scopeDraft}
+                  onChange={setScopeDraft}
+                  bauplanId={bauplanId}
+                  onChangeBauplanId={setBauplanId}
+                  bauplans={props.bauplans}
+                  genusTestId="wizard-genus-input"
+                />
 
                 <label style={{ display: "grid", gap: 4 }}>
                   <span className="muted">Evolutionary Delimitation Mode</span>

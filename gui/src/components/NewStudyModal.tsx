@@ -3,28 +3,51 @@ import { ArrowLeft, ArrowRight, CheckCircle2, CloudDownload, FolderPlus, Layers,
 import type { ByoTableDraft } from "../api/studyIntakeHpcApi";
 import type { StudySummary } from "../hooks/useSessionPersistence";
 import type { BauplanProfile } from "../types/plantmatics";
+import {
+  buildScopePayloadFromDraft,
+  formatGeographicScopeBadge,
+  formatTaxonScopeBadge,
+  suggestStudyTitle,
+  type ProjectScopeDraft,
+  type StudyScopePayload,
+} from "../utils/projectScope";
 import { ByoTableMapperPanel } from "./ByoTableMapperPanel";
 import { ModalShell } from "./ModalShell";
+import { ProjectScopeFields } from "./ProjectScopeFields";
+
+export interface CreateStudyPayload extends StudyScopePayload {
+  name: string;
+  bauplan_id: string;
+  evolutionary_mode: string;
+  intake_mode: "online" | "local" | "hybrid";
+  local_scan_paths: string[];
+  byo_table?: ByoTableDraft | null;
+}
 
 interface NewStudyModalProps {
   open: boolean;
   bauplans: BauplanProfile[];
-  onCreateStudy: (payload: {
-    name: string;
-    target_genus: string;
-    bauplan_id: string;
-    evolutionary_mode: string;
-    intake_mode: "online" | "local" | "hybrid";
-    local_scan_paths: string[];
-    byo_table?: ByoTableDraft | null;
-  }) => Promise<StudySummary>;
+  onCreateStudy: (payload: CreateStudyPayload) => Promise<StudySummary>;
   onClose: () => void;
 }
 
+const DEFAULT_SCOPE_DRAFT: ProjectScopeDraft = {
+  taxonRankMode: "genus",
+  targetHigherTaxon: "Quercus",
+  targetSpeciesText: "",
+  autoRecruitNeighbors: false,
+  geographicScope: "global",
+  countriesText: "",
+  statesProvincesText: "",
+  tdwgRegionsText: "",
+  bboxText: "",
+};
+
 export function NewStudyModal(props: NewStudyModalProps) {
   const [step, setStep] = useState<0 | 1 | 2>(0);
-  const [name, setName] = useState("Eastern NA Taxonomic Revision");
-  const [genus, setGenus] = useState("Quercus");
+  const [scopeDraft, setScopeDraft] = useState<ProjectScopeDraft>(DEFAULT_SCOPE_DRAFT);
+  const [name, setName] = useState(() => suggestStudyTitle(DEFAULT_SCOPE_DRAFT));
+  const [titleManuallyEdited, setTitleManuallyEdited] = useState(false);
   const [bauplanId, setBauplanId] = useState("auto");
   const [evoMode, setEvoMode] = useState("auto");
   const [intakeMode, setIntakeMode] = useState<"online" | "local" | "hybrid">("hybrid");
@@ -33,12 +56,33 @@ export function NewStudyModal(props: NewStudyModalProps) {
   const [dragOver, setDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  function handleScopeChange(nextDraft: ProjectScopeDraft) {
+    setScopeDraft(nextDraft);
+    if (!titleManuallyEdited) {
+      setName(suggestStudyTitle(nextDraft));
+    }
+  }
+
+  const resolvedScope = buildScopePayloadFromDraft(scopeDraft);
+  const geoLabel = formatGeographicScopeBadge(
+    resolvedScope.geographic_scope,
+    resolvedScope.countries,
+    resolvedScope.states_provinces,
+    resolvedScope.tdwg_regions,
+  );
+  const taxonLabel = formatTaxonScopeBadge(
+    resolvedScope.target_genus,
+    resolvedScope.target_species,
+    resolvedScope.target_family,
+    resolvedScope.target_genera,
+  );
+
   async function handleFinish() {
     setBusy(true);
     try {
       await props.onCreateStudy({
-        name: name.trim() || `${genus} Study`,
-        target_genus: genus.trim() || "Packera",
+        ...resolvedScope,
+        name: name.trim() || suggestStudyTitle(scopeDraft),
         bauplan_id: bauplanId,
         evolutionary_mode: evoMode,
         intake_mode: intakeMode,
@@ -46,6 +90,9 @@ export function NewStudyModal(props: NewStudyModalProps) {
         byo_table: byoTable,
       });
       setStep(0);
+      setScopeDraft(DEFAULT_SCOPE_DRAFT);
+      setName(suggestStudyTitle(DEFAULT_SCOPE_DRAFT));
+      setTitleManuallyEdited(false);
       setDroppedFiles([]);
       setByoTable(null);
       props.onClose();
@@ -56,12 +103,14 @@ export function NewStudyModal(props: NewStudyModalProps) {
     }
   }
 
+  const landingLabel = intakeMode === "online" ? "Create Study & Open Harvester" : "Create Study & Open Composer";
+
   return (
     <ModalShell
       open={props.open}
       ariaLabel="Create New Plantmatics Study"
       testId="new-study-modal"
-      width="min(680px, 94vw)"
+      width="min(760px, 95vw)"
       onClose={props.onClose}
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 14 }}>
@@ -73,7 +122,7 @@ export function NewStudyModal(props: NewStudyModalProps) {
           </div>
           <h2 style={{ margin: "4px 0 0", fontSize: 18, fontWeight: 700 }}>New Vascular Plant Study</h2>
           <div className="muted" style={{ fontSize: 12 }}>
-            Step {step + 1} of 3 • Configure taxonomic scope, specimen intake, and isolated study workspace
+            Step {step + 1} of 3 • Configure taxonomic and geographic scope, specimen intake, and isolated study workspace
           </div>
         </div>
         <button type="button" className="icon-btn" aria-label="Close New Study" onClick={props.onClose}>
@@ -84,39 +133,33 @@ export function NewStudyModal(props: NewStudyModalProps) {
       {step === 0 && (
         <div style={{ display: "grid", gap: 12 }}>
           <label style={{ display: "grid", gap: 5 }}>
-            <span className="muted" style={{ fontSize: 12 }}>Study Title</span>
+            <span className="muted" style={{ fontSize: 12 }}>
+              Study Title {!titleManuallyEdited && <span>(auto-suggested from taxon &amp; region)</span>}
+            </span>
             <input
               className="input-ctrl"
               data-testid="new-study-name-input"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setTitleManuallyEdited(Boolean(e.target.value.trim()));
+                setName(e.target.value);
+              }}
             />
           </label>
-          <div className="grid-2" style={{ gap: 10 }}>
-            <label style={{ display: "grid", gap: 5 }}>
-              <span className="muted" style={{ fontSize: 12 }}>Target Vascular Genus</span>
-              <input
-                className="input-ctrl taxon-serif"
-                data-testid="new-study-genus-input"
-                value={genus}
-                onChange={(e) => setGenus(e.target.value)}
-                placeholder="e.g. Packera, Quercus, Carex, Asplenium"
-              />
-            </label>
-            <label style={{ display: "grid", gap: 5 }}>
-              <span className="muted" style={{ fontSize: 12 }}>Morphological Bauplan</span>
-              <select className="select-ctrl" value={bauplanId} onChange={(e) => setBauplanId(e.target.value)}>
-                <option value="auto">Auto-detect from Genus (Recommended)</option>
-                {props.bauplans.map((b) => (
-                  <option key={b.bauplan_id} value={b.bauplan_id}>{b.display_name}</option>
-                ))}
-              </select>
-            </label>
-          </div>
+
+          <ProjectScopeFields
+            value={scopeDraft}
+            onChange={handleScopeChange}
+            bauplanId={bauplanId}
+            onChangeBauplanId={setBauplanId}
+            bauplans={props.bauplans}
+            genusTestId="new-study-genus-input"
+          />
+
           <label style={{ display: "grid", gap: 5 }}>
             <span className="muted" style={{ fontSize: 12 }}>Evolutionary Delimitation Engine</span>
             <select className="select-ctrl" value={evoMode} onChange={(e) => setEvoMode(e.target.value)}>
-              <option value="auto">Auto (Resolve from Clade & Ploidy)</option>
+              <option value="auto">Auto (Resolve from Clade &amp; Ploidy)</option>
               <option value="bifurcating_sexual_msc">Bifurcating Sexual MSC</option>
               <option value="allopolyploid_subgenome_reticulation">Allopolyploid Subgenome Reticulation</option>
               <option value="apomictic_clonal_microspecies">Apomictic Clonal Microspecies</option>
@@ -207,17 +250,37 @@ export function NewStudyModal(props: NewStudyModalProps) {
       )}
 
       {step === 2 && (
-        <div className="panel-card" style={{ background: "var(--bg-canvas)", boxShadow: "none", display: "grid", gap: 8 }}>
+        <div
+          className="panel-card"
+          data-testid="new-study-review-card"
+          style={{ background: "var(--bg-canvas)", boxShadow: "none", display: "grid", gap: 8 }}
+        >
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <FolderPlus size={18} color="var(--accent-botanical)" />
-            <strong style={{ fontSize: 14.5 }}>{name}</strong>
+            <strong style={{ fontSize: 14.5 }}>{name || suggestStudyTitle(scopeDraft)}</strong>
           </div>
-          <div className="muted" style={{ fontSize: 12.5 }}>
-            Genus: <span className="taxon-serif" style={{ color: "var(--text-primary)" }}>{genus}</span> • Bauplan: {bauplanId} • Intake: {intakeMode}
-            {byoTable ? ` • Mapped Spreadsheet: ${byoTable.filename} (${byoTable.n_rows} rows)` : ""}
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <span className="chip active taxon-serif">{taxonLabel}</span>
+            <span className="chip active">{geoLabel}</span>
+            <span className="chip">Bauplan: {bauplanId}</span>
+            <span className="chip">Intake: {intakeMode}</span>
+            {resolvedScope.auto_recruit_neighbors && <span className="chip">Auto-recruit confusion neighbors</span>}
           </div>
+          {resolvedScope.target_species.length > 0 && (
+            <div className="muted" style={{ fontSize: 12 }}>
+              Target species:{" "}
+              <span className="taxon-serif" style={{ color: "var(--text-primary)" }}>
+                {resolvedScope.target_species.join(", ")}
+              </span>
+            </div>
+          )}
+          {byoTable && (
+            <div className="muted" style={{ fontSize: 12 }}>
+              Mapped Spreadsheet: {byoTable.filename} ({byoTable.n_rows} rows{byoTable.filter_to_study_scope ? ", filtered to scope on import" : ", out-of-scope rows flagged non-destructively"})
+            </div>
+          )}
           <div className="muted" style={{ fontSize: 12 }}>
-            Creates an isolated study workspace with its own SQLite WAL database, <code>scans/</code> intake directory, and <code>exports/</code> publication folder.
+            Creates an isolated study workspace with its own SQLite WAL database, pre-routed <code>harvester_plan.json</code>, <code>scans/</code> directory, and <code>exports/</code> folder.
           </div>
         </div>
       )}
@@ -248,7 +311,7 @@ export function NewStudyModal(props: NewStudyModalProps) {
             disabled={busy}
             onClick={() => void handleFinish()}
           >
-            <CheckCircle2 size={14} /> {busy ? "Creating Study..." : "Create Study & Open Composer"}
+            <CheckCircle2 size={14} /> {busy ? "Creating Study..." : landingLabel}
           </button>
         )}
       </div>

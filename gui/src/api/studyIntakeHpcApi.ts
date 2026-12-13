@@ -17,6 +17,7 @@ export interface ByoTableDraft {
   file_path?: string;
   column_mapping: Record<string, string>;
   image_folder?: string;
+  filter_to_study_scope?: boolean;
   n_rows: number;
 }
 
@@ -27,6 +28,8 @@ export interface ByoTableImportResponse {
     n_imported: number;
     n_matched_images: number;
     rejected_citizen_science: number;
+    n_out_of_scope_flagged?: number;
+    n_filtered_out_of_scope?: number;
     catalog_numbers: string[];
     column_mapping: Record<string, string>;
   };
@@ -90,6 +93,7 @@ export const studyIntakeHpcApi = {
       image_folder?: string;
       curator_name?: string;
       curator_orcid?: string;
+      filter_to_study_scope?: boolean;
     },
   ): Promise<ByoTableImportResponse> {
     return postJson<ByoTableImportResponse>(

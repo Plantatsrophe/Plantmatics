@@ -116,12 +116,17 @@ def run_global_step01_bridge(engine: Any, env: Mapping[str, str]) -> Dict[str, A
     eff_scope = resolve_auto_geographic_scope(engine)
     taxa = list(h_cfg.get("taxa") or engine.taxa or ([engine.focal_taxon] if engine.focal_taxon else [resolve_target_genus()]))
     target_genus = str(h_cfg.get("target_genus") or (taxa[0].split()[0] if taxa else resolve_target_genus())).strip()
+    raw_bbox = h_cfg.get("bbox") or getattr(engine, "bbox", None)
+    bbox_t = (float(raw_bbox[0]), float(raw_bbox[1]), float(raw_bbox[2]), float(raw_bbox[3])) if raw_bbox and len(raw_bbox) == 4 else None
     query = HarvestQuery(
         taxa=taxa,
         target_genus=target_genus,
+        target_family=str(h_cfg.get("target_family") or ""),
         geographic_scope=eff_scope,
         countries=list(h_cfg.get("countries") or engine.countries or ()),
-        tdwg_regions=list(h_cfg.get("tdwg_regions") or ()),
+        states_provinces=list(h_cfg.get("states_provinces") or getattr(engine, "states_provinces", ()) or ()),
+        tdwg_regions=list(h_cfg.get("tdwg_regions") or getattr(engine, "tdwg_regions", ()) or ()),
+        bbox=bbox_t,
         max_records_per_taxon=int(h_cfg.get("max_records_per_taxon") or (engine.limit or 500)),
         require_image=bool(h_cfg.get("require_image", True)),
         request_gbif_doi=bool(h_cfg.get("request_gbif_doi", False)),

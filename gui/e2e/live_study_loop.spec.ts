@@ -40,4 +40,46 @@ test.describe.serial("Plantmatics Live Study Loop & Execution Mode", () => {
     await page.getByTestId("launch-dag-job-btn").click();
     await expect(page.getByTestId("pipeline-progress-pct")).toHaveText("100%", { timeout: 10_000 });
   });
+
+  test("configures geographic scope dropdown and comma-separated focal species with printed instructions and cross-workspace sync", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("plantmatics_wizard_done_v2", "1"));
+    await page.goto("/");
+    await expect(page.getByTestId("backend-status-pill")).toHaveText("Ready");
+
+    await page.getByTestId("welcome-new-study-btn").click();
+    await expect(page.getByTestId("project-species-instructions")).toBeVisible();
+    await expect(page.getByTestId("project-species-instructions")).toContainText("commas");
+
+    await page.getByTestId("new-study-genus-input").fill("Eucalyptus");
+    await page.getByTestId("project-geo-scope-select").selectOption("australia");
+    await page.getByTestId("quick-country-AU").click();
+    await page.getByTestId("project-species-input").fill("globulus, regnans");
+
+    await expect(page.getByTestId("species-chip-eucalyptus_globulus")).toBeVisible();
+    await expect(page.getByTestId("species-chip-eucalyptus_regnans")).toBeVisible();
+    await expect(page.getByTestId("new-study-name-input")).toHaveValue(/AU Eucalyptus Study|Australia & Tasmania Eucalyptus Study/);
+
+    await page.getByTestId("new-study-next-btn").click();
+    await page.getByTestId("intake-mode-online").click();
+    await page.getByTestId("new-study-next-btn").click();
+    await expect(page.getByTestId("new-study-review-card")).toContainText("Eucalyptus globulus, Eucalyptus regnans");
+    await expect(page.getByTestId("new-study-review-card")).toContainText("Australia & Tasmania");
+    await expect(page.getByTestId("new-study-create-btn")).toContainText("Open Harvester");
+    await page.getByTestId("new-study-create-btn").click();
+
+    // Online Portals intake lands directly in Voucher Harvester with scope & species pre-seeded
+    await expect(page.getByTestId("voucher-harvester-workspace")).toBeVisible();
+    await expect(page.getByTestId("harvester-taxon-input")).toHaveValue("Eucalyptus globulus, Eucalyptus regnans");
+    await expect(page.getByTestId("harvester-region-select")).toHaveValue("australia");
+
+    // Changing region inside Harvester surfaces 1-click "Update Study Scope" sync button
+    await page.getByTestId("harvester-region-select").selectOption("oceania");
+    await expect(page.getByTestId("harvester-sync-study-scope-btn")).toBeVisible();
+    await page.getByTestId("harvester-sync-study-scope-btn").click();
+
+    // Analysis Composer reflects both Taxonomic Scope & synced Geographic Scope in the KPI strip
+    await page.getByTestId("nav-composer").click();
+    await expect(page.getByTestId("composer-taxon-scope-kpi")).toContainText("Eucalyptus (2 species)");
+    await expect(page.getByTestId("composer-geo-scope-kpi")).toContainText("Oceania");
+  });
 });

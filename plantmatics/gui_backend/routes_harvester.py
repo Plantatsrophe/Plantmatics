@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from plantmatics.gui_backend.study_hydration import ingest_harvest_records_into_study_db
+from plantmatics.gui_backend.study_hydration import ingest_harvest_records_into_study_db, resolve_study_dir
 
 from plantmatics.core.security.credential_vault import (
     CredentialVault,
@@ -35,6 +35,8 @@ from plantmatics.harvest.connectors.portal_registry import (
     test_portal_credential,
 )
 from plantmatics.harvest.curation.step01_cross_portal_dedup import fuse_cross_portal_records
+from plantmatics.harvest.spatial.geographic_scope_catalog import list_geographic_scope_catalog
+from plantmatics.harvest.spatial.step01_global_geo_scope import record_in_global_scope
 
 router = APIRouter(prefix="/api/v2/harvester", tags=["harvester"])
 
@@ -82,8 +84,10 @@ class CustomPortalRequest(BaseModel):
 class HarvestRunRequest(BaseModel):
     taxa: List[str] = Field(default_factory=list)
     target_genus: str = "Packera"
+    target_family: str = ""
     geographic_scope: str = "global"
     countries: List[str] = Field(default_factory=list)
+    states_provinces: List[str] = Field(default_factory=list)
     tdwg_regions: List[str] = Field(default_factory=list)
     bbox: Optional[List[float]] = None
     portals: Optional[List[str]] = None
@@ -101,6 +105,7 @@ class HarvestRunRequest(BaseModel):
     jstor_refs: List[str] = Field(default_factory=list)
     demo: bool = False
     persist_to_study: Optional[bool] = None
+    study_id: Optional[str] = None
 
 
 class DropinImportRequest(BaseModel):
@@ -120,8 +125,10 @@ def _to_harvest_query(body: HarvestRunRequest) -> HarvestQuery:
     return HarvestQuery(
         taxa=taxa or ["Packera"],
         target_genus=body.target_genus.strip() or (taxa[0].split()[0] if taxa else "Packera"),
+        target_family=body.target_family.strip(),
         geographic_scope=body.geographic_scope,
         countries=list(body.countries),
+        states_provinces=list(body.states_provinces),
         tdwg_regions=list(body.tdwg_regions),
         bbox=bbox_t,
         max_records_per_taxon=max(1, int(body.max_records_per_taxon)),
@@ -143,8 +150,9 @@ def _build_demo_global_harvest(body: HarvestRunRequest, vault: CredentialVault) 
         vault=vault,
     )
     selected = list(dict.fromkeys(body.portals if body.portals else routing["selected_portals"]))
-    sp1 = f"{genus} globulus" if genus.lower() == "eucalyptus" else f"{genus} dubia"
-    sp2 = f"{genus} regnans" if genus.lower() == "eucalyptus" else f"{genus} aurea"
+    explicit_sp = [t.strip() for t in body.taxa if t and len(t.strip().split()) >= 2]
+    sp1 = explicit_sp[0] if explicit_sp else (f"{genus} globulus" if genus.lower() == "eucalyptus" else f"{genus} dubia")
+    sp2 = explicit_sp[1] if len(explicit_sp) > 1 else (explicit_sp[0] if explicit_sp else (f"{genus} regnans" if genus.lower() == "eucalyptus" else f"{genus} aurea"))
 
     raw_demo: List[Dict[str, Any]] = [
         {
@@ -189,6 +197,16 @@ def _build_demo_global_harvest(body: HarvestRunRequest, vault: CredentialVault) 
             "image_preview": "/tutorial_assets/asplenium_NCU003.jpg",
         },
         {
+            "catalogNumber": "CANB0041288", "institutionCode": "CANB", "scientificName": sp2,
+            "persistent_specimen_pid": "https://id.biodiversity.org.au/specimen/canb0041288",
+            "countryCode": "AU", "stateProvince": "New South Wales", "decimalLatitude": -35.281, "decimalLongitude": 149.128,
+            "recordedBy": "M. Crisp", "recordNumber": "7821", "year": 1998, "typeStatus": "",
+            "tdwg_range_status": "native_tdwg", "georef_qc_status": "valid",
+            "data_source": "AVH / ALA", "_portal_id": "avh_ala", "_portal_label": "AVH / ALA",
+            "media": [{"type": "StillImage", "identifier": "https://images.ala.org.au/image/proxyImage/canb0041288"}],
+            "image_preview": "/tutorial_assets/quercus_NCU002.jpg",
+        },
+        {
             "catalogNumber": "NCU004512", "institutionCode": "NCU", "scientificName": sp2,
             "persistent_specimen_pid": "https://sernecportal.org/NCU004512",
             "countryCode": "US", "stateProvince": "North Carolina", "decimalLatitude": 35.421, "decimalLongitude": -80.194,
@@ -211,7 +229,16 @@ def _build_demo_global_harvest(body: HarvestRunRequest, vault: CredentialVault) 
             "image_preview": "/tutorial_assets/quercus_NCU002.jpg",
         })
 
-    fused, dedup_stats = fuse_cross_portal_records(raw_demo)
+    bbox_t = (float(body.bbox[0]), float(body.bbox[1]), float(body.bbox[2]), float(body.bbox[3])) if body.bbox and len(body.bbox) == 4 else None
+    scoped_demo = [
+        r for r in raw_demo
+        if record_in_global_scope(
+            r, geographic_scope=body.geographic_scope, countries=body.countries,
+            states_provinces=body.states_provinces, tdwg_regions=body.tdwg_regions,
+            bbox=bbox_t, retain_ungeoreferenced=body.retain_ungeoreferenced,
+        )
+    ]
+    fused, dedup_stats = fuse_cross_portal_records(scoped_demo or raw_demo)
     gbif_doi = "10.15468/dl.pm2demo" if (body.request_gbif_doi and vault.get_status("gbif_downloads").configured) else ""
     portal_summaries = [
         {
@@ -240,6 +267,11 @@ def _build_demo_global_harvest(body: HarvestRunRequest, vault: CredentialVault) 
         "elapsed_s": 0.28,
         "records": fused,
     }
+
+
+@router.get("/scopes")
+def api_list_harvester_scopes() -> Dict[str, Any]:
+    return {"scopes": list_geographic_scope_catalog()}
 
 
 @router.get("/portals")
@@ -381,6 +413,12 @@ def api_run_global_harvest(request: Request, body: HarvestRunRequest) -> Dict[st
     summary["n_unique_vouchers"] = len(res.get("records") or ())
     summary["sample_records"] = (res.get("records") or ())[:24]
     act_study = getattr(request.app.state, "active_study", None)
+    if body.study_id:
+        env_st = str(os.environ.get("PLANTMATICS_STUDIES_DIR", "")).strip()
+        st_root = Path(env_st).expanduser().resolve() if env_st else (Path(request.app.state.workspace_root).resolve() / "studies")
+        st_dir_cand = resolve_study_dir(st_root, body.study_id)
+        if st_dir_cand and (st_dir_cand / "study.json").is_file():
+            act_study = json.loads((st_dir_cand / "study.json").read_text(encoding="utf-8"))
     should_persist = bool(body.persist_to_study) if body.persist_to_study is not None else bool(act_study)
     if isinstance(act_study, dict) and should_persist and act_study.get("db_path"):
         persisted_n = ingest_harvest_records_into_study_db(

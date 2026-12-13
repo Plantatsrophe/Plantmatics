@@ -26,6 +26,7 @@ export function ByoTableMapperPanel(props: ByoTableMapperPanelProps) {
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [rawContent, setRawContent] = useState<{ text?: string; b64?: string; path?: string }>({});
   const [imageFolder, setImageFolder] = useState("");
+  const [filterToScope, setFilterToScope] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -34,6 +35,7 @@ export function ByoTableMapperPanel(props: ByoTableMapperPanelProps) {
     nextMap: Record<string, string>,
     raw: { text?: string; b64?: string; path?: string },
     folder: string,
+    filterScope: boolean,
   ) {
     props.onChange({
       filename: prevObj.filename,
@@ -42,6 +44,7 @@ export function ByoTableMapperPanel(props: ByoTableMapperPanelProps) {
       file_path: raw.path,
       column_mapping: nextMap,
       image_folder: folder.trim() || undefined,
+      filter_to_study_scope: filterScope,
       n_rows: prevObj.n_rows,
     });
   }
@@ -69,7 +72,7 @@ export function ByoTableMapperPanel(props: ByoTableMapperPanelProps) {
       setPreview(res);
       setMapping(res.suggested_mapping);
       setRawContent(raw);
-      syncParent(res, res.suggested_mapping, raw, imageFolder);
+      syncParent(res, res.suggested_mapping, raw, imageFolder, filterToScope);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not parse voucher spreadsheet.");
     } finally {
@@ -80,12 +83,17 @@ export function ByoTableMapperPanel(props: ByoTableMapperPanelProps) {
   function updateField(field: string, colName: string) {
     const next = { ...mapping, [field]: colName };
     setMapping(next);
-    if (preview) syncParent(preview, next, rawContent, imageFolder);
+    if (preview) syncParent(preview, next, rawContent, imageFolder, filterToScope);
   }
 
   function updateFolder(nextFolder: string) {
     setImageFolder(nextFolder);
-    if (preview) syncParent(preview, mapping, rawContent, nextFolder);
+    if (preview) syncParent(preview, mapping, rawContent, nextFolder, filterToScope);
+  }
+
+  function updateFilterScope(checked: boolean) {
+    setFilterToScope(checked);
+    if (preview) syncParent(preview, mapping, rawContent, imageFolder, checked);
   }
 
   return (
@@ -157,6 +165,16 @@ export function ByoTableMapperPanel(props: ByoTableMapperPanelProps) {
               />
             </label>
           </div>
+
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 11.5, cursor: "pointer" }} className="muted">
+            <input
+              type="checkbox"
+              data-testid="byo-filter-scope-checkbox"
+              checked={filterToScope}
+              onChange={(e) => updateFilterScope(e.target.checked)}
+            />
+            <span>Filter spreadsheet rows to study Species &amp; Geographic Scope on import (unchecked keeps all rows and flags out-of-scope records for preflight)</span>
+          </label>
 
           {preview.sample_rows.length > 0 && (
             <div style={{ overflowX: "auto", maxHeight: 118, border: "1px solid var(--border-subtle)", borderRadius: 8 }}>

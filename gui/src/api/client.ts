@@ -1,47 +1,13 @@
 import { buildApiResponseError, buildTransportError } from "../utils/errorCatalog";
+import type { CustomPortalEntry, HarvestEstimateResponse, HarvesterCatalogResponse, HarvestSessionSummary, SmartRouteResponse } from "../types/harvester";
+import type { ExportPlotDataResponse, FigurePlanResponse, FollowupAnnotationsResponse, RenderAdaptiveResponse, SynthesisEvaluateResponse, SynthesisManifestResponse } from "../types/synthesis";
 import type {
-  CustomPortalEntry,
-  HarvestEstimateResponse,
-  HarvesterCatalogResponse,
-  HarvestSessionSummary,
-  SmartRouteResponse,
-} from "../types/harvester";
-import type {
-  ExportPlotDataResponse,
-  FigurePlanResponse,
-  FollowupAnnotationsResponse,
-  RenderAdaptiveResponse,
-  SynthesisEvaluateResponse,
-  SynthesisManifestResponse,
-} from "../types/synthesis";
-import type {
-  AppUpdateStatus,
-  AuthorityBootstrapResponse,
-  BauplanProfile,
-  CommunityPlugin,
-  ComposerPlanResponse,
-  ComputeBenchmarkResponse,
-  ComputeEstimateResponse,
-  ComputeHardwareResponse,
-  ComputeUserSettings,
-  ComputeWaterfallResponse,
-  DownloadAsset,
-  EcologyAnalysisPlan,
-  EcologyCatalogResponse,
-  EcologySessionResponse,
-  GenomicsAnalysisPlan,
-  GenomicsCatalogResponse,
-  GenomicsSessionResponse,
-  GoalRecipe,
-  InstallStatusResponse,
-  LiveResourceTelemetry,
-  MorphAnalysisPlan,
-  MorphCatalogResponse,
-  MorphSessionResponse,
-  SidecarAuditResult,
-  ThumbCacheStats,
-  TutorialCohort,
-  TutorialSummary,
+  AppUpdateStatus, AuthorityBootstrapResponse, BauplanProfile, CommunityPlugin, ComposerPlanResponse,
+  ComputeBenchmarkResponse, ComputeEstimateResponse, ComputeHardwareResponse, ComputeUserSettings,
+  ComputeWaterfallResponse, DownloadAsset, EcologyAnalysisPlan, EcologyCatalogResponse, EcologySessionResponse,
+  GenomicsAnalysisPlan, GenomicsCatalogResponse, GenomicsSessionResponse, GoalRecipe, InstallStatusResponse,
+  LiveResourceTelemetry, MorphAnalysisPlan, MorphCatalogResponse, MorphSessionResponse, SidecarAuditResult,
+  ThumbCacheStats, TutorialCohort, TutorialSummary,
 } from "../types/plantmatics";
 
 export interface BackendConnection {
@@ -243,6 +209,10 @@ export class PlantmaticsApiClient {
 
   createProject(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
     return this.req("/api/v2/projects/create", { method: "POST", body: JSON.stringify(payload) });
+  }
+
+  updateProjectScope(studyId: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.req(`/api/v2/projects/${encodeURIComponent(studyId)}/scope`, { method: "PATCH", body: JSON.stringify(payload) });
   }
 
   activateProject(studyId: string): Promise<{ study: Record<string, unknown>; voucher_count: number; vouchers: Array<Record<string, unknown>>; evidence_manifest?: Record<string, unknown> | null }> {

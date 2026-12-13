@@ -16,6 +16,7 @@ from plantmatics.harvest.connectors.connector_base import (
     normalize_portal_record,
 )
 from plantmatics.harvest.connectors.portal_registry import LIVING_ATLAS_PRESETS
+from plantmatics.harvest.spatial.geographic_scope_catalog import resolve_geographic_scope_def
 
 GBIF_OCC_SEARCH_URL = "https://api.gbif.org/v1/occurrence/search"
 GBIF_DOWNLOAD_REQ_URL = "https://api.gbif.org/v1/occurrence/download/request"
@@ -42,6 +43,14 @@ def _gbif_params(taxon: str, query: HarvestQuery, *, limit: int, offset: int, co
         params["mediaType"] = "StillImage"
     if country:
         params["country"] = country.upper()
+    else:
+        scope_def = resolve_geographic_scope_def(query.geographic_scope)
+        if len(scope_def.gbif_continents) == 1:
+            params["continent"] = scope_def.gbif_continents[0]
+        if query.bbox is None and len(scope_def.lonlat_boxes) == 1 and scope_def.scope_id != "global":
+            params["geometry"] = _bbox_to_wkt(scope_def.lonlat_boxes[0])
+    if query.states_provinces and len(query.states_provinces) == 1:
+        params["stateProvince"] = query.states_provinces[0]
     if query.bbox is not None:
         params["geometry"] = _bbox_to_wkt(query.bbox)
     return params

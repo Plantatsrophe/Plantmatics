@@ -69,7 +69,13 @@ class JobLaunchRequest(BaseModel):
     threads: Optional[int] = None
     focal_taxon: str = ""
     taxa: Optional[List[str]] = None
+    target_family: Optional[str] = None
+    discover_complexes: bool = False
     geographic_scope: str = "auto"
+    countries: Optional[List[str]] = None
+    states_provinces: Optional[List[str]] = None
+    tdwg_regions: Optional[List[str]] = None
+    bbox: Optional[List[float]] = None
     bauplan_id: str = "auto"
     evolutionary_mode: str = "auto"
     bench_traits_csv: str = ""
@@ -283,6 +289,17 @@ def create_plantmatics_app(
         if isinstance(act_study, dict) and act_study.get("db_path"):
             payload.setdefault("db_path", str(act_study["db_path"]))
             payload.setdefault("study_dir", str(act_study.get("study_dir") or ""))
+            if not payload.get("taxa") and act_study.get("target_species"):
+                payload["taxa"] = list(act_study["target_species"])
+            if not payload.get("focal_taxon") and act_study.get("focal_taxon"):
+                payload["focal_taxon"] = str(act_study["focal_taxon"])
+            if not payload.get("discover_complexes") and act_study.get("auto_recruit_neighbors"):
+                payload["discover_complexes"] = True
+            if str(payload.get("geographic_scope") or "auto") == "auto" and act_study.get("geographic_scope"):
+                payload["geographic_scope"] = str(act_study["geographic_scope"])
+            for k in ("countries", "states_provinces", "tdwg_regions", "bbox"):
+                if not payload.get(k) and act_study.get(k):
+                    payload[k] = list(act_study[k])
             h_plan_p = Path(str(act_study.get("study_dir") or "")) / "harvester_plan.json"
             if h_plan_p.is_file():
                 payload.setdefault("harvester_plan_path", str(h_plan_p))

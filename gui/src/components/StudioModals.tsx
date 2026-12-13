@@ -1,6 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
 import { apiClient } from "../api/client";
-import type { ByoTableDraft } from "../api/studyIntakeHpcApi";
 import type { PersistedSession, StudySummary } from "../hooks/useSessionPersistence";
 import type {
   AppUpdateStatus,
@@ -11,11 +10,12 @@ import type {
   SandboxVoucher,
   SettingsTabId,
 } from "../types/plantmatics";
+import type { ProjectScopeDraft, StudyScopePayload } from "../utils/projectScope";
 import { CommandPalette, type PaletteCommand } from "./CommandPalette";
 import { type AuditHistoryEntry, CurationHistoryDrawer } from "./CurationHistoryDrawer";
 import { DownloadsCenterModal } from "./DownloadsCenterModal";
 import { InstallWizardModal } from "./InstallWizardModal";
-import { NewStudyModal } from "./NewStudyModal";
+import { type CreateStudyPayload, NewStudyModal } from "./NewStudyModal";
 import { SettingsModal } from "./SettingsModal";
 import { type HelpModalTabId, ShortcutsModal } from "./ShortcutsModal";
 import type { StructuredErrorInfo } from "../utils/errorCatalog";
@@ -56,15 +56,8 @@ interface StudioModalsProps {
   onChangeBenchCsv: (v: string) => void;
   onUpdateStatusChange: (s: AppUpdateStatus) => void;
   onConnectionTested: (ok: boolean) => void;
-  onCreateStudy: (payload: {
-    name: string;
-    target_genus: string;
-    bauplan_id: string;
-    evolutionary_mode: string;
-    intake_mode: "online" | "local" | "hybrid";
-    local_scan_paths: string[];
-    byo_table?: ByoTableDraft | null;
-  }) => Promise<StudySummary>;
+  onCreateStudy: (payload: CreateStudyPayload) => Promise<StudySummary>;
+  onUpdateProjectScope: (scope: StudyScopePayload, bauplanId?: string, evoMode?: string) => Promise<void>;
   onUndoLast: () => void;
   onStartDownload: (payload: { asset_id: string; title: string; category: string; total_mb: number }) => Promise<void>;
   onPauseDownload: (assetId: string) => Promise<void>;
@@ -78,6 +71,20 @@ interface StudioModalsProps {
 
 export function StudioModals(p: StudioModalsProps) {
   const { session, setSession } = p;
+  const activeScopeDraft: ProjectScopeDraft = {
+    taxonRankMode: session.activeTaxonRankMode || "genus",
+    targetHigherTaxon:
+      session.activeTaxonRankMode === "family"
+        ? session.activeFamily || session.activeGenus
+        : (session.activeGenera?.length ? session.activeGenera.join(", ") : session.activeGenus),
+    targetSpeciesText: (session.activeSpecies || []).join(", "),
+    autoRecruitNeighbors: Boolean(session.activeAutoRecruitNeighbors),
+    geographicScope: session.activeGeographicScope || "global",
+    countriesText: (session.activeCountries || []).join(", "),
+    statesProvincesText: (session.activeStatesProvinces || []).join(", "),
+    tdwgRegionsText: (session.activeTdwgRegions || []).join(", "),
+    bboxText: session.activeBbox?.length === 4 ? session.activeBbox.join(", ") : "",
+  };
   return (
     <>
       <SettingsModal
@@ -88,6 +95,7 @@ export function StudioModals(p: StudioModalsProps) {
         bauplans={p.bauplans}
         vouchers={p.vouchers}
         activeGenus={session.activeGenus}
+        activeScope={activeScopeDraft}
         activeBauplanId={session.activeBauplanId}
         activeEvoMode={session.activeEvoMode}
         modalities={p.modalities}
@@ -98,9 +106,7 @@ export function StudioModals(p: StudioModalsProps) {
         onClose={() => p.close("settings")}
         onChangeTheme={(theme) => setSession((s) => ({ ...s, theme }))}
         onChangeLocale={(locale) => setSession((s) => ({ ...s, locale }))}
-        onChangeProject={(activeGenus, activeBauplanId, activeEvoMode) =>
-          setSession((s) => ({ ...s, activeGenus, activeBauplanId, activeEvoMode }))
-        }
+        onChangeProjectScope={p.onUpdateProjectScope}
         onChangeCurator={(curator) => setSession((s) => ({ ...s, curator }))}
         onChangeCustomAlpha={p.onChangeCustomAlpha}
         onChangeBenchCsv={p.onChangeBenchCsv}

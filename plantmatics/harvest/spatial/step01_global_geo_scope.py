@@ -8,6 +8,11 @@ from typing import Any, Dict, Iterable, Mapping, Optional, Sequence, Set, Tuple
 
 from plantmatics.core.runtime.io_utils import safe_finite_float
 from plantmatics.harvest.spatial.coord_hygiene_utils import haversine_distance_m
+from plantmatics.harvest.spatial.geographic_scope_catalog import (
+    normalize_state_province_name,
+    resolve_country_iso2,
+    resolve_geographic_scope_def,
+)
 from plantmatics.harvest.spatial.step01_index_herbariorum import get_global_herbarium_coords
 
 # Broad continental bounding envelopes by ISO 3166-1 alpha-2 country code for hemisphere sign validation
@@ -113,30 +118,101 @@ def validate_global_coordinates(
     return {"lat": lat_f, "lon": lon_f, "georef_qc_status": "valid", "is_rooftop": False, "reason": ""}
 
 
+def is_nomenclatural_type_record(rec: Mapping[str, Any]) -> bool:
+    """Return True when a voucher record represents a nomenclatural Type specimen."""
+    if bool(rec.get("is_type_specimen")):
+        return True
+    raw = str(rec.get("typeStatus") or rec.get("type_status") or "").strip().lower()
+    return bool(raw and raw not in {"none", "not a type", "false", "0", "na", "nan"})
+
+
+def _point_in_boxes(lon_f: float, lat_f: float, boxes: Sequence[Tuple[float, float, float, float]]) -> bool:
+    return any(min_lon <= lon_f <= max_lon and min_lat <= lat_f <= max_lat for min_lon, min_lat, max_lon, max_lat in boxes)
+
+
+def _state_matches(rec_state: str, allowed_states: Set[str]) -> bool:
+    if not rec_state:
+        return False
+    return any(st == rec_state or st in rec_state for st in allowed_states)
+
+
+def _tdwg_matches_country(rec_cc: str, req_tdwg: Set[str]) -> bool:
+    if not rec_cc:
+        return False
+    cand = set(ISO_TO_TDWG_LEVEL3.get(rec_cc, ()))
+    if not cand:
+        return False
+    return bool(cand & req_tdwg)
+
+
 def record_in_global_scope(
     rec: Mapping[str, Any],
     *,
     geographic_scope: str = "global",
     countries: Sequence[str] = (),
+    states_provinces: Sequence[str] = (),
+    tdwg_regions: Sequence[str] = (),
     bbox: Optional[Tuple[float, float, float, float]] = None,
     retain_ungeoreferenced: bool = True,
+    protect_target_types: bool = True,
 ) -> bool:
-    """Return True if a record matches the requested global, country, or bounding-box scope."""
-    scope = str(geographic_scope or "global").strip().lower()
-    if countries:
-        req_cc = {c.strip().upper() for c in countries if c and c.strip()}
-        rec_cc = str(rec.get("countryCode") or "").strip().upper()
-        if rec_cc and rec_cc not in req_cc:
-            return False
+    """Enforce global, continental, biogeographic, country, state, TDWG, and bbox scope.
+
+    Drops records whose coordinates or label country/state fall outside the chosen scope,
+    retains ungeoreferenced historical sheets when their label metadata confirms the scope,
+    and always protects nomenclatural Types of target taxa as morphometric anchors.
+    """
+    scope_def = resolve_geographic_scope_def(geographic_scope)
+    req_cc = {cc for c in countries if (cc := resolve_country_iso2(c))}
+    req_states = {st for s in states_provinces if (st := normalize_state_province_name(s))}
+    req_tdwg = {str(t).strip().upper() for t in tdwg_regions if str(t).strip()}
+    has_scope_filter = bool(scope_def.scope_id != "global" or req_cc or req_states or req_tdwg or bbox is not None)
+
+    is_type = is_nomenclatural_type_record(rec)
+    if protect_target_types and is_type:
+        return True
+
     lat_f = safe_finite_float(rec.get("decimalLatitude"))
     lon_f = safe_finite_float(rec.get("decimalLongitude"))
-    if lat_f is None or lon_f is None:
-        return bool(retain_ungeoreferenced)
+    has_coords = lat_f is not None and lon_f is not None
+
+    if not has_scope_filter:
+        return True if has_coords else bool(retain_ungeoreferenced)
+
+    rec_cc = resolve_country_iso2(rec.get("countryCode")) or resolve_country_iso2(rec.get("country"))
+    rec_state = normalize_state_province_name(rec.get("stateProvince"))
+
+    if req_cc and rec_cc and rec_cc not in req_cc:
+        return False
+    if req_states and rec_state and not _state_matches(rec_state, req_states):
+        return False
+    if req_tdwg and rec_cc and rec_cc in ISO_TO_TDWG_LEVEL3 and not _tdwg_matches_country(rec_cc, req_tdwg):
+        return False
+    if scope_def.countries and rec_cc and rec_cc not in scope_def.countries:
+        return False
+
+    if not has_coords:
+        if not retain_ungeoreferenced:
+            return False
+        if req_states:
+            return _state_matches(rec_state, req_states)
+        if req_cc:
+            return bool(rec_cc and rec_cc in req_cc)
+        if req_tdwg:
+            return _tdwg_matches_country(rec_cc, req_tdwg)
+        if scope_def.states_provinces:
+            return _state_matches(rec_state, set(scope_def.states_provinces))
+        if scope_def.countries:
+            return bool(rec_cc and rec_cc in scope_def.countries)
+        return False
+
     if bbox is not None:
         min_lon, min_lat, max_lon, max_lat = bbox
         if not (min_lat <= lat_f <= max_lat and min_lon <= lon_f <= max_lon):
             return False
-    if scope == "eastern_na" and lon_f < -104.0:
+    if scope_def.lonlat_boxes and not _point_in_boxes(lon_f, lat_f, scope_def.lonlat_boxes):
+        return False
+    if req_states and not rec_state:
         return False
     return True
 
