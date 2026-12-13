@@ -1,8 +1,8 @@
-# Plantmatics 2.0 Packaging and Code Signing Guide
+# Plantmatics 2.0.0 Packaging and Cluster Release Guide
 
-**Scope:** Dual-Flavor Cross-OS Desktop Installers (`Core` + `Air-Gapped Offline`) and `SLURM` HPC Containers | **License:** `MIT`
+**Scope:** Dual-Flavor Cross-OS Desktop Installers (`Core` and `Air-Gapped Offline`) alongside `12` Flagship `.pmplugin` Packs and `SLURM`/PBS HPC Containers | **License:** `MIT`
 
-I structured the Phase 5 distribution pipeline so every Plantmatics 2.0 release ships self-contained runtimes that never collide with a researcher's existing Python or R installation. One canonical asset manifest drives the first-launch GUI Install Wizard and the offline packager alongside the GitHub Actions release matrix.
+I structured the Plantmatics `2.0.0` distribution pipeline so every release ships self-contained runtimes that never collide with a researcher's existing Python or R installation. One canonical asset manifest drives the first-launch GUI Install Wizard and the air-gapped offline packager alongside the GitHub Actions release matrix.
 
 ## 1. Relocatable Runtime (`pixi.toml` and `rattler-build`)
 
@@ -53,9 +53,9 @@ When I prepare a new desktop release, [`plantmatics/packaging_tools/release_publ
 
 Installed desktop apps check the published `latest.json` (or `latest-beta.json` on the Beta channel) from **Settings -> Updates**. The updater downloads packages over resumable HTTP `Range` requests with strict SHA-256 verification and stages verified installers for restart, whereas air-gapped installations disable outbound update checks automatically.
 
-## 5. HPC Cluster Containers (Docker and Apptainer / Singularity)
+## 5. HPC Cluster Batch Scripts and Containers (`SLURM` and `PBS` alongside Docker and Apptainer)
 
-University `SLURM` clusters can run Plantmatics 2.0 headless or serve the FastAPI backend over an SSH tunnel without root privileges:
+University clusters can run Plantmatics `2.0.0` either via ready-to-submit `SLURM` (`.sbatch`) and `PBS/Torque` (`.pbs`) batch scripts exported directly from **Settings -> Compute & HPC** ([`hpc_script_exporter.py`](../plantmatics/core/runtime/hpc_script_exporter.py)), or inside an Apptainer or Docker container over an SSH tunnel without root privileges:
 
 ```bash
 # Build Apptainer image on an HPC login node:
@@ -64,4 +64,8 @@ apptainer build plantmatics.sif packaging/containers/plantmatics.def
 # Launch GPU-enabled remote Studio backend over SSH port forwarding (-L 8765:127.0.0.1:8765):
 apptainer run --nv --bind "$PWD/workspace:/workspace" plantmatics.sif \
   serve-gui --host 127.0.0.1 --port 8765 --db /workspace/plantmatics.sqlite
+
+# Verify the Tracheophyta-12 benchmark and build all 12 flagship .pmplugin and .plantmatics RO-Crate bundles:
+.venv/bin/python -m plantmatics.synthesis.adaptive.tracheophyta12_benchmark \
+  --output-dir dist/tracheophyta12_release --export-artifacts
 ```
