@@ -72,7 +72,12 @@ def format_icn_slip_determination_label(concept: Mapping[str, Any]) -> str:
     nom_act = _nz(concept.get("nomenclatural_action_needed")).lower()
 
     if stage == "Stage_6B_Historical" and is_pub:
-        if ("comb" in nom_act or "new_combination" in nom_act or "ined" in nom_act) and "ined." not in f_nm.lower():
+        needs_comb = (
+            ("requires" in nom_act or "new_combination" in nom_act or "comb_nov" in nom_act or "ined" in nom_act)
+            and "existing" not in nom_act
+            and "available" not in nom_act
+        )
+        if needs_comb and "ined." not in f_nm.lower():
             return f"{f_nm} [comb. nov. ined.]"
         return f_nm
     if stage == "Stage_6A_Untypified":

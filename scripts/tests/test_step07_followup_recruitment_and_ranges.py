@@ -161,15 +161,15 @@ class TestFollowupRecruitmentAndRanges(unittest.TestCase):
         self.assertEqual(
             format_icn_slip_determination_label({
                 "source_stage": "Stage_6B_Historical", "is_published_name": True,
-                "formal_or_provisional_name": "Packera paupercula var. appalachiana", "nomenclatural_action_needed": "None",
+                "formal_or_provisional_name": "Packera paupercula var. savannarum R.R.Kowal", "nomenclatural_action_needed": "Existing_Packera_Comb_Available",
             }),
-            "Packera paupercula var. appalachiana",
+            "Packera paupercula var. savannarum R.R.Kowal",
         )
         self.assertIn(
             "[comb. nov. ined.]",
             format_icn_slip_determination_label({
                 "source_stage": "Stage_6B_Historical", "is_published_name": True,
-                "formal_or_provisional_name": "Packera aurea var. minor", "nomenclatural_action_needed": "New_Combination_Required",
+                "formal_or_provisional_name": "Packera aurea var. minor", "nomenclatural_action_needed": "Requires_Packera_Comb_Nov",
             }),
         )
         self.assertIn(
@@ -242,9 +242,21 @@ class TestFollowupRecruitmentAndRanges(unittest.TestCase):
             self.assertIn(fup_d.resolve(), tgts["followup_ranges"])
 
             # Verify forward-compatible SQLite guard preserves v2 additive vouchers columns & user_version=20270101
+            # and verify _fetch_vhc_maps reads canonical is_nomenclatural_type & filters Forma_Polymorphism
             fwd_db = root / "fwd_20270101.sqlite"
             c_fwd = open_cloned_test_db(fwd_db)
             try:
+                c_fwd.executemany(
+                    "INSERT INTO voucher_historical_concepts "
+                    "(catalogNumber, concept_id, parent_species, assignment_role, authority_tier, is_nomenclatural_type, is_superseded_by_specialist) "
+                    "VALUES (?, ?, ?, ?, ?, ?, 0);",
+                    [
+                        ("VHC_TYPE_1", "packera_aurea__var_a", "Packera aurea", "Candidate_Concept", "Tier_0_Type", 1),
+                        ("VHC_AUT_1", "", "Packera aurea", "Autonym_Control", "Tier_1_Gold", 0),
+                        ("VHC_HOM_1", "", "Packera aurea", "Homotypic_Parent_Type", "Tier_0_Type", 1),
+                        ("VHC_FORMA_1", "packera_aurea__var_a", "Packera aurea", "Forma_Polymorphism", "Tier_0_Type", 1),
+                    ],
+                )
                 c_fwd.execute("ALTER TABLE vouchers ADD COLUMN countryCode TEXT;")
                 c_fwd.execute("PRAGMA user_version = 20270101;")
                 c_fwd.commit()
@@ -258,6 +270,11 @@ class TestFollowupRecruitmentAndRanges(unittest.TestCase):
                 c_reopen.close()
             self.assertEqual(uv_after, 20270101)
             self.assertIn("countryCode", v_cols_after)
+            by_id_db = {c["concept_id"]: c for c in collect_delimited_taxa_concepts(parent_dir=root, db_path=fwd_db)}
+            self.assertIn("VHC_TYPE_1", by_id_db["packera_aurea__var_a"]["type_catalog_numbers"])
+            self.assertNotIn("VHC_FORMA_1", by_id_db["packera_aurea__var_a"]["anchor_catalog_numbers"])
+            self.assertIn("VHC_AUT_1", by_id_db["packera_aurea__var_a"]["post_pub_autonym_catalog_numbers"])
+            self.assertIn("VHC_HOM_1", by_id_db["packera_aurea__var_a"]["post_pub_autonym_catalog_numbers"])
 
     @unittest.skipIf(not rscript_available(), "Warm-R disabled in --fast or Rscript unavailable")
     def test_end_to_end_recruitment_scale_free_gate_parity_sqlite_and_maps(self) -> None:
