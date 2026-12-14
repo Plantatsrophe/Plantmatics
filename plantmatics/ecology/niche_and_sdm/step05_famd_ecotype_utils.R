@@ -126,11 +126,13 @@ discover_sector_stratified_ecotypes <- function(df, macro_df = NULL, num_cols = 
   sec_grp <- ifelse(sec_v %in% disj_secs, sec_v, "Primary_Contiguous_Sector")
   all_secs <- c("Primary_Contiguous_Sector", disj_secs)
   sec_fits <- list(); any_edaph_split <- FALSE
+  has_disj <- length(disj_secs) >= 1L
+  sec_max_k <- if (has_disj) 2L else 3L
   for (si in seq_along(all_secs)) {
     sc <- all_secs[si]; idx_s <- which(sec_grp == sc)
     n_tr_s <- sum(pw$is_train_eligible[idx_s] & !quar_v[idx_s] & !is_nov_v[idx_s], na.rm = TRUE)
-    min_tr_sec <- if (sc == "Primary_Contiguous_Sector") 20L else 40L
-    fit_s <- if (length(idx_s) >= 28L && n_tr_s >= min_tr_sec) discover_spatial_edaphic_mixture(df[idx_s, , drop = FALSE], num_cols = num_cols, max_k = 3L, env_dir = env_dir, seed = as.integer(seed + (si - 1L) * 31L)) else list(accepted = FALSE, k_opt = 1L)
+    min_tr_sec <- if (sc == "Primary_Contiguous_Sector") 20L else 60L
+    fit_s <- if (length(idx_s) >= 28L && n_tr_s >= min_tr_sec) discover_spatial_edaphic_mixture(df[idx_s, , drop = FALSE], num_cols = num_cols, max_k = sec_max_k, env_dir = env_dir, seed = as.integer(seed + (si - 1L) * 31L)) else list(accepted = FALSE, k_opt = 1L)
     if (isTRUE(fit_s$accepted) && fit_s$k_opt >= 2L) any_edaph_split <- TRUE
     sec_fits[[sc]] <- list(idx = idx_s, fit = fit_s)
   }

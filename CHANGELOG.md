@@ -4,6 +4,16 @@ All notable changes to **Plantmatics** follow [Keep a Changelog](https://keepach
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+* **Step 05 Sector-Stratified Stream B Over-Splitting Cap and Post-CV Collapse Synchronization (`2026-12-14`):**
+  * **Per-Sector `max_k` Cap and Disjunct Anchor Splitting Floor (`plantmatics/ecology/niche_and_sdm/step05_famd_ecotype_utils.R`, `tests/step05/test_step05_edaphic_niche.py`):** When verified biological allopatry disjunction sectors exist inside `discover_sector_stratified_ecotypes()`, I capped per-sector `discover_spatial_edaphic_mixture()` calls at `max_k = 2` (down from `3`), so `Primary_Contiguous_Sector` separates genuine azonal outcrops from the zonal matrix without carving off a transitional third partition that pushes multi-sector `K` to `5`. I also raised the disjunct-sector internal splitting threshold from `40` to `60` uncertainty-disk training anchors (`min_tr_sec`), so moderately sampled allopatric disjunctions with fewer than `60` training anchors stay intact as single cohesive regimes (`Ecotype_<k>_<sector>`) and avoid internal sub-cluster splits that fail 5-fold Spatial Block-CV stability.
+  * **Post-CV Collapse Column Synchronization and `fig05d` Grouping Priority (`plantmatics/ecology/niche_and_sdm/05_multimodal_spatial_rf.R`, `plantmatics/figures/eco_geno_plates/step05d_substrate_figures.R`, `tests/step05/test_step05_edaphic_niche.py`):** Inside `05_multimodal_spatial_rf.R`, I updated the intraspecific post-CV collapse guard to reset `stream_b_ecotype_regime` to `analysis_group` alongside `stream_ab_ari = NA_real_` and `ecotype_biological_gate_status = "Unimodal_Single_Regime"`, so CV-rejected cluster labels never leak into exported tables or substrate plates. Inside `step05d_substrate_figures.R`, I aligned `.resolve_05d_groups_and_styles()` to inspect `ecotype_regime` ahead of `analysis_group` and `stream_b_ecotype_regime`, as `step05a_niche_figures.R` uses that same lookup order, so `fig05a` and `fig05c` alongside `fig05d` always resolve identical active regimes. I added Warm-R regression coverage for both invariants inside `test_step05_edaphic_niche.py`.
+
+---
+
 ## [1.0.0] (2026-12-13)
 
 **Plantmatics 1.0.0** is the first public release of the cross-platform desktop studio and seven-stage systematics platform for all vascular plants (`Tracheophyta`). It generalizes the original Eastern North American *Packera* monograph prototype while passing the `Tracheophyta-12` benchmark alongside `391` automated Python and R tests plus `18` live Chrome Playwright E2E checks.

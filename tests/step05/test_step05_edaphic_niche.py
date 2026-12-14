@@ -271,6 +271,77 @@ class TestStep05EdaphicNiche(unittest.TestCase):
               length(unique(f_zi$labels[seq_len(n_out)])) == 1L &&
               length(unique(f_zi$labels[(n_out + 1L):n_zi])) == 1L &&
               !identical(f_zi$labels[1L], f_zi$labels[n_out + 1L])
+            # 5. Sector-stratified Stream B cap (max_k = 2 when disjunct exists; min_tr_sec = 60 keeps n_tr = 44 disjunct intact)
+            set.seed(508L); n_p1 <- 100L; n_p2 <- 100L; n_p3 <- 40L; n_pri <- n_p1 + n_p2 + n_p3; n_dis <- 44L; n_sec <- n_pri + n_dis
+            df_sec <- data.frame(
+              catalogNumber = sprintf("SCB_%03d", seq_len(n_sec)), species_standardized = "Packera dubia",
+              determiner_tier = "Tier_1_Gold", coordinateUncertaintyInMeters = rep(250.0, n_sec),
+              is_centroid_or_inst_coord = FALSE, is_edaphic_eligible_coord = TRUE,
+              biogeographic_sector = c(rep("Continuous_Range", n_pri), rep("Western_South_Central_Plains_Disjunct", n_dis)),
+              latitude = c(rnorm(n_p1, 35.8, 0.45), rnorm(n_p2, 34.6, 0.45), rnorm(n_p3, 35.2, 0.35), rnorm(22L, 33.6, 0.35), rnorm(22L, 34.4, 0.35)),
+              longitude = c(rnorm(n_p1, -76.8, 0.40), rnorm(n_p2, -81.4, 0.45), rnorm(n_p3, -79.1, 0.35), rnorm(22L, -94.2, 0.35), rnorm(22L, -93.3, 0.35)),
+              fine_soil_ph = c(rnorm(n_p1, 4.8, 0.16), rnorm(n_p2, 6.4, 0.16), rnorm(n_p3, 5.6, 0.20), rnorm(22L, 4.7, 0.15), rnorm(22L, 7.2, 0.15)),
+              fine_bedrock_depth_cm = c(rnorm(n_p1, 192.0, 6.0), rnorm(n_p2, 26.0, 6.0), rnorm(n_p3, 110.0, 12.0), rnorm(22L, 185.0, 6.0), rnorm(22L, 30.0, 5.0)),
+              fine_soil_sand = c(rnorm(n_p1, 82.0, 3.0), rnorm(n_p2, 48.0, 3.0), rnorm(n_p3, 65.0, 4.0), rnorm(22L, 78.0, 3.0), rnorm(22L, 26.0, 3.0)),
+              lithic_outcrop_index = c(rnorm(n_p1, 0.04, 0.015), rnorm(n_p2, 0.86, 0.04), rnorm(n_p3, 0.42, 0.05), rnorm(22L, 0.05, 0.02), rnorm(22L, 0.82, 0.04)),
+              fine_soil_cec = c(rnorm(n_p1, 5.2, 0.7), rnorm(n_p2, 14.5, 1.0), rnorm(n_p3, 9.8, 1.0), rnorm(22L, 6.0, 0.8), rnorm(22L, 18.0, 1.0)),
+              sgmc_lithology_class = c(rep("Unconsolidated_Sedimentary", n_p1 + n_p3), rep("Felsic_Granitic_Gneiss", n_p2), rep("Unconsolidated_Sedimentary", n_dis)),
+              stringsAsFactors = FALSE
+            )
+            f_sec <- discover_sector_stratified_ecotypes(df_sec, num_cols = c("fine_soil_ph", "fine_bedrock_depth_cm", "fine_soil_sand", "lithic_outcrop_index", "fine_soil_cec"), seed = 42L)
+            pri_sec_lbls <- unique(stats::na.omit(f_sec$labels[seq_len(n_pri)]))
+            dis_sec_lbls <- unique(stats::na.omit(f_sec$labels[(n_pri + 1L):n_sec]))
+            sec_cap_ok <- isTRUE(f_sec$accepted) && f_sec$k_opt == 3L && length(pri_sec_lbls) <= 2L && length(pri_sec_lbls) == 2L && identical(dis_sec_lbls, "Ecotype_3_Western_South_Central_Plains_Disjunct")
+
+            # 6. Post-CV collapse synchronization (05_multimodal_spatial_rf.R) & fig05d grouping priority (step05d_substrate_figures.R)
+            if (!exists(".resolve_05d_groups_and_styles", mode = "function")) source("plantmatics/figures/eco_geno_plates/step05d_substrate_figures.R")
+            df_p1 <- data.frame(
+              species_standardized = rep("Packera dubia", 20L),
+              ecotype_regime = rep(c("Ecotype_1_A", "Ecotype_2_B"), each = 10L),
+              analysis_group = rep(c("Ecotype_1_A", "Ecotype_2_B"), each = 10L),
+              stream_b_ecotype_regime = rep(c("Ecotype_1_X", "Ecotype_2_Y", "Ecotype_3_Z", "Ecotype_4_W"), each = 5L),
+              stringsAsFactors = FALSE
+            )
+            g_p1 <- .resolve_05d_groups_and_styles(df_p1)
+            set.seed(509L); n_cl <- 35L
+            v_col_csv <- file.path(tmp_r, "col_vouchers.csv"); f_col_csv <- file.path(tmp_r, "col_flags.csv"); s_col_csv <- file.path(tmp_r, "col_sum.csv")
+            df_cl_in <- data.frame(
+              catalogNumber = sprintf("COL_%02d", seq_len(n_cl)), species_standardized = "Packera dubia",
+              determiner_tier = "Tier_1_Gold", regional_group = rep(c("Piedmont", "Southeastern_Plains"), length.out = n_cl),
+              latitude = runif(n_cl, 33.5, 36.5), longitude = runif(n_cl, -82.0, -77.5),
+              coordinateUncertaintyInMeters = rep(200.0, n_cl), doy = rep(120L, n_cl),
+              bio1_temp_mean = rnorm(n_cl, 16.0, 1.0), bio12_precip_annual = rnorm(n_cl, 1250.0, 60.0),
+              fine_soil_ph = rnorm(n_cl, 5.5, 0.4), fine_soil_sand = rnorm(n_cl, 55.0, 8.0),
+              fine_bedrock_depth_cm = rnorm(n_cl, 120.0, 20.0), fine_soil_cec = rnorm(n_cl, 9.0, 1.5),
+              lithic_outcrop_index = runif(n_cl, 0.05, 0.30), sgmc_lithology_class = "Unconsolidated_Sedimentary",
+              stringsAsFactors = FALSE
+            )
+            df_cl_in$decimalLatitude <- df_cl_in$latitude; df_cl_in$decimalLongitude <- df_cl_in$longitude
+            readr::write_csv(df_cl_in, v_col_csv)
+            orig_ds_fn <- run_step05_dual_stream_analysis
+            Sys.setenv(PLANTMATICS_SKIP_SDM_PROJECTION = "1", PLANTMATICS_SKIP_FIGURES = "1")
+            tryCatch({{
+              assign("run_step05_dual_stream_analysis", function(df, ...) {{
+                df <- as.data.frame(df, stringsAsFactors = FALSE); nr <- nrow(df)
+                rej <- rep(paste0("Ecotype_", 1:5, "_Rejected"), length.out = nr)
+                df$analysis_group <- rej; df$ecotype_regime <- rej; df$stream_b_ecotype_regime <- rej
+                df$stream_ab_ari <- rep(0.64, nr); df$ecotype_biological_gate_status <- rep("Pending_Stage6_Organismal_Gate", nr)
+                attr(df, "is_post_selection_ecotype") <- TRUE; attr(df, "ecotype_engine") <- "Clustvarsel_PottsMRF"
+                df
+              }}, envir = .GlobalEnv)
+              suppressMessages(suppressWarnings(main(c("--vouchers", v_col_csv, "--env-dir", e_d1, "--output-flags", f_col_csv, "--output-summary", s_col_csv, "--ssurgo-table", file.path(tmp_r, "col_ss.csv"), "--contingency-table", file.path(tmp_r, "col_ct.csv"), "--pheno-anomalies", file.path(tmp_r, "col_pa.csv"), "--pheno-summary", file.path(tmp_r, "col_ps.csv"), "--permutations", "5", "--n-trees", "15", "--intraspecific-mode", "--demo"))))
+            }}, finally = {{
+              assign("run_step05_dual_stream_analysis", orig_ds_fn, envir = .GlobalEnv)
+              Sys.unsetenv("PLANTMATICS_SKIP_SDM_PROJECTION")
+            }})
+            col_out <- readr::read_csv(f_col_csv, show_col_types = FALSE)
+            g_col <- .resolve_05d_groups_and_styles(col_out)
+            collapse_fig_ok <- identical(sort(g_p1$active), c("Ecotype_1_A", "Ecotype_2_B")) &&
+              nrow(col_out) == n_cl && all(col_out$ecotype_regime == "Packera dubia") &&
+              all(col_out$stream_b_ecotype_regime == col_out$ecotype_regime) &&
+              all(is.na(col_out$stream_ab_ari)) &&
+              all(col_out$ecotype_biological_gate_status == "Unimodal_Single_Regime") &&
+              !any(grepl("^Ecotype_", g_col$active))
             res$famd <- list(
               hv_ok = hv$BC_nd < 0.25 && hv$Sorensen_HV < 0.25 && abs(hv$HV_Beta_Total - (hv$HV_Beta_Repl + hv$HV_Beta_Rich)) < 1e-3 && hv$HV_Beta_Repl > 0.50 && abs(round(ab_hv$BC_nd, 4) - hv$BC_nd) == 0.0 && abs(round(ab_hv$Mahal_D_nd, 3) - hv$Mahal_D_nd) == 0.0,
               az_ok = all(is.na(f_az$labels[59:60])) && f_az$k_opt == 2L && f_az$metrics$spatial_oof_bal_acc >= 0.70 && min(table(f_az$labels)) >= 8L && length(f_az$metrics$cat_predictors) == 0L && f_un$k_opt == 1L && urb_clean$ssurgo_rock_outcrop_pct[1L] == 0.0 && is.na(urb_clean$ssurgo_bedrock_depth_cm[1L]) && !isTRUE(urb_clean$is_rock_outcrop[1L]) && is.na(urb_clean$ssurgo_sand_pct[2L]) && identical(disj_lbl_w, "Western_South_Central_Plains_Disjunct") && is.finite(ens_max_v) && ens_max_v > 0.15 && isTRUE(f_halo$accepted) && f_halo$k_opt == 2L && length(unique(f_halo$labels[1:18])) == 1L && !(unique(f_halo$labels[1:18]) %in% f_halo$labels[73:84]) && identical(unique(r_2km$analysis_group), "Packera serpenticola"),
@@ -278,6 +349,8 @@ class TestStep05EdaphicNiche(unittest.TestCase):
               floor_ok = !isTRUE(f_flr$accepted) && f_flr$k_opt == 1L,
               allopatry_ok = isTRUE(al_pass$is_verified_biological_allopatry) && identical(al_pass$status, "Verified_Biological_Allopatry") && is.finite(al_pass$gap_km) && al_pass$gap_km < 150.0 && isTRUE(al_pass$tg_ok) && isTRUE(al_pass$trough_ok) && !isTRUE(al_hole$is_verified_biological_allopatry) && identical(al_hole$status, "Uncorroborated_Sampling_Gap") && !isTRUE(al_suit$is_verified_biological_allopatry) && identical(al_suit$status, "Continuous_Suitable_Corridor"),
               transb_ok = isTRUE(transb_ok) && isTRUE(zi_outcrop_ok),
+              sec_cap_ok = isTRUE(sec_cap_ok),
+              collapse_fig_ok = isTRUE(collapse_fig_ok),
               lbl_ok = grepl("Warm_Prairie_Loam_Basin", lw) && grepl("Southern_Deep_Sand_Basin", ls) && grepl("MidAtlantic_Coastal_Basin", lm_b) && grepl("SE_Atlantic_Deep_Sand", lds) && !grepl("Basin", lds) && grepl("Silty_Prairie_Plains", lpr) && !("nwi_wetland_system" %in% VALID_CATEGORICAL_ECO_PREDICTORS)
             )
             jsonlite::write_json(res, "{out_json.as_posix()}", auto_unbox = TRUE, na = "null", digits = 10)
@@ -308,7 +381,7 @@ class TestStep05EdaphicNiche(unittest.TestCase):
         sdm, fm = self.data["sdm"], self.data["famd"]
         for k in ("crop_sdm_ok", "mx_ok", "geo_ok"):
             self.assertTrue(bool(sdm[k]), f"SDM/geo check failed: {k}")
-        for k in ("hv_ok", "az_ok", "zero_leak_ok", "floor_ok", "allopatry_ok", "transb_ok", "lbl_ok"):
+        for k in ("hv_ok", "az_ok", "zero_leak_ok", "floor_ok", "allopatry_ok", "transb_ok", "sec_cap_ok", "collapse_fig_ok", "lbl_ok"):
             self.assertTrue(bool(fm[k]), f"Hypervolume/FAMD/label check failed: {k}")
 
 
