@@ -333,9 +333,13 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
   n_iqr <- if (nrow(key_sub) > 0L && "has_non_overlapping_iqr" %in% names(key_sub)) sum(key_sub$has_non_overlapping_iqr %in% TRUE) else 0L
   top_tr <- if (nrow(key_sub) > 0L) paste(utils::head(key_sub$trait_name, 3L), collapse = ";") else ""
 
-  # Ecological, biogeographic, active-anthesis phenological, cytological, & budding-aware genomic streams
+  # Ecological, biogeographic, active-anthesis phenological (with tight locus_classicus Hopkins fallback), & genomic streams
+  df_ph <- df
+  if (exists("impute_locus_classicus_hopkins_doy_r", mode = "function")) {
+    df_ph$hopkins_adjusted_doy <- impute_locus_classicus_hopkins_doy_r(df, idx_c, concept_row)
+  }
   pw_seed <- data.frame(lineage_a = paste0(focal_taxon, " (s.s.)"), lineage_b = rec_var, stringsAsFactors = FALSE)
-  pw_eco <- if (exists("augment_pairwise_niche_and_pheno", mode = "function")) augment_pairwise_niche_and_pheno(df, lin_lbl, pw_seed) else pw_seed
+  pw_eco <- if (exists("augment_pairwise_niche_and_pheno", mode = "function")) augment_pairwise_niche_and_pheno(df_ph, lin_lbl, pw_seed) else pw_seed
   de <- if ("d_edaph" %in% names(pw_eco)) as.numeric(pw_eco$d_edaph[1L]) else NA_real_
   dc <- if ("d_clim" %in% names(pw_eco)) as.numeric(pw_eco$d_clim[1L]) else NA_real_
   gap_k <- if ("min_interlineage_gap_km" %in% names(pw_eco)) as.numeric(pw_eco$min_interlineage_gap_km[1L]) else NA_real_
@@ -370,7 +374,7 @@ evaluate_single_historical_concept_r <- function(df, concept_row, pu_part, focal
     }
   }
 
-  hop_v <- if ("hopkins_adjusted_doy" %in% names(df)) suppressWarnings(as.numeric(df$hopkins_adjusted_doy)) else rep(NA_real_, nrow(df))
+  hop_v <- if ("hopkins_adjusted_doy" %in% names(df_ph)) suppressWarnings(as.numeric(df_ph$hopkins_adjusted_doy)) else rep(NA_real_, nrow(df))
   anth_v <- if ("is_active_anthesis" %in% names(df)) (!is.na(df$is_active_anthesis) & as.logical(df$is_active_anthesis)) else rep(TRUE, nrow(df))
   hop_tr <- ifelse(anth_v[idx_tr], hop_v[idx_tr], NA_real_)
   ph_q <- deme_blocked_perm_test_2group_r(hop_tr, y_tr, blk_tr, is_circular = TRUE, n_perm = 199L, seed = seed)

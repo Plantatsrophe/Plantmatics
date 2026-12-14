@@ -293,19 +293,46 @@ build_concept_pu_partition <- function(df, concept_row, vhc_df, focal_taxon, mor
                          !(cat_v %in% c(names(cand_wt_map), rival_cats, aut_cats)))
     idx_topo <- elig_topo
   }
-  # Pre-GPS label-substrate topotype rescue (0.50 weight; habitat_text_class stays excluded from rank-promotion tests)
-  if (n_phys_sheets < 8L && length(lc_ctys) > 0L && nzchar(lc_sub)) {
+  # Pre-GPS label-substrate & Zahn/Reverse-Jackknife allopatric county topotype rescue
+  if (n_phys_sheets < 8L && length(lc_ctys) > 0L) {
     loc_v <- tolower(if ("locality" %in% names(df)) .nz_infra(df$locality) else rep("", n))
     ht_v <- tolower(if ("habitat_text_class" %in% names(df)) .nz_infra(df$habitat_text_class) else rep("", n))
     txt_all <- paste(loc_v, ht_v)
-    sub_toks <- unique(regmatches(lc_sub, gregexpr("gypsum|serpentin|ultramafic|limestone|dolomite|calcareous|glade|shale|barren|flatrock|granit|cliff|ledge|fen|bog", lc_sub))[[1L]])
-    if (length(sub_toks) > 0L) {
-      sub_pat <- paste(sub_toks, collapse = "|")
-      cty_lbl_hit <- (cty_v %in% lc_ctys) | vapply(loc_v, function(s) any(vapply(lc_ctys, function(cc) grepl(cc, s, fixed = TRUE), logical(1L))), logical(1L))
-      sub_lbl_hit <- grepl(sub_pat, txt_all)
-      idx_label_topo <- which(!geo_ok & cty_lbl_hit & sub_lbl_hit & is_basal_v &
-                                !(seq_len(n) %in% idx_topo) & !(cat_v %in% c(names(cand_wt_map), rival_cats, aut_cats)))
+    cty_lbl_hit <- (cty_v %in% lc_ctys) | vapply(loc_v, function(s) any(vapply(lc_ctys, function(cc) grepl(cc, s, fixed = TRUE), logical(1L))), logical(1L))
+
+    # Build substrate-aligned habitat vocabulary covering lithic, peatland, alluvial/riparian, and savanna concepts
+    sub_pats <- character(0)
+    if (grepl("gypsum|serpentin|ultramafic|limestone|dolomite|calcareous|carbonate|glade|shale|barren|flatrock|granit|cliff|ledge|mafic|amphibolite|traprock", lc_sub)) {
+      sub_pats <- c(sub_pats, "gypsum|serpentin|ultramafic|limestone|dolomite|calcareous|carbonate|glade|shale|barren|flatrock|granit|cliff|ledge|mafic|amphibolite|traprock|bluff|talus|outcrop")
     }
+    if (grepl("fen|bog|mire|peat", lc_sub)) {
+      sub_pats <- c(sub_pats, "fen|bog|mire|peat|seep|calcareous")
+    }
+    if (grepl("alluvi|floodplain|river|bottomland|swamp|marsh|wet_meadow|wetland|riparian|meadow", lc_sub)) {
+      sub_pats <- c(sub_pats, "alluvi|floodplain|river|bottomland|swamp|marsh|seep|creek|stream|slough|hammock|meadow|wet")
+    }
+    if (grepl("savanna|pine|sand|siliciclastic|prairie", lc_sub)) {
+      sub_pats <- c(sub_pats, "savanna|pine|flatwoods|sand|prairie|seep|barren")
+    }
+    sub_lbl_hit <- if (length(sub_pats) > 0L) grepl(paste(unique(sub_pats), collapse = "|"), txt_all) else rep(FALSE, n)
+
+    # Scale-free Zahn + Reverse-Jackknife allopatric locus_classicus county check (zero hardcoded km thresholds)
+    lc_is_allo <- FALSE
+    has_rival_in_lc <- length(rival_cats) > 0L && any((cat_v %in% rival_cats) & (cty_v %in% lc_ctys))
+    if (!has_rival_in_lc && exists("is_zahn_rjk_allopatric_group_r", mode = "function")) {
+      lc_geo_grp <- unique(c(idx_phys[geo_ok[idx_phys]], idx_topo[geo_ok[idx_topo]]))
+      ext_geo_all <- which(geo_ok & !(cty_v %in% lc_ctys) & !(cat_v %in% c(names(cand_wt_map), cat_v[idx_topo])))
+      if (length(lc_geo_grp) >= 1L && length(ext_geo_all) >= 4L) {
+        lc_is_allo <- isTRUE(is_zahn_rjk_allopatric_group_r(lat_v, lon_v, geo_ok, lc_geo_grp, ext_geo_all)$is_allopatric)
+      } else if (is.finite(lc_lat) && is.finite(lc_lon) && length(ext_geo_all) >= 4L) {
+        lc_is_allo <- isTRUE(is_zahn_rjk_allopatric_group_r(
+          c(lat_v, lc_lat), c(lon_v, lc_lon), c(geo_ok, TRUE), n + 1L, ext_geo_all
+        )$is_allopatric)
+      }
+    }
+
+    idx_label_topo <- which(!geo_ok & cty_lbl_hit & (sub_lbl_hit | lc_is_allo) & is_basal_v &
+                              !(seq_len(n) %in% idx_topo) & !(cat_v %in% c(names(cand_wt_map), rival_cats, aut_cats)))
   }
 
   idx_cand <- c(idx_phys, idx_topo, idx_label_topo)

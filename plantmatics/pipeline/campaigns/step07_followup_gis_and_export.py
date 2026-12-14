@@ -74,7 +74,7 @@ def format_icn_slip_determination_label(concept: Mapping[str, Any]) -> str:
     is_pub = _is_truthy(concept.get("is_published_name"))
     nom_act = _nz(concept.get("nomenclatural_action_needed")).lower()
 
-    if stage == "Stage_6B_Historical" and is_pub:
+    if stage in {"Stage_6B_Historical", "Phase_C2_Historical_Priority"} and is_pub:
         needs_comb = (
             ("requires" in nom_act or "new_combination" in nom_act or "comb_nov" in nom_act or "ined" in nom_act)
             and "existing" not in nom_act
@@ -169,7 +169,7 @@ def _evaluate_one_concept_iucn_and_geo(
             states.append(st)
         if st and ct:
             counties.append(f"{st}:{ct}")
-    n_county_only = sum(1 for r in hi_rows if _nz(r.get("spatial_gate_status")) in {"Ungeoreferenced_Anchor_County", "Ungeoreferenced_County_Only"})
+    n_county_only = sum(1 for r in hi_rows if _nz(r.get("spatial_gate_status")) in {"Ungeoreferenced_Anchor_County", "Ungeoreferenced_County_Only", "Allopatric_Anchor_County_Verified"})
 
     # Build RFC 7946 GeoJSON features (Points + EOO hull + AOO grid)
     features: List[Dict[str, Any]] = []
@@ -370,7 +370,7 @@ def export_keys_slips_and_report(
     eff_orcid = _nz(determiner_orcid)
     eff_orcid_uri = (f"https://orcid.org/{eff_orcid}" if eff_orcid and not eff_orcid.startswith("http") else eff_orcid)
     eff_hdr = _nz(herbarium_header) or "UNIVERSITY OF NORTH CAROLINA HERBARIUM (NCU) | ANNOTATION SLIP"
-    relabel_stages = {"Phase_C2_Novel", "Stage_6A_Untypified"}
+    relabel_stages = {"Phase_C2_Novel", "Phase_C2_Historical_Priority", "Stage_6A_Untypified"}
     relabel_verdicts = {
         "Resurrect_as_Distinct_Species", "Elevate_to_Distinct_Species",
         "Resurrect_as_Valid_Variety", "Recognize_Valid_Variety",
@@ -419,7 +419,7 @@ def export_keys_slips_and_report(
             if not cn or cn in seen_slip_cats:
                 continue
             mr = master_by_cat.get(cn, {})
-            if _is_truthy(mr.get("is_type_specimen")) and s_st != "Stage_6B_Historical":
+            if _is_truthy(mr.get("is_type_specimen")) and s_st not in {"Stage_6B_Historical", "Phase_C2_Historical_Priority"}:
                 continue
             seen_slip_cats.add(cn)
             inst_a = _nz(mr.get("institutionCode"))

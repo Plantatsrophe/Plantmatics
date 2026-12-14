@@ -24,6 +24,11 @@ if (!exists("adjudicate_evolutionary_mode_rank_r", mode = "function")) {
     if (!is.na(.as_p) && nzchar(.as_p) && file.exists(.as_p)) { source(.as_p); break }
   }
 }
+if (!exists("grow_gabriel_codeme_siblings_r", mode = "function")) {
+  for (.nb_p in c("plantmatics/synthesis/discovery/step07_novel_historical_bridge.R", file.path(dirname(c(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)), unlist(lapply(sys.frames(), function(fr) fr$ofile)))), "step07_novel_historical_bridge.R"))) {
+    if (!is.na(.nb_p) && nzchar(.nb_p) && file.exists(.nb_p)) { source(.nb_p); break }
+  }
+}
 
 evaluate_novel_entity_consensus <- function(
   df,
@@ -44,7 +49,9 @@ evaluate_novel_entity_consensus <- function(
   iucn_df = NULL,
   single_locus_df = NULL,
   popgen_fst_df = NULL,
-  ssr_df = NULL
+  ssr_df = NULL,
+  historical_concepts_df = NULL,
+  vhc_df = NULL
 ) {
   if (is.null(df) || !is.data.frame(df) || nrow(df) == 0L) return(list(entity_summary = data.frame(), voucher_details = data.frame()))
   df <- as.data.frame(df, stringsAsFactors = FALSE); n <- nrow(df)
@@ -189,8 +196,28 @@ evaluate_novel_entity_consensus <- function(
     )
     geno_caveat <- paste(cav_parts, collapse = "; ")
 
-    scale_ok_e <- resolve_scale_calibrated_flag_r(df, er, manifest = manifest, scale_calibrated_mm = scale_calibrated_mm)
-    m_extra <- .eval_morph_dist_and_intermediacy(df, ref_idx, er_m, sister_eff, df$sympatric_congeners[er], ref_pre = ref_pre_m)
+    # Pillar 4: Scale-free Gabriel-Graph co-deme consolidation and parent reference de-contamination
+    pre_hc <- if (exists("match_novel_entity_to_historical_synonym_r", mode = "function") && is.data.frame(historical_concepts_df) && nrow(historical_concepts_df) > 0L && nzchar(sister_eff)) {
+      match_novel_entity_to_historical_synonym_r(df, er, ref_idx, sister_eff, "Recommended_Infraspecific_Variety", hist_concepts_df = historical_concepts_df, vhc_df = vhc_df, complex_peers_df = complex_peers_df)
+    } else list(matched = FALSE, concept_id = "")
+    codeme_res <- if (exists("grow_gabriel_codeme_siblings_r", mode = "function") && nzchar(sister_eff)) {
+      grow_gabriel_codeme_siblings_r(df, er, ref_idx, sister_eff, vhc_df = vhc_df, matched_cid = if (isTRUE(pre_hc$matched)) pre_hc$concept_id else "")
+    } else list(aug_idx = er, sibling_idx = integer(0), ref_idx_clean = ref_idx, is_allopatric_pocket = FALSE, n_gabriel_edges = 0L)
+    er_aug <- codeme_res$aug_idx
+    sib_idx <- codeme_res$sibling_idx
+    ref_idx_e <- codeme_res$ref_idx_clean
+    sib_cats <- if (length(sib_idx) > 0L) sort(unique(.ne_chr(df, "catalogNumber", n)[sib_idx])) else character(0)
+    er_m_aug <- if (length(sib_idx) > 0L && exists("filter_novel_entity_primary_morph_rows_r", mode = "function")) filter_novel_entity_primary_morph_rows_r(df, er_aug) else er_m
+    if (length(er_m_aug) == 0L) er_m_aug <- er_m
+
+    df_e <- df
+    if (length(sib_idx) > 0L && isTRUE(pre_hc$matched) && is.data.frame(historical_concepts_df) && exists("impute_locus_classicus_hopkins_doy_r", mode = "function")) {
+      hc_r_i <- which(.nhb_nz(historical_concepts_df$concept_id) == pre_hc$concept_id)[1L]
+      if (!is.na(hc_r_i)) df_e$hopkins_adjusted_doy <- impute_locus_classicus_hopkins_doy_r(df_e, er_aug, historical_concepts_df[hc_r_i, , drop = FALSE])
+    }
+
+    scale_ok_e <- resolve_scale_calibrated_flag_r(df_e, er_aug, manifest = manifest, scale_calibrated_mm = scale_calibrated_mm)
+    m_extra <- .eval_morph_dist_and_intermediacy(df_e, ref_idx_e, er_m_aug, sister_eff, df$sympatric_congeners[er], ref_pre = if (length(sib_idx) > 0L) NULL else ref_pre_m)
     if (!isTRUE(scale_ok_e)) m_extra$size_z_vs_sister <- NA_real_
     min_osr_p <- if (any(is.finite(osr_p_v))) min(osr_p_v[is.finite(osr_p_v)]) else NA_real_
     med_d2 <- if (any(is.finite(min_d2_v))) stats::median(min_d2_v[is.finite(min_d2_v)]) else NA_real_
@@ -199,7 +226,7 @@ evaluate_novel_entity_consensus <- function(
     s1_morph <- if (!has_morph) "MISSING" else if (identical(cps_agg, "NONE") || (is.finite(min_osr_p) && min_osr_p < 0.05) || (sz_div && is.finite(m_extra$morph_D_vs_sister) && m_extra$morph_D_vs_sister >= 1.40) || (is.finite(med_d2) && med_d2 > stats::qchisq(0.95, df = med_df) && (!is.finite(m_extra$morph_D_vs_sister) || m_extra$morph_D_vs_sister >= 1.5))) "DIVERGENT" else if ((is.finite(min_osr_p) && min_osr_p < 0.15) || (is.finite(m_extra$morph_D_vs_sister) && m_extra$morph_D_vs_sister >= 1.0) || (isTRUE(scale_ok_e) && is.finite(m_extra$size_z_vs_sister) && abs(m_extra$size_z_vs_sister) >= 1.65)) "PARTIAL" else "NESTED"
     morph_tier <- if (s1_morph != "MISSING") (if (identical(eff_bauplan, "herb_rosette_cauline")) "PRIMARY_BASAL_ROSETTE" else paste0("PRIMARY_", toupper(eff_bauplan))) else "MISSING"
     if (s1_morph == "MISSING" && exists("eval_secondary_organ_novel_morph_r", mode = "function")) {
-      sec_m <- eval_secondary_organ_novel_morph_r(df, ref_idx, er, sister_taxon = sister_eff)
+      sec_m <- eval_secondary_organ_novel_morph_r(df_e, ref_idx_e, er_aug, sister_taxon = sister_eff)
       if (isTRUE(sec_m$has_secondary_morph)) {
         s1_morph <- sec_m$sec_status
         morph_tier <- "SECONDARY_ORGAN_ONLY"
@@ -211,16 +238,16 @@ evaluate_novel_entity_consensus <- function(
       }
     }
     pm_res <- eval_polymorphic_morph_stream_r(
-      df, ref_idx, er_m, sister_eff, s1_morph, morph_tier, m_extra,
+      df_e, ref_idx_e, er_m_aug, sister_eff, s1_morph, morph_tier, m_extra,
       scale_calibrated_mm = scale_ok_e, gpa_df = gpa_df, famd_df = famd_df, cats_e = cats_e, eid = eid
     )
     s1_morph <- pm_res$s1_morph; morph_tier <- pm_res$morph_tier
     m_extra$size_z_vs_sister <- pm_res$size_z_vs_sister; m_extra$morph_D_vs_sister <- pm_res$morph_D_vs_sister
 
-    niche_e <- evaluate_novel_entity_niche_contrasts(df, ref_idx, er, sister_taxon = sister_eff, morph_nearest_taxon = morph_near)
+    niche_e <- evaluate_novel_entity_niche_contrasts(df_e, ref_idx_e, er_aug, sister_taxon = sister_eff, morph_nearest_taxon = morph_near)
     if (!nzchar(sister_eff) && nzchar(niche_e$nearest_eco_congener)) sister_eff <- niche_e$nearest_eco_congener
     var_match <- if (exists("eval_two_tier_stage6b_variety_match_r", mode = "function")) {
-      eval_two_tier_stage6b_variety_match_r(df, ref_idx, er_m, sister_eff, cps_agg = cps_agg, ref_pre = ref_pre_m, var_pre = var_pre_m)
+      eval_two_tier_stage6b_variety_match_r(df_e, ref_idx_e, er_m_aug, sister_eff, cps_agg = cps_agg, ref_pre = ref_pre_m, var_pre = var_pre_m)
     } else list(local_complex_conformal_set = NA_character_, matched_confirmed_variety = "", matched_variety_morph_D = NA_real_, matched_variety_edaphic_z = NA_real_)
     ez_s <- niche_e$edaphic_z_vs_sister; cz_s <- niche_e$clim_z_vs_sister
     s2_eco <- if (!is.finite(ez_s) && !is.finite(niche_e$min_congener_edaphic_z)) "MISSING" else if ((is.finite(ez_s) && ez_s > 2.5) || (isTRUE(niche_e$substrate_shift_flag) && is.finite(ez_s) && ez_s > 1.8)) "DIVERGENT" else if ((is.finite(ez_s) && ez_s > 1.5) || (is.finite(cz_s) && cz_s > 2.0) || isTRUE(niche_e$substrate_shift_flag)) "PARTIAL" else "NESTED"
@@ -265,6 +292,9 @@ evaluate_novel_entity_consensus <- function(
     sec_uncorrob <- identical(morph_tier, "SECONDARY_ORGAN_ONLY") && s4_geno == "MISSING" && (s1_morph %in% c("DIVERGENT", "PARTIAL")) && (sum(stream_vec[-1L] %in% c("DIVERGENT", "PARTIAL")) == 0L)
     matched_var <- if (!is.null(var_match$matched_confirmed_variety)) as.character(var_match$matched_confirmed_variety) else ""
     matches_s6b_var <- nzchar(matched_var) && !is_allo_4x && !is_contemp_hyb && !is_sterile_3x && s4_geno != "DIVERGENT" && s5_cyto != "DIVERGENT"
+    multi_part_var <- (n_div == 0L) && (n_part >= 3L) && (s1_morph == "PARTIAL") &&
+      ((s2_eco == "PARTIAL") || (s3_pheno == "PARTIAL")) && (s4_geno != "NESTED") && !is_contemp_hyb &&
+      ((s4_geno == "PARTIAL" && isTRUE(open_rej_g)) || (!has_geno && s2_eco == "PARTIAL" && s3_pheno == "PARTIAL"))
     adj_res <- adjudicate_evolutionary_mode_rank_r(
       evo_mode = eff_evo_mode, target_genus = eff_genus, eid = eid, target_parent = target_parent,
       s1_morph = s1_morph, s2_eco = s2_eco, s3_pheno = s3_pheno, s4_geno = s4_geno, s5_cyto = s5_cyto,
@@ -272,9 +302,20 @@ evaluate_novel_entity_consensus <- function(
       is_allo_4x = is_allo_4x, is_contemp_hyb = is_contemp_hyb, is_sterile_3x = is_sterile_3x,
       matches_s6b_var = matches_s6b_var, matched_var = matched_var, sec_uncorrob = sec_uncorrob,
       ref_absent_in_vcf = ref_absent_in_vcf, single_locus_capped = sl_capped,
-      ent_pl = ent_pl, ent_pl_lbl = ent_pl_lbl, g_p1_e = g_p1_e, g_p2_e = g_p2_e, g_q12_e = g_q12_e, g_fb_e = g_fb_e
+      ent_pl = ent_pl, ent_pl_lbl = ent_pl_lbl, g_p1_e = g_p1_e, g_p2_e = g_p2_e, g_q12_e = g_q12_e, g_fb_e = g_fb_e,
+      multi_part_var = multi_part_var
     )
     rec_rank <- adj_res$rec_rank; rec_label <- adj_res$rec_label; target_parent <- adj_res$target_parent
+
+    # Pillar 3: ICN Art. 11.2 Auto-Adoption of Validly Published Historical Priority Basionyms
+    hc_hit <- if (exists("match_novel_entity_to_historical_synonym_r", mode = "function") && is.data.frame(historical_concepts_df) && nrow(historical_concepts_df) > 0L) {
+      match_novel_entity_to_historical_synonym_r(df_e, er_aug, ref_idx_e, target_parent, rec_rank, hist_concepts_df = historical_concepts_df, vhc_df = vhc_df, complex_peers_df = complex_peers_df)
+    } else list(matched = FALSE, concept_id = "", basionym_name = "", recommended_packera_comb = "", nomenclatural_action_needed = "", match_tier = "", upgraded_rank = rec_rank)
+    if (isTRUE(hc_hit$matched)) {
+      rec_rank <- hc_hit$upgraded_rank
+      yr_tag <- if (is.finite(hc_hit$publication_year)) sprintf(" (%d)", as.integer(hc_hit$publication_year)) else ""
+      rec_label <- sprintf("Resurrect %s [%s; basionym: %s%s]", hc_hit$recommended_packera_comb, eid, hc_hit$basionym_name, yr_tag)
+    }
     todo_str <- build_bauplan_followup_checklist_r(
       bauplan_id = eff_bauplan, s1_morph = s1_morph, morph_tier = morph_tier, s3_pheno = s3_pheno,
       s4_geno = s4_geno, s5_cyto = s5_cyto, single_locus_capped = sl_capped, scale_calibrated_mm = scale_ok_e,
@@ -282,8 +323,10 @@ evaluate_novel_entity_consensus <- function(
       ent_pl = ent_pl, sym_flag_e = sym_flag_e, sym_cong_e = sym_cong_e, sym_nov_e = sym_nov_e
     )
 
-    data.frame(
-      novel_entity_id = eid, n_vouchers = length(cats_e), catalog_numbers = paste(cats_e, collapse = ";"),
+    sum_row <- data.frame(
+      novel_entity_id = eid, n_vouchers = length(cats_e), n_seed_vouchers = length(cats_e),
+      n_codeme_augmented_vouchers = length(sib_cats), codeme_recruited_catalogs = paste(sib_cats, collapse = ";"),
+      catalog_numbers = paste(cats_e, collapse = ";"),
       voucher_record_numbers = rec_nums_str,
       states_counties = paste(sort(unique(paste(.ne_chr(df, "stateProvince", n)[er], .ne_chr(df, "county", n)[er], sep = ": "))), collapse = "; "),
       decimalLatitude = round(stats::median(.ne_num(df, c("decimalLatitude", "latitude"), n)[er], na.rm = TRUE), 5),
@@ -295,6 +338,11 @@ evaluate_novel_entity_consensus <- function(
       n_evaluable_streams = as.integer(n_eval), consensus_fraction = sprintf("%d/%d", as.integer(n_div), as.integer(n_eval)),
       missing_streams_list = miss_list,
       recommended_rank = rec_rank, recommended_label = rec_label,
+      matched_historical_concept_id = if (isTRUE(hc_hit$matched)) hc_hit$concept_id else "",
+      matched_historical_basionym = if (isTRUE(hc_hit$matched)) hc_hit$basionym_name else "",
+      recommended_packera_comb = if (isTRUE(hc_hit$matched)) hc_hit$recommended_packera_comb else "",
+      nomenclatural_action_needed = if (isTRUE(hc_hit$matched)) hc_hit$nomenclatural_action_needed else "",
+      historical_priority_match_tier = if (isTRUE(hc_hit$matched)) hc_hit$match_tier else "",
       morph_evidence_tier = morph_tier,
       morph_nearest_taxon = morph_near, conformal_prediction_set = cps_agg,
       local_complex_conformal_set = var_match$local_complex_conformal_set,
@@ -320,10 +368,23 @@ evaluate_novel_entity_consensus <- function(
       follow_up_checklist = todo_str,
       stringsAsFactors = FALSE
     )
+    list(sum_row = sum_row, sib_idx = sib_idx, eid = eid)
   }
   nw_ne <- if (length(uniq_eids) >= 2L && exists("plantmatics_par_lapply", mode = "function") && exists("resolve_plantmatics_workers", mode = "function")) resolve_plantmatics_workers(64L, length(uniq_eids)) else 1L
-  ent_df <- do.call(rbind, if (nw_ne > 1L) plantmatics_par_lapply(uniq_eids, eval_eid, mc.cores = nw_ne) else lapply(uniq_eids, eval_eid))
+  eval_outs <- if (nw_ne > 1L) plantmatics_par_lapply(uniq_eids, eval_eid, mc.cores = nw_ne) else lapply(uniq_eids, eval_eid)
+  ent_df <- do.call(rbind, lapply(eval_outs, `[[`, "sum_row"))
   nov_v_df <- df[nov_idx, , drop = FALSE]
+  nov_v_df$membership_role <- rep("Seed_Query_Voucher", nrow(nov_v_df))
+  sib_frames <- list()
+  for (eo in eval_outs) {
+    if (length(eo$sib_idx) > 0L) {
+      sf <- df[eo$sib_idx, , drop = FALSE]
+      sf$novel_entity_id <- rep(eo$eid, nrow(sf))
+      sf$membership_role <- rep("CoDeme_Corroborated_Sibling", nrow(sf))
+      sib_frames[[length(sib_frames) + 1L]] <- sf
+    }
+  }
+  sib_df <- if (length(sib_frames) > 0L) do.call(rbind, sib_frames) else nov_v_df[0L, , drop = FALSE]
   if ("catalogNumber" %in% names(nov_v_df) && nrow(nov_v_df) > 1L) {
     pid_n <- if ("plant_individual_id" %in% names(nov_v_df)) suppressWarnings(as.integer(nov_v_df$plant_individual_id)) else rep(0L, nrow(nov_v_df))
     has_osr <- if ("open_set_novelty_p" %in% names(nov_v_df)) is.finite(suppressWarnings(as.numeric(nov_v_df$open_set_novelty_p))) else rep(FALSE, nrow(nov_v_df))
@@ -335,5 +396,5 @@ evaluate_novel_entity_consensus <- function(
   nov_v_df$target_parent_or_sister <- ent_df$target_parent_or_sister[m_idx]
   nov_v_df$consensus_fraction <- ent_df$consensus_fraction[m_idx]
   nov_v_df$candidate_type_note <- ent_df$candidate_type_note[m_idx]
-  list(entity_summary = ent_df, voucher_details = nov_v_df)
+  list(entity_summary = ent_df, voucher_details = nov_v_df, codeme_siblings = sib_df)
 }

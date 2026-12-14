@@ -15,6 +15,11 @@ from plantmatics.harvest.authority.step01_concept_authority_utils import (
     _clean_str,
     _parse_year_token,
 )
+from plantmatics.harvest.authority.step01_historical_slip_parser import (
+    extract_event_concept_matches,
+    parse_verbatim_history_events,
+    propagate_exsiccatae_historical_links,
+)
 
 # Orthographic masculine/feminine & spelling harmonization to canonical Packera varietal epithet.
 EPITHET_CANONICAL_MAP: Dict[str, str] = {
@@ -160,15 +165,28 @@ def score_determiner_snippet_tier(det_text: str, fallback_tier: str = "") -> Tup
 
 def _compile_concept_matchers(
     concepts_for_species: Sequence[Mapping[str, Any]],
-) -> List[Tuple[Mapping[str, Any], Set[str], Set[Tuple[str, str]]]]:
-    """Pre-extract lowercase epithet variants and `(genus_lower, sp_lower)` basionym pairs per concept."""
-    compiled: List[Tuple[Mapping[str, Any], Set[str], Set[Tuple[str, str]]]] = []
+) -> List[Tuple[Mapping[str, Any], Set[str], Set[Tuple[str, str]], str]]:
+    """Pre-extract rank-disambiguated epithet variants and `(genus_lower, sp_lower)` basionym pairs per concept."""
+    infra_norm_eps: Set[str] = set()
     for row in concepts_for_species:
+        orig_rk = _clean_str(row.get("original_rank")).lower() or "var."
         ek = _clean_str(row.get("epithet_key")).lower()
-        ep_set: Set[str] = {ek} if ek else set()
-        for k_raw, k_norm in EPITHET_CANONICAL_MAP.items():
-            if k_norm == ek:
-                ep_set.add(k_raw)
+        if ek and orig_rk in {"var.", "subsp."}:
+            infra_norm_eps.add(normalize_concept_epithet(ek))
+
+    compiled: List[Tuple[Mapping[str, Any], Set[str], Set[Tuple[str, str]], str]] = []
+    for row in concepts_for_species:
+        orig_rk = _clean_str(row.get("original_rank")).lower() or "var."
+        ek = _clean_str(row.get("epithet_key")).lower()
+        ek_base = ek.split("_")[0] if "_" in ek else ek
+        ek_norm = normalize_concept_epithet(ek_base)
+        allow_infra_ek = (orig_rk != "species_basionym") or (ek_norm not in infra_norm_eps)
+        ep_set: Set[str] = set()
+        if ek and allow_infra_ek:
+            ep_set.add(ek)
+            for k_raw, k_norm in EPITHET_CANONICAL_MAP.items():
+                if k_norm == ek:
+                    ep_set.add(k_raw)
         bas_set: Set[Tuple[str, str]] = set()
         syns_raw = _clean_str(row.get("synonyms_json"))
         syn_list: List[str] = []
@@ -188,14 +206,14 @@ def _compile_concept_matchers(
             m_bin = _BINOM_RE.search(syn)
             if m_bin:
                 bas_set.add((m_bin.group(1).lower(), m_bin.group(2).lower()))
-        compiled.append((row, ep_set, bas_set))
+        compiled.append((row, ep_set, bas_set, orig_rk))
     return compiled
 
 
 def _match_text_to_concept_or_autonym(
     raw_text: str,
     parent_species: str,
-    compiled_concepts: Sequence[Tuple[Mapping[str, Any], Set[str], Set[Tuple[str, str]]]],
+    compiled_concepts: Sequence[Tuple[Mapping[str, Any], Set[str], Set[Tuple[str, str]], str]],
 ) -> Optional[Tuple[str, str, str]]:
     """Return `(concept_id, canonical_concept, role)` if `raw_text` names a registered concept or explicit autonym."""
     txt = _clean_str(raw_text)
@@ -216,7 +234,9 @@ def _match_text_to_concept_or_autonym(
                 "Autonym_Control",
             )
         iep_norm = normalize_concept_epithet(iep)
-        for c_row, ep_set, _ in compiled_concepts:
+        # Prefer explicit infraspecific rank concepts over species basionyms when homonymous epithets exist
+        ordered = sorted(compiled_concepts, key=lambda x: 0 if x[3] in {"var.", "subsp.", "f."} else 1)
+        for c_row, ep_set, _, _ in ordered:
             if iep in ep_set or iep_norm in ep_set:
                 return (
                     str(c_row["concept_id"]),
@@ -232,7 +252,7 @@ def _match_text_to_concept_or_autonym(
         pair_str = f"{g_low} {sp_low}"
         if pair_str in excl or pair_str == parent_species.lower():
             continue
-        for c_row, _, bas_set in compiled_concepts:
+        for c_row, _, bas_set, _ in compiled_concepts:
             if (g_low, sp_low) in bas_set or any(sp_low == b_sp for _, b_sp in bas_set):
                 return (
                     str(c_row["concept_id"]),
@@ -273,25 +293,20 @@ def extract_voucher_historical_concept_links(
         v_yr = _parse_year_token(v.get("identification_year") or v.get("date_identified_raw"))
 
         events: List[Tuple[int, str, str, float, str, str, str, str]] = []
-        # 1. Structured history entries from SERNEC or semicolon-delimited verbatim_identification_history
+        # 1. Structured history entries from SERNEC or full-pipe semicolon-delimited verbatim_identification_history
         hist_struct = list((sernec_history_by_cat or {}).get(cat) or [])
         if not hist_struct and _clean_str(v.get("verbatim_identification_history")):
-            for chunk in _clean_str(v.get("verbatim_identification_history")).split(";"):
-                parts = [p.strip() for p in chunk.split("|") if p.strip()]
-                sci_p = parts[0] if parts else ""
-                det_p = next((p[4:].strip() for p in parts[1:] if p.lower().startswith("det.")), "")
-                yr_p = next((p for p in parts[1:] if _parse_year_token(p) is not None), "")
-                hist_struct.append({"scientificName": sci_p, "identifiedBy": det_p, "dateIdentified": yr_p})
+            hist_struct = parse_verbatim_history_events(_clean_str(v.get("verbatim_identification_history")))
 
-        for idx, h in enumerate(hist_struct):
-            sci_h = _clean_str(h.get("scientificName"))
-            det_h = _clean_str(h.get("identifiedBy"))
-            yr_h = _parse_year_token(h.get("dateIdentified")) or (1800 + idx)
-            hit = _match_text_to_concept_or_autonym(sci_h, parent, compiled)
-            if hit is not None:
-                cid, canon, role = hit
-                tier_h, wt_h = score_determiner_snippet_tier(det_h)
-                events.append((yr_h, cid, canon, wt_h, tier_h, sci_h, "Historical_Annotation_Slip", role))
+        events.extend(
+            extract_event_concept_matches(
+                hist_struct,
+                parent,
+                compiled,
+                _match_text_to_concept_or_autonym,
+                score_determiner_snippet_tier,
+            )
+        )
 
         # 2. Primary voucher fields (`typified_basionym`, `verbatim_taxon_concept`, `species_raw`, `infraspecific_taxon`)
         primary_probes: List[Tuple[str, str]] = []
@@ -400,7 +415,7 @@ def extract_voucher_historical_concept_links(
             if rec_k["is_nomenclatural_type"] == 1 and rec_k["assignment_role"] != "Autonym_Control":
                 type_cats_by_cid.setdefault(cid_k, []).append(cat)
 
-    return out_rows, {k: sorted(set(v)) for k, v in type_cats_by_cid.items()}
+    return propagate_exsiccatae_historical_links(vouchers_rows, out_rows, type_cats_by_cid)
 
 
 __all__ = (

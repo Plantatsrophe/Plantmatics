@@ -91,6 +91,7 @@ def _load_master_and_zero_drop_novel_vouchers(
     run_id = resolve_canonical_run_id(run_dir=source_dir, workspace_root=workspace_root)
     uq_map = load_user_query_vouchers(workspace_root)
     master_df, cyto_sum_df, geno_samp_df = pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
+    hist_c_df, vhc_df = pd.DataFrame(), pd.DataFrame()
     emp_cyto_by_cat: Dict[str, int] = {}
 
     if db_path.is_file():
@@ -109,6 +110,10 @@ def _load_master_and_zero_drop_novel_vouchers(
                         emp_cyto_by_cat[str(cat_c).strip().upper()] = int(pl_c)
             if "genomic_samples" in tbls:
                 geno_samp_df = pd.read_sql_query("SELECT * FROM genomic_samples", conn)
+            if "historical_infraspecific_concepts" in tbls:
+                hist_c_df = pd.read_sql_query("SELECT * FROM historical_infraspecific_concepts", conn)
+            if "voucher_historical_concepts" in tbls:
+                vhc_df = pd.read_sql_query("SELECT * FROM voucher_historical_concepts WHERE COALESCE(is_superseded_by_specialist, 0) = 0", conn)
             # Zero-drop recovery: append any Putative_Novel_Query voucher in Tier A `vouchers` missing from `master_df`
             if "vouchers" in tbls:
                 nov_v = pd.read_sql_query(
@@ -222,7 +227,7 @@ def _load_master_and_zero_drop_novel_vouchers(
     master_df = _merge_promoted_orphan_demes(master_df, orphan_vouchers_csv)
     master_df = assign_novel_entity_ids(master_df, workspace_root=workspace_root, user_q_map=uq_map)
     master_df = detect_sympatric_novel_context(master_df, max_km=5.0, genomic_samples=geno_samp_df.to_dict(orient="records") if not geno_samp_df.empty else None, workspace_root=workspace_root, user_q_map=uq_map)
-    return {"master_df": master_df, "cyto_sum_df": cyto_sum_df, "geno_samp_df": geno_samp_df}
+    return {"master_df": master_df, "cyto_sum_df": cyto_sum_df, "geno_samp_df": geno_samp_df, "hist_c_df": hist_c_df, "vhc_df": vhc_df}
 
 
 def _ensure_per_entity_gdi_table(
@@ -374,11 +379,12 @@ def run_novel_taxa_evaluation(
     s6b_df, comp_df = _collect_stage6b_varieties_and_complexes(parent_dir, src_dir)
     master_csv, cyto_csv, geno_csv = tmp_dir / "master_with_novel.csv", tmp_dir / "taxon_cytology_summary.csv", tmp_dir / "genomic_samples.csv"
     s6b_csv, comp_csv = tmp_dir / "stage6b_varieties.csv", tmp_dir / "complex_peers.csv"
+    hc_csv, vhc_csv = tmp_dir / "historical_concepts.csv", tmp_dir / "voucher_historical_concepts.csv"
     loaded["master_df"].to_csv(master_csv, index=False)
     loaded["cyto_sum_df"].to_csv(cyto_csv, index=False)
     loaded["geno_samp_df"].to_csv(geno_csv, index=False)
-    s6b_df.to_csv(s6b_csv, index=False)
-    comp_df.to_csv(comp_csv, index=False)
+    s6b_df.to_csv(s6b_csv, index=False); comp_df.to_csv(comp_csv, index=False)
+    loaded["hist_c_df"].to_csv(hc_csv, index=False); loaded["vhc_df"].to_csv(vhc_csv, index=False)
 
     gdi_csv = _ensure_per_entity_gdi_table(src_dir, out_dir, ws, loaded["geno_samp_df"], threads=eff_threads)
     summary_csv, voucher_csv = out_dir / "Novel_Taxa_Consensus_Summary.csv", out_dir / "Novel_Taxa_Voucher_Details.csv"
@@ -396,7 +402,8 @@ def run_novel_taxa_evaluation(
             f'master_df <- utils::read.csv({json.dumps(str(master_csv))}, stringsAsFactors = FALSE)',
             f'cyto_df <- .rc({json.dumps(str(cyto_csv))}); geno_df <- .rc({json.dumps(str(geno_csv))})',
             f'gdi_df <- .rc({json.dumps(str(gdi_csv) if gdi_csv else "")}); s6b_df <- .rc({json.dumps(str(s6b_csv))}); cmp_df <- .rc({json.dumps(str(comp_csv))})',
-            f'res <- evaluate_novel_entity_consensus(master_df, user_q_csv = {json.dumps(str(ws / "data" / "taxonomy" / "user_query_vouchers.csv"))}, cytology_summary_df = cyto_df, genomic_samples_df = geno_df, gdi_delim_df = gdi_df, stage6b_varieties_df = s6b_df, complex_peers_df = cmp_df)',
+            f'hc_df <- .rc({json.dumps(str(hc_csv))}); vhc_df <- .rc({json.dumps(str(vhc_csv))})',
+            f'res <- evaluate_novel_entity_consensus(master_df, user_q_csv = {json.dumps(str(ws / "data" / "taxonomy" / "user_query_vouchers.csv"))}, cytology_summary_df = cyto_df, genomic_samples_df = geno_df, gdi_delim_df = gdi_df, stage6b_varieties_df = s6b_df, complex_peers_df = cmp_df, historical_concepts_df = hc_df, vhc_df = vhc_df)',
             f'utils::write.csv(res$entity_summary, {json.dumps(str(summary_csv))}, row.names = FALSE)',
             f'utils::write.csv(res$voucher_details, {json.dumps(str(voucher_csv))}, row.names = FALSE)',
             'nov_cats <- if (nrow(res$voucher_details) > 0L) unique(as.character(res$voucher_details$catalogNumber)) else character(0)',

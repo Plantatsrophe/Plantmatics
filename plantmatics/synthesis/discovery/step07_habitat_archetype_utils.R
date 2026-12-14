@@ -90,13 +90,14 @@ compute_gis_point_microhabitat_flags_r <- function(df, lith_v) {
     (is.finite(tpi30) & tpi30 >= 3.0)
   twi_med <- if (any(is.finite(twi30))) stats::median(twi30[is.finite(twi30)]) else NA_real_
   is_high_twi <- is.finite(twi30) & is.finite(twi_med) & (twi30 >= twi_med)
-  near_nwi_rip <- is.finite(nwi_dist) & (nwi_dist <= 300.0)
+  is_nwi_upl <- (nwi_sys %in% c("upl", "upland")) | (!is_nwi_w & !nzchar(nwi_sys) & is.finite(nwi_dist) & nwi_dist >= 249.5)
+  near_nwi_rip <- !is_nwi_upl & is.finite(nwi_dist) & (nwi_dist <= 200.0)
 
   is_rip_pt <- !is_dry_ridge & (
     (is_nwi_riverine & (!is.finite(nwi_dist) | nwi_dist <= 350.0)) |
     ((is_nwi_w | is_nwi_palustrine | near_nwi_rip) & (is_incised_valley | is_alluv_surf)) |
     (is_alluv_surf & (is_incised_valley | is_high_twi | (is.finite(hydric_p) & hydric_p >= 0.15))) |
-    (is_incised_valley & (is_high_twi | (is.finite(hydric_p) & hydric_p >= 0.15)) & (!is.finite(nwi_dist) | nwi_dist <= 350.0))
+    (is_incised_valley & (is_high_twi | (is.finite(hydric_p) & hydric_p >= 0.15)) & (!is.finite(nwi_dist) | near_nwi_rip))
   )
 
   is_ro <- .arch_bool(df, "is_rock_outcrop", n)
@@ -105,10 +106,13 @@ compute_gis_point_microhabitat_flags_r <- function(df, lith_v) {
   ro_pct <- .arch_num(df, c("ssurgo_rock_outcrop_pct"), n)
   ro_prob <- .arch_num(df, c("ssurgo_disk_outcrop_prob", "fine_rock_outcrop_prob"), n)
   lith_prob <- .arch_num(df, c("ssurgo_disk_lithic_prob", "ssurgo_lithic_series_pct"), n)
+  if (any(is.finite(lith_prob) & lith_prob > 1.5)) lith_prob <- lith_prob / 100.0
   dtb250 <- .arch_num(df, c("dtb_abs_cm_250m", "fine_bedrock_depth_cm"), n)
   solus_q05 <- .arch_num(df, c("solus_lithicdpt_q05_cm", "min_bedrock_depth_buffer_cm"), n)
   r_prob <- .arch_num(df, c("r_horizon_prob_250m"), n)
+  if (any(is.finite(r_prob) & r_prob > 1.5)) r_prob <- r_prob / 100.0
   ni_cr <- .arch_num(df, c("soil_ultramafic_ni_cr_index"), n)
+  ca_mg <- .arch_num(df, c("soil_ca_mg_molar_ratio"), n)
 
   has_fine_rock_raster <- is.finite(ro_prob) | is.finite(ro_pct) | is.finite(lith_prob) |
     is.finite(dtb250) | is.finite(solus_q05) | is.finite(r_prob)
@@ -126,7 +130,7 @@ compute_gis_point_microhabitat_flags_r <- function(df, lith_v) {
     is_fen_lith |
     is_nwi_palustrine |
     (is_nwi_w & (!is.finite(nwi_dist) | nwi_dist <= 200.0)) |
-    (is.finite(nwi_dist) & nwi_dist <= 150.0) |
+    (!is_nwi_upl & is.finite(nwi_dist) & nwi_dist <= 150.0) |
     (is.finite(hydric_p) & hydric_p >= 0.25)
   )
 
@@ -136,8 +140,9 @@ compute_gis_point_microhabitat_flags_r <- function(df, lith_v) {
     is_fen_pt = is_fen_pt,
     is_dry_ridge = is_dry_ridge,
     is_az_buf = is_az_buf,
+    is_nwi_upl = is_nwi_upl,
     has_fine_rock_raster = has_fine_rock_raster,
-    is_ultramafic_pt = is.finite(ni_cr) & (ni_cr >= 2.0),
+    is_ultramafic_pt = grepl("ultramafic|serpentin|peridotit|dunite", lith_v) | (is.finite(ni_cr) & (ni_cr >= 5.3) & (!is.finite(ca_mg) | ca_mg <= 0.85)),
     nwi_dist = nwi_dist,
     tpi100 = tpi100
   )
@@ -167,7 +172,7 @@ compute_gis_subaxis_gates_r <- function(
   work_df <- df
   if ("nwi_wetland_dist_m" %in% names(work_df)) {
     nd <- suppressWarnings(as.numeric(work_df$nwi_wetland_dist_m))
-    work_df$log1p_nwi_wetland_dist_m <- ifelse(is.finite(nd), log1p(pmax(0.0, nd)), NA_real_)
+    work_df$log1p_nwi_wetland_dist_m <- ifelse(is.finite(nd), log1p(pmax(0.0, nd) / 25.0), NA_real_)
   }
 
   lithic_z <- env_z_fn(work_df, anchor_idx, cand_idx, .ARCH_LITHIC_COLS)
@@ -191,7 +196,7 @@ compute_gis_subaxis_gates_r <- function(
     c_tpi <- flags$tpi100[cand_idx]
     c_nd <- flags$nwi_dist[cand_idx]
     non_ridge_ok <- !flags$is_dry_ridge[cand_idx] & (!is.finite(c_tpi) | c_tpi <= tpi_cap)
-    micro_ok <- non_ridge_ok & (flags$is_rip_pt[cand_idx] | (is.finite(c_nd) & c_nd <= 350.0))
+    micro_ok <- non_ridge_ok & (flags$is_rip_pt[cand_idx] | (!flags$is_nwi_upl[cand_idx] & is.finite(c_nd) & c_nd <= 200.0))
     strict_ok <- micro_ok & (!has_hydro | hydro_z <= 2.0) & (!has_cl | clim_z <= 2.0) & (has_hydro | has_cl | in_anc_cty)
     env_ok <- micro_ok & (!has_hydro | hydro_z <= 2.25) & (!has_cl | clim_z <= 2.25) & (has_hydro | has_cl | in_anc_l4 | in_anc_l3)
     disj_ok <- micro_ok & (!has_hydro | hydro_z <= 2.25) & (has_cl & clim_z <= 2.25)

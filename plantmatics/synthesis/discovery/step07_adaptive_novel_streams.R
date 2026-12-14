@@ -345,7 +345,7 @@ adjudicate_evolutionary_mode_rank_r <- function(
   n_eval, n_div, n_part, n_nest,
   is_allo_4x, is_contemp_hyb, is_sterile_3x, matches_s6b_var, matched_var,
   sec_uncorrob, ref_absent_in_vcf, single_locus_capped,
-  ent_pl, ent_pl_lbl, g_p1_e, g_p2_e, g_q12_e, g_fb_e
+  ent_pl, ent_pl_lbl, g_p1_e, g_p2_e, g_q12_e, g_fb_e, multi_part_var = FALSE
 ) {
   em <- tolower(trimws(as.character(if (is.null(evo_mode) || !nzchar(evo_mode)) "bifurcating_sexual_msc" else evo_mode)))
   has_herit_div <- (s1_morph == "DIVERGENT") || (s4_geno == "DIVERGENT") || (s5_cyto == "DIVERGENT")
@@ -442,9 +442,9 @@ adjudicate_evolutionary_mode_rank_r <- function(
     }
     return(list(rec_rank = rk, rec_label = lbl, target_parent = target_parent))
   }
-  if (n_div >= 1L && (n_div + n_part) >= 2L && s4_geno != "NESTED") {
+  if ((n_div >= 1L && (n_div + n_part) >= 2L && s4_geno != "NESTED") || isTRUE(multi_part_var)) {
     return(list(
-      rec_rank = "Recommended_Infraspecific_Variety",
+      rec_rank = if (isTRUE(multi_part_var) && s4_geno == "MISSING") "Candidate_New_Variety_Pending_DNA" else "Recommended_Infraspecific_Variety",
       rec_label = sprintf("Evaluate as %s var. nov. [%s]", target_parent, eid),
       target_parent = target_parent
     ))
