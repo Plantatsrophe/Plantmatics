@@ -9,7 +9,7 @@
 
 local({
   options(rgl.useNULL = TRUE)
-  Sys.setenv(PLANTMATICS_WARM_R_WORKER = "1")
+  Sys.setenv(PLANTMATICS_WARM_R_WORKER = "1", GDAL_NUM_THREADS = "1")
   boot_wd <- getwd()
   preload_script <- Sys.getenv("PLANTMATICS_PRELOAD_R_SCRIPT", unset = "")
   extra_preloads <- Sys.getenv("PLANTMATICS_EXTRA_PRELOAD_R_SCRIPTS", unset = "")
