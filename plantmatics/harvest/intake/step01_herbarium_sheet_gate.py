@@ -30,14 +30,21 @@ _OBS_PORTAL_RE = re.compile(
     re.IGNORECASE,
 )
 _FIELD_PHOTO_URL_RE = re.compile(
-    r"(?:inaturalist|field[_-]?photo|in[_-]?situ|living|live[_-]?plant|habit[_-]?photo|"
-    r"wild[_-]?photo|observation|flickr|calphotos|outdoor|field\d*\.(?:jpg|jpeg|png))",
+    r"(?:inaturalist|field[_-]?photos?|field[_-]?images?|in[_-]?situ|in[_-]?vivo|living|live[_-]?plant|"
+    r"habit[_-]?photo|wild[_-]?photo|close[_-]?up|detailimages?|observation|flickr|calphotos|outdoor|"
+    r"field\d*\.(?:jpg|jpeg|png)|(?:^|/)\d{2,6}_[A-Z][a-z]+_[a-z]+(?:_\d+)?_\d{9,11}(?:_lg)?\.(?:jpe?g|png))",
+    re.IGNORECASE,
+)
+_FIELD_CAPTION_RE = re.compile(
+    r"\b(?:habit|in[\s_-]*situ|in[\s_-]*vivo|field[\s_-]*(?:photo|image)|flowering\s+head|"
+    r"immature\s+head|head\s+with\s+phyllaries|close[\s_-]*up|habitat|living\s+plant)\b",
     re.IGNORECASE,
 )
 _HERBARIUM_SCAN_URL_RE = re.compile(
     r"(?:herbarium|specimen|voucher|sheet|barcode|symbiota|sernec|seinet|midwestherbaria|/orig/|_lg\.)",
     re.IGNORECASE,
 )
+_ARCHIVAL_HERBARIUM_URL_RE = re.compile(r"(?:/herbarium/|purl\.dlib|sweetgum\.nybg\.org|/specimens?/)", re.IGNORECASE)
 
 
 def is_non_voucher_occurrence_record(rec: Mapping[str, Any]) -> bool:
@@ -52,23 +59,32 @@ def is_non_voucher_occurrence_record(rec: Mapping[str, Any]) -> bool:
     return False
 
 
-def score_media_item_herbarium_priority(item: Mapping[str, Any]) -> float:
+def score_media_item_herbarium_priority(item: Mapping[str, Any], catalog_number: str = "") -> float:
     """Score adjustment favoring herbarium sheet scans over attached field photographs on multi-media records."""
-    text_parts = [
-        str(item.get("identifier") or ""),
-        str(item.get("title") or ""),
-        str(item.get("description") or ""),
-        str(item.get("references") or ""),
-        str(item.get("source") or ""),
+    ident = str(item.get("identifier") or "").strip()
+    meta_parts = [
+        str(item.get(k) or "").strip()
+        for k in ("title", "description", "references", "source", "caption", "comments", "tag")
     ]
-    joined = " ".join(p for p in text_parts if p).strip()
+    joined = " ".join(p for p in [ident, *meta_parts] if p).strip()
     if not joined:
         return 0.0
     delta = 0.0
-    if _FIELD_PHOTO_URL_RE.search(joined):
+    is_field = bool(_FIELD_PHOTO_URL_RE.search(joined))
+    if is_field:
         delta -= 240.0
-    if _HERBARIUM_SCAN_URL_RE.search(joined):
-        delta += 45.0
+    cap_txt = " ".join(p for p in meta_parts if p)
+    if cap_txt and _FIELD_CAPTION_RE.search(cap_txt):
+        delta -= 180.0
+        is_field = True
+    if not is_field:
+        if _HERBARIUM_SCAN_URL_RE.search(joined):
+            delta += 45.0
+        if _ARCHIVAL_HERBARIUM_URL_RE.search(ident):
+            delta += 50.0
+        cat_clean = re.sub(r"[^A-Za-z0-9]+", "", str(catalog_number or "")).upper()
+        if len(cat_clean) >= 5 and cat_clean in re.sub(r"[^A-Za-z0-9]+", "", ident).upper():
+            delta += 120.0
     return delta
 
 

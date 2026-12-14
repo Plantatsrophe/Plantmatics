@@ -40,7 +40,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
           return(NULL)
         }
       }
-      if ("plant_individual_id" %in% names(m_hdr)) {
+      if (!isTRUE(attr(rows, "has_run_active_cohort")) && "plant_individual_id" %in% names(m_hdr)) {
         mc_all_v <- trimws(as.character(m_hdr$catalogNumber))
         mp_all_v <- suppressWarnings(as.integer(m_hdr$plant_individual_id))
         mp_all_v[is.na(mp_all_v)] <- 0L

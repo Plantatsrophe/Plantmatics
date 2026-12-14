@@ -383,6 +383,7 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
 
   contour_pred <- "el.contour_xy_json IS NOT NULL AND el.contour_xy_json != ''"
 
+  used_rac <- FALSE
   if (!is.null(active_catalogs) && length(active_catalogs) > 0L) {
     cats <- unique(trimws(as.character(active_catalogs)))
     cats <- cats[!is.na(cats) & nzchar(cats)]
@@ -394,6 +395,7 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
       tryCatch(trimws(as.character(DBI::dbGetQuery(conn, "SELECT DISTINCT catalogNumber FROM run_active_cohort WHERE run_id = $1;", params = list(rid))$catalogNumber)), error = function(e) character(0))
     } else character(0)
     if (has_cohort && length(rac_cats) > 0L && all(cats %in% rac_cats)) {
+      used_rac <- TRUE
       sql <- paste0(
         build_base_sql(TRUE),
         "INNER JOIN run_active_cohort rac ON rac.catalogNumber = el.catalogNumber AND rac.plant_individual_id = el.plant_individual_id ",
@@ -408,6 +410,7 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
       rows <- tryCatch(DBI::dbGetQuery(conn, sql), error = function(e) NULL)
     }
   } else if (has_cohort) {
+    used_rac <- TRUE
     sql <- paste0(
       build_base_sql(TRUE),
       "INNER JOIN run_active_cohort rac ON rac.catalogNumber = el.catalogNumber AND rac.plant_individual_id = el.plant_individual_id ",
@@ -426,5 +429,6 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
   if (is.null(rows) || nrow(rows) == 0L) {
     return(NULL)
   }
+  attr(rows, "has_run_active_cohort") <- used_rac
   rows
 }

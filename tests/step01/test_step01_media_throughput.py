@@ -396,6 +396,48 @@ class TestStep01MediaThroughputOptimizations(unittest.TestCase):
             self.assertFalse(ok_blur)
             self.assertEqual(m_blur["reason"], "blurry_or_upscaled")
 
+    def test_multi_image_sernec_ranking_alt_rescue_and_multipart_selection(self) -> None:
+        """Multi-image records keep all URLs, rank herbarium scans above field photos, rescue via alt URLs, and select distinct packets."""
+        from plantmatics.harvest.intake.step01_multi_image_utils import extract_ranked_image_urls, select_supplemental_multipart_urls
+        from plantmatics.harvest.intake.step01_sernec_dwca_intake import _build_multimedia_url_map
+
+        mm = pd.DataFrame([
+            {"coreid": "10", "accessURI": "https://media01.symbiota.org/media/seinet/midwest/IND/202105/905_Packera_glabella_1_1620916311_lg.jpg", "caption": ""},
+            {"coreid": "10", "accessURI": "http://purl.dlib.indiana.edu/iudl/herbarium/full/IND-0157590", "caption": ""},
+            {"coreid": "20", "accessURI": "https://media01.symbiota.org/media/seinet/sernec/NCU/NCU00445858_0001.JPG", "caption": ""},
+            {"coreid": "20", "accessURI": "https://media01.symbiota.org/media/seinet/sernec/NCU/NCU00445858_0002.JPG", "caption": ""},
+            {"coreid": "20", "accessURI": "https://media01.symbiota.org/media/seinet/sernec/NCU/NCU00445858_0003.JPG", "caption": ""},
+            {"coreid": "20", "accessURI": "https://media01.symbiota.org/media/seinet/sernec/NCU/NCU00445858_0003.JPG", "caption": ""},
+        ])
+        mm_map = _build_multimedia_url_map(mm)
+        self.assertEqual((len(mm_map["10"]), len(mm_map["20"])), (2, 3))
+        ind_ranked = extract_ranked_image_urls(mm_map["10"], catalog_number="IND-0157590")
+        self.assertEqual(ind_ranked[0], "http://purl.dlib.indiana.edu/iudl/herbarium/full/IND-0157590")
+        cmc_ranked = extract_ranked_image_urls([
+            {"type": "StillImage", "identifier": "http://plantdata.bio.cmich.edu/symbiota_grab/FieldImages20170515/BUL18_A.jpg"},
+            {"type": "StillImage", "identifier": "http://plantdata.bio.cmich.edu/symbiota_grab/CMC/CMC00019939.JPG"},
+        ], catalog_number="CMC00019939")
+        self.assertTrue(cmc_ranked[0].endswith("CMC00019939.JPG"))
+        ncu_ranked = extract_ranked_image_urls(mm_map["20"], catalog_number="NCU00445858")
+        self.assertEqual(len(select_supplemental_multipart_urls(ncu_ranked[0], ncu_ranked, catalog_number="NCU00445858")), 2)
+        self.assertEqual(select_supplemental_multipart_urls("https://a.org/NLU0060526_L.JPG", ["https://a.org/NLU0060526_L.JPG", "https://b.org/NLU0060526.jpg"], catalog_number="NLU0060526"), [])
+        self.assertEqual(select_supplemental_multipart_urls("https://a.org/JMUH0004580.jpg", ["https://a.org/JMUH0004580.jpg", "https://a.org/JMUH0004580-2.jpg"], catalog_number="JMUH0004580"), [])
+        self.assertEqual(select_supplemental_multipart_urls("https://a.org/NCU00443457_01.JPG", ["https://a.org/NCU00443457_01.JPG", "https://a.org/NCU00443457_01_2.JPG"], catalog_number="NCU00443457"), [])
+        with tempfile.TemporaryDirectory() as td:
+            tp = Path(td); (tp / "data" / "raw_vouchers").mkdir(parents=True)
+            good_b = _make_jpeg_bytes(400, 300)
+            harv = VoucherHarvester(taxa=["Packera glabella"], workspace_dir=tp, raw_dir=tp / "data" / "raw_vouchers", min_megapixels=0.08, min_file_size_kb=0.2, check_sharpness=False, concurrency=4, expand_synonyms=False)
+            df_alt = pd.DataFrame([{"catalogNumber": "ALT_01", "institutionCode": "IND", "scientificName": "Packera glabella", "determiner_tier": "Tier_3_Bronze", "image_path": "data/raw_vouchers/ALT_01.webp", "_image_url": "https://ex.test/bad.jpg", "_candidate_image_urls": ["https://ex.test/bad.jpg", "https://ex.test/good_sheet.jpg"]}])
+            async def _dl(records_to_download, **_kw):
+                ok = 0
+                for u, d in records_to_download:
+                    if "good_sheet" in str(u):
+                        encode_and_write_image_bytes(good_b, Path(d), 90, Image); ok += 1
+                return {"success": ok, "skipped": 0, "failed": len(records_to_download) - ok}
+            with patch("plantmatics.harvest.intake.harvester.download_all_voucher_images", side_effect=_dl):
+                df_res, st_res = harv.download_and_validate_media(df_alt)
+            self.assertEqual((len(df_res), int(st_res["alt_url_rescued"]), int(st_res["quality_rejected"])), (1, 1, 0))
+
 
 if __name__ == "__main__":
     unittest.main()

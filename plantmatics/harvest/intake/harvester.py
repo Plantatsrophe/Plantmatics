@@ -160,7 +160,7 @@ from plantmatics.harvest.intake.step01_harvester_taxon_std import (
 from plantmatics.harvest.intake.step01_harvester_prescreen import prescreen_eastern_na_residents_gbif
 from plantmatics.harvest.intake.step01_harvester_media import (
     download_all_voucher_images, download_single_image, extract_high_res_image_url,
-    optimize_herbarium_image_url, validate_image_quality,
+    extract_ranked_image_urls, optimize_herbarium_image_url, validate_image_quality,
 )
 from plantmatics.harvest.intake.step01_harvester_webp_rescue import (
     download_and_validate_voucher_media, migrate_existing_vouchers_to_webp,

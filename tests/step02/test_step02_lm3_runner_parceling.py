@@ -289,6 +289,48 @@ class TestStep02Lm3RunnerAndParceling(unittest.TestCase):
             finally:
                 pipe.shutdown()
 
+    def test_multi_image_supplemental_packet_staging_and_rescue_merge(self) -> None:
+        """Closed-packet primary scan failing `no_leaves_detected` is rescued by merging `__img2` and `__img3` opened packet scans."""
+        with tempfile.TemporaryDirectory() as tmp_d:
+            tp = Path(tmp_d)
+            raw_d = tp / "raw_vouchers"
+            raw_d.mkdir(parents=True)
+            sheet = np.full((600, 500, 3), (228, 232, 235), dtype=np.uint8)
+            p1, p2, p3 = raw_d / "NCU_PKT.png", raw_d / "NCU_PKT__img2.png", raw_d / "NCU_PKT__img3.png"
+            for p_i in (p1, p2, p3):
+                cv2.imwrite(str(p_i), sheet)
+            _, amap, fails = stage_voucher_inputs_for_lm3([{"catalogNumber": "NCU_PKT", "image_path": str(p1)}], tp / "lm3_w", project_root=tp)
+            self.assertEqual((len(fails), sorted(amap.keys())), (0, ["NCU_PKT", "NCU_PKT_supp2", "NCU_PKT_supp3"]))
+            self.assertTrue(all("__" not in st for st in amap))
+
+            lm = np.zeros((150, 110), dtype=np.uint8)
+            cv2.ellipse(lm, (55, 70), (32, 48), 0, 0, 360, 255, -1)
+            def _pkt_builder(_i, sm):
+                out = []
+                for st in sm:
+                    if st == "NCU_PKT":
+                        out.append({"image_stem": st, "orig_h": 600, "orig_w": 500, "work_scale": 1.0, "cf_px_per_cm": 100.0, "cf_source": "measured_from_ruler", "leaves": []})
+                    else:
+                        out.append({"image_stem": st, "orig_h": 600, "orig_w": 500, "work_scale": 1.0, "cf_px_per_cm": 100.0, "cf_source": "measured_from_ruler", "leaves": [{"crop_bbox_sheet": (260, 120, 410, 230), "lamina_mask": lm, "oriented_mask": lm, "petiole_length_px": 18.0, "write_h5_ect": True}, {"crop_bbox_sheet": (270, 200, 420, 310), "lamina_mask": lm, "oriented_mask": lm, "petiole_length_px": 20.0, "write_h5_ect": True}]})
+                return out
+
+            v_csv = tp / "pkt_v.csv"
+            pd.DataFrame([{"catalogNumber": "NCU_PKT", "scientificName": "Packera paupercula", "image_path": str(p1)}]).to_csv(v_csv, index=False)
+            pkt_db = clone_template_sqlite(tp / "pkt.sqlite")
+            with patch.dict(os.environ, {"PLANTMATICS_SKIP_FIGURES": "1"}, clear=False), patch.object(step02, "execute_native_machine3", side_effect=make_mock_machine3_executor(_pkt_builder)):
+                pipe = SegmentAndExtractPipeline(vouchers_csv=v_csv, model_weights=Path("models/dummy.pth"), output_dir=tp / "out_d", device="cpu", db_path=pkt_db)
+                pipe.ect_num_dirs = 16
+                ext_df, fail_df = pipe.run()
+                pipe.shutdown()
+            self.assertTrue(fail_df.empty and len(ext_df) == 4)
+            self.assertEqual(sorted(int(x) for x in ext_df["leaf_id"]), [1, 2, 3, 4])
+            self.assertEqual(len({int(x) for x in ext_df["plant_individual_id"]}), 1)
+            self.assertEqual(len({str(p) for p in ext_df["contour_path"]}), 4)
+            with get_db_connection(pkt_db, init_schema=False) as conn:
+                n_el = int(conn.execute("SELECT COUNT(*) FROM extracted_leaves WHERE catalogNumber='NCU_PKT'").fetchone()[0])
+                qcs = str(conn.execute("SELECT qc_status FROM vouchers WHERE catalogNumber='NCU_PKT'").fetchone()[0])
+                self.assertEqual((n_el, qcs), (4, "PASS"))
+
 
 if __name__ == "__main__":
     unittest.main()

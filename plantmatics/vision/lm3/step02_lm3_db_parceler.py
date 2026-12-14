@@ -75,6 +75,7 @@ def parcel_lm3_specimen_sheet(
     ect_num_thetas: int = 32,
     ruler_override_px_mm: Optional[float] = None,
     ruler_override_source: Optional[str] = None,
+    leaf_id_offset: int = 0,
 ) -> Dict[str, Any]:
     """Parcel all working-frame SQLite tables and `Leaf_Oriented` products for one `specimen` row."""
     sid = int(spec_row["specimen_id"])
@@ -205,7 +206,7 @@ def parcel_lm3_specimen_sheet(
     parceled_leaves: List[Dict[str, Any]] = []
     contours_by_leaf: Dict[int, List[List[float]]] = {}
 
-    for out_idx, lsr in enumerate(leaf_seg_rows, 1):
+    for out_idx, lsr in enumerate(leaf_seg_rows, 1 + int(leaf_id_offset)):
         lm3_lid, did, inst_i = int(lsr["leaf_id"]), int(lsr["detection_id"]), int(lsr["instance_index"] or 0)
         cbox_w = det_boxes_work.get(
             did, (float(lsr["bbox_x1"] or 0.0), float(lsr["bbox_y1"] or 0.0), float(lsr["bbox_x2"] or 1.0), float(lsr["bbox_y2"] or 1.0)),

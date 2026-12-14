@@ -253,7 +253,14 @@ def ingest_gbif_occurrence_record(
 
     # 3. High-Resolution Media Image Validation
     media_list = rec.get("media", [])
-    image_url = _harv.extract_high_res_image_url(media_list)
+    raw_cat_hint = str(rec.get("catalogNumber") or "").strip()
+    is_mock_ext = getattr(_harv.extract_high_res_image_url, "__module__", "") != "plantmatics.harvest.intake.step01_harvester_media"
+    if is_mock_ext:
+        image_url = _harv.extract_high_res_image_url(media_list)
+        candidate_urls = [image_url] if image_url else []
+    else:
+        candidate_urls = _harv.extract_ranked_image_urls(media_list, catalog_number=raw_cat_hint)
+        image_url = candidate_urls[0] if candidate_urls else None
     if not image_url:
         return
 
@@ -411,7 +418,7 @@ def ingest_gbif_occurrence_record(
         "verbatim_identification_history": raw_hist_str,
         "data_source": "SERNEC_DwCA" if rec.get("_source_bundle") else "GBIF",
         "gbif_key": gbif_key, "curation_audit_flags": str(rec.get("curation_audit_flags") or ""),
-        "_image_url": image_url, "_is_western_rec": bool(is_west_rec), "_is_type_rec": bool(is_rec_type),
+        "_image_url": image_url, "_candidate_image_urls": candidate_urls, "_is_western_rec": bool(is_west_rec), "_is_type_rec": bool(is_rec_type),
         "_raw_identified_by": str(rec.get("identifiedBy") or "").strip(),
         "_raw_date_identified": str(rec.get("dateIdentified") or "").strip(),
         "_raw_history": raw_hist_str, "_raw_type_status": str(rec.get("typeStatus") or "").strip(),

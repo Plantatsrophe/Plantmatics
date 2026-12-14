@@ -90,20 +90,24 @@ def _read_dwca_member(source_path: Path, candidates: Sequence[str], usecols: Opt
     return pd.DataFrame()
 
 
-def _build_multimedia_url_map(mm_df: pd.DataFrame) -> Dict[str, str]:
-    """Map Symbiota `coreid` -> highest-resolution image URL (`accessURI` > `goodQualityAccessURI` > `identifier`)."""
+def _build_multimedia_url_map(mm_df: pd.DataFrame) -> Dict[str, List[Dict[str, str]]]:
+    """Map Symbiota `coreid` -> all distinct ordered `StillImage` media dicts (preserving caption/comments)."""
     key_col = "coreid" if (mm_df is not None and "coreid" in mm_df.columns) else ("id" if (mm_df is not None and "id" in mm_df.columns) else None)
     if mm_df is None or mm_df.empty or not key_col:
         return {}
-    out: Dict[str, str] = {}
-    for _, row in mm_df.iterrows():
+    out: Dict[str, List[Dict[str, str]]] = {}
+    seen_by_cid: Dict[str, Set[str]] = {}
+    cols = set(mm_df.columns)
+    for row in mm_df.to_dict(orient="records"):
         cid = _clean_val(row.get(key_col))
-        if not cid or cid in out:
-            continue
-        for col in ("accessURI", "goodQualityAccessURI", "identifier", "thumbnailAccessURI"):
-            if col in mm_df.columns and (cand := _clean_val(row.get(col))).startswith(("http://", "https://")):
-                out[cid] = cand
-                break
+        if not cid: continue
+        cand = next((u for c in ("accessURI", "goodQualityAccessURI", "identifier", "thumbnailAccessURI") if c in cols and (u := _clean_val(row.get(c))).startswith(("http://", "https://"))), "")
+        if not cand or cand in seen_by_cid.setdefault(cid, set()): continue
+        seen_by_cid[cid].add(cand)
+        item: Dict[str, str] = {"type": "StillImage", "identifier": cand}
+        for mk in ("format", "caption", "comments", "tag"):
+            if mk in cols and (mv := _clean_val(row.get(mk))): item[mk] = mv
+        out.setdefault(cid, []).append(item)
     return out
 
 
@@ -160,7 +164,7 @@ def load_sernec_dwca_occurrence_records(
         return []
     mm_df = _read_dwca_member(
         source_path, ("multimedia.csv", "images.csv", "multimedia.txt"),
-        usecols=("coreid", "id", "accessURI", "goodQualityAccessURI", "identifier", "thumbnailAccessURI"),
+        usecols=("coreid", "id", "accessURI", "goodQualityAccessURI", "identifier", "thumbnailAccessURI", "format", "caption", "comments", "tag"),
     )
     ident_df = _read_dwca_member(
         source_path, ("identifications.csv", "identification.txt"),
@@ -183,8 +187,8 @@ def load_sernec_dwca_occurrence_records(
             if not any(sci.lower().startswith(g.lower()) for g in _VALID_GENERA):
                 continue
         cid = _clean_val(row.get("id"))
-        img_url = mm_map.get(cid, "")
-        if require_image and not img_url:
+        media_items = mm_map.get(cid, [])
+        if require_image and not media_items:
             continue
 
         lat_v = _opt_float(row.get("decimalLatitude"))
@@ -235,7 +239,7 @@ def load_sernec_dwca_occurrence_records(
             "coordinateUncertaintyInMeters": unc_v,
             "verbatimIdentificationHistory": hist_map.get(cid, ""),
             "informationWithheld": info_wh, "is_sensitive_locality": is_sensitive,
-            "media": [{"type": "StillImage", "identifier": img_url}] if img_url else [],
+            "media": list(media_items),
             "_source_bundle": source_path.name,
         }
         records.append(rec)
