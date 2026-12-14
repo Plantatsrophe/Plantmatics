@@ -92,44 +92,33 @@ class TestStep07MisidAdjudicationAndLedger(unittest.TestCase):
               taxon_ll_pts = list(), state_vec_geo = rep("", n), has_geo_i = rep(FALSE, n), has_st_i = rep(FALSE, n)
             )
             mctx <- build_step07_misid_adjudication_context(df, mv, bg_ctx, is_intra = FALSE)
-            run_row <- function(idx, sd2 = 22.0, sdf = 6.0, sym_d2 = 3.0, min_cd2 = 3.0) {
+            run_row <- function(idx, sd2 = 22.0, sdf = 6.0, sym_d2 = 3.0, min_cd2 = 3.0, mv_use = mv) {
               r <- eval_step07_misid_adjudication_row(
-                i = idx, mv = mv, bg_ctx = bg_ctx, misid_ctx = mctx, is_intra = FALSE,
+                i = idx, mv = mv_use, bg_ctx = bg_ctx, misid_ctx = mctx, is_intra = FALSE,
                 given_sp = "Packera aurea", det_t = tier_v[idx], morph_sp = "Packera anonyma",
                 cda_prob = 0.90, eff_cda_prob = 0.90, cda_marg = 0.50,
                 rf_sp = "Packera anonyma", rf_prob = 0.55, edaph_z = 1.0, has_obs_edaph_i = FALSE,
                 min_cong_tx_i = "Packera anonyma", min_cong_d2_i = min_cd2, osr_df_i = 6.0,
-                sym_tx_i = "Packera anonyma", sym_bf_i = mv$bf_pf_dv[idx], sym_pp_i = 0.90, sym_d2_i = sym_d2, sym_in_95_i = TRUE,
+                sym_tx_i = "Packera anonyma", sym_bf_i = mv_use$bf_pf_dv[idx], sym_pp_i = 0.90, sym_d2_i = sym_d2, sym_in_95_i = TRUE,
                 self_d2_eff = sd2, self_df_i = sdf, is_type_specimen_i = is_tp[idx],
-                is_extralimital_st = (mv$usda_stat_dv[idx] == "out_of_range"), is_sensu_stricto_locked_i = FALSE,
+                is_extralimital_st = (mv_use$usda_stat_dv[idx] == "out_of_range"), is_sensu_stricto_locked_i = FALSE,
                 exs_supports_given = FALSE, exs_supports_alt = FALSE, geno_supports_given = FALSE,
                 sec_organ_supports_given = FALSE, vestiture_supports_given = FALSE,
                 any_non_outline_supports_alt = TRUE, ok_bas_m_i = TRUE
               )
-              if (r$inbound_rejected) "Inbound_Reassignment_Rejected"
-              else if (r$pf_reassign_pass) "Misidentification_Reassign"
-              else if (isTRUE(r$gold_audit_conflict)) "Audit_Only_Gold_Conflict"
-              else if (r$ambiguous_exclude_pass) "Misidentification_Exclude_Ambiguous"
-              else "Protected"
+              if (r$inbound_rejected) "Inbound_Reassignment_Rejected" else if (r$pf_reassign_pass) "Misidentification_Reassign" else if (isTRUE(r$gold_audit_conflict)) "Audit_Only_Gold_Conflict" else if (r$ambiguous_exclude_pass) "Misidentification_Exclude_Ambiguous" else "Protected"
             }
             mv_g1 <- mv; mv_g1$has_geno_dv[8L] <- TRUE; mv_g1$geno_pred_dv[8L] <- "Packera anonyma"; mv_g1$geno_tier_dv[8L] <- "G1_Direct_Voucher"; mv_g1$geno_prob_dv <- rep(0.95, n)
-            r_g1 <- eval_step07_misid_adjudication_row(i = 8L, mv = mv_g1, bg_ctx = bg_ctx, misid_ctx = mctx, is_intra = FALSE, given_sp = "Packera aurea", det_t = "Tier_1_Gold", morph_sp = "Packera anonyma", cda_prob = 0.90, eff_cda_prob = 0.90, cda_marg = 0.50, rf_sp = "Packera anonyma", rf_prob = 0.55, edaph_z = 1.0, has_obs_edaph_i = FALSE, min_cong_tx_i = "Packera anonyma", min_cong_d2_i = 3.0, osr_df_i = 6.0, sym_tx_i = "Packera anonyma", sym_bf_i = 48.0, sym_pp_i = 0.90, sym_d2_i = 3.0, sym_in_95_i = TRUE, self_d2_eff = 22.0, self_df_i = 6.0, is_type_specimen_i = FALSE, is_extralimital_st = FALSE, is_sensu_stricto_locked_i = FALSE, exs_supports_given = FALSE, exs_supports_alt = FALSE, geno_supports_given = FALSE, sec_organ_supports_given = FALSE, vestiture_supports_given = FALSE, any_non_outline_supports_alt = TRUE, ok_bas_m_i = TRUE)
-            mv_lo <- mv; mv_lo$bf_pf_dv[1L] <- 9.5
-            r_lo <- eval_step07_misid_adjudication_row(i = 1L, mv = mv_lo, bg_ctx = bg_ctx, misid_ctx = mctx, is_intra = FALSE, given_sp = "Packera aurea", det_t = "Tier_3_Bronze", morph_sp = "Packera anonyma", cda_prob = 0.90, eff_cda_prob = 0.90, cda_marg = 0.50, rf_sp = "Packera anonyma", rf_prob = 0.55, edaph_z = 1.0, has_obs_edaph_i = FALSE, min_cong_tx_i = "Packera anonyma", min_cong_d2_i = 3.0, osr_df_i = 6.0, sym_tx_i = "Packera anonyma", sym_bf_i = 9.5, sym_pp_i = 0.90, sym_d2_i = 3.0, sym_in_95_i = TRUE, self_d2_eff = 22.0, self_df_i = 6.0, is_type_specimen_i = FALSE, is_extralimital_st = FALSE, is_sensu_stricto_locked_i = FALSE, exs_supports_given = FALSE, exs_supports_alt = FALSE, geno_supports_given = FALSE, sec_organ_supports_given = FALSE, vestiture_supports_given = FALSE, any_non_outline_supports_alt = TRUE, ok_bas_m_i = TRUE)
+            mv_g120 <- mv; mv_g120$bf_pf_dv[8L] <- 120.0; mv_g120$bas_dv <- rep(2L, n); mv_g120_1lf <- mv_g120; mv_g120_1lf$bas_dv[8L] <- 1L
+            mv_lo <- mv; mv_lo$bf_pf_dv[1L] <- 9.5; mv_lo$p_pf_given_dv[1L] <- 0.08
             r_inb_ok <- eval_step07_misid_adjudication_row(i = 11L, mv = mv, bg_ctx = bg_ctx, misid_ctx = mctx, is_intra = FALSE, given_sp = "Packera aurea", det_t = "Reassigned_Passive", morph_sp = "Packera aurea", cda_prob = 0.88, eff_cda_prob = 0.88, cda_marg = 0.50, rf_sp = "Packera aurea", rf_prob = 0.80, edaph_z = 0.5, has_obs_edaph_i = FALSE, min_cong_tx_i = "Packera anonyma", min_cong_d2_i = 25.0, osr_df_i = 6.0, sym_tx_i = "Packera anonyma", sym_bf_i = 0.3, sym_pp_i = 0.12, sym_d2_i = 25.0, sym_in_95_i = FALSE, self_d2_eff = 2.5, self_df_i = 6.0, is_type_specimen_i = FALSE, is_extralimital_st = FALSE, is_sensu_stricto_locked_i = FALSE, exs_supports_given = FALSE, exs_supports_alt = FALSE, geno_supports_given = FALSE, sec_organ_supports_given = FALSE, vestiture_supports_given = FALSE, any_non_outline_supports_alt = FALSE, ok_bas_m_i = TRUE)
             out <- list(
-              brz_multi = run_row(1L), brz_low_bf = if (r_lo$pf_reassign_pass) "Misidentification_Reassign" else "Protected",
-              slv_low = run_row(2L), slv_high = run_row(3L),
-              inc_low = run_row(4L, sd2 = 12.0, sdf = 2.0, sym_d2 = 1.5),
-              inc_high = run_row(5L, sd2 = 14.0, sdf = 2.0, sym_d2 = 1.2),
-              open_novel = run_row(6L, sd2 = 35.0, sdf = 6.0, sym_d2 = 30.0, min_cd2 = 30.0),
-              type_lock = run_row(7L), gold_ovrd = run_row(8L),
-              gold_g1_contra = if (r_g1$pf_reassign_pass) "Misidentification_Reassign" else "Protected",
-              oor_brz = run_row(9L),
-              oor_match = run_row(10L, sd2 = 3.0),
-              inb_rej = run_row(11L, sd2 = 30.0, sym_d2 = 25.0, min_cd2 = 25.0),
-              inb_center_ok = !isTRUE(r_inb_ok$inbound_rejected) && !isTRUE(r_inb_ok$open_set_novelty_locked),
-              deme_shield = run_row(12L), single_coll = run_row(16L)
+              brz_multi = run_row(1L), brz_low_bf = run_row(1L, mv_use = mv_lo), slv_low = run_row(2L), slv_high = run_row(3L),
+              inc_low = run_row(4L, sd2 = 12.0, sdf = 2.0, sym_d2 = 1.5), inc_high = run_row(5L, sd2 = 14.0, sdf = 2.0, sym_d2 = 1.2),
+              open_novel = run_row(6L, sd2 = 35.0, sdf = 6.0, sym_d2 = 30.0, min_cd2 = 30.0), type_lock = run_row(7L), gold_ovrd = run_row(8L),
+              gold_g1_contra = run_row(8L, mv_use = mv_g1), gold_bf120 = run_row(8L, mv_use = mv_g120), gold_bf120_1lf = run_row(8L, mv_use = mv_g120_1lf),
+              oor_brz = run_row(9L), oor_match = run_row(10L, sd2 = 3.0), inb_rej = run_row(11L, sd2 = 30.0, sym_d2 = 25.0, min_cd2 = 25.0),
+              inb_center_ok = !isTRUE(r_inb_ok$inbound_rejected) && !isTRUE(r_inb_ok$open_set_novelty_locked), deme_shield = run_row(12L), single_coll = run_row(16L)
             )
             st_c <- rep("Confirmed_Species", n); rc_t <- rep("Packera aurea", n)
             tr_s <- rep("Confirmed_Species", n); tr_b <- rep("Valid_Species_Concept", n)
@@ -147,6 +136,8 @@ class TestStep07MisidAdjudicationAndLedger(unittest.TestCase):
               tr_b, tr_mk, rep(FALSE, n), rep(NA_character_, n), rep(NA_character_, n)
             )
             out$mixed_sub <- mg$treat_sub[22:23]; out$conc_sub <- mg$treat_sub[24:25]; out$morph_k_sub <- mg_mk$treat_sub[22:23]
+            mv_pfm <- mv; mv_pfm$multiramet_consistent_dv[22:23] <- TRUE; mv_pfm$bf_pf_dv[22:23] <- c(0.10, 4500.0); mv_pfm$pf_hgb_tx_dv[22:23] <- c("Packera aurea", "Packera anonyma")
+            out$pf_split_sub <- apply_step07_mixed_mount_whole_sheet_guard(df, mv_pfm, cl_ctx, st_c, rc_t, rep("LOW", n), rep("Confirm", n), rep("", n), tr_b, tr_s, rep(FALSE, n), rep(NA_character_, n), rep(NA_character_, n))$treat_sub[22:23]
             cat("RESULT_JSON:", toJSON(out, auto_unbox = TRUE), "\\n", sep = "")
             """,
             stage_key="step07",
@@ -154,7 +145,7 @@ class TestStep07MisidAdjudicationAndLedger(unittest.TestCase):
         for k, exp in (
             ("brz_multi", "Misidentification_Reassign"), ("brz_low_bf", "Protected"), ("slv_low", "Protected"), ("slv_high", "Misidentification_Reassign"),
             ("inc_low", "Misidentification_Exclude_Ambiguous"), ("inc_high", "Misidentification_Reassign"), ("open_novel", "Protected"),
-            ("type_lock", "Protected"), ("gold_ovrd", "Audit_Only_Gold_Conflict"), ("gold_g1_contra", "Misidentification_Reassign"), ("oor_brz", "Misidentification_Reassign"),
+            ("type_lock", "Protected"), ("gold_ovrd", "Audit_Only_Gold_Conflict"), ("gold_g1_contra", "Misidentification_Reassign"), ("gold_bf120", "Misidentification_Reassign"), ("gold_bf120_1lf", "Audit_Only_Gold_Conflict"), ("oor_brz", "Misidentification_Reassign"),
             ("oor_match", "Protected"), ("inb_rej", "Inbound_Reassignment_Rejected"), ("deme_shield", "Protected"), ("single_coll", "Misidentification_Reassign"),
         ):
             self.assertEqual(res[k], exp, f"Mismatch on {k}")
@@ -162,6 +153,7 @@ class TestStep07MisidAdjudicationAndLedger(unittest.TestCase):
         self.assertEqual(res["mixed_sub"], ["Mixed_Herbarium_Mount_Quarantine", "Mixed_Herbarium_Mount_Quarantine"])
         self.assertEqual(res["conc_sub"], ["Misidentification_Reassign", "Misidentification_Reassign"])
         self.assertEqual(res["morph_k_sub"], ["Confirmed_Species", "Confirmed_Species"])
+        self.assertEqual(res["pf_split_sub"], ["Mixed_Herbarium_Mount_Quarantine", "Mixed_Herbarium_Mount_Quarantine"])
 
     def test_two_wave_ledger_pingpong_eviction_tierA_protection_and_1vs4_parity(self) -> None:
         from plantmatics.pipeline.campaigns.step07_focal_stage_runners import build_six_stage_commands
@@ -368,12 +360,12 @@ class TestStep07MisidAdjudicationAndLedger(unittest.TestCase):
                 d.mkdir(parents=True, exist_ok=True)
             pd.DataFrame([
                 {"catalogNumber": "AUTH_SHEET", "plant_individual_id": 0, "species_standardized": "Packera dubia", "determiner_tier": "Tier_1b_Author_Hypothesis", "recommended_determination": "Packera anonyma", "taxonomic_treatment_subtype": "Misidentification_Reassign", "bf_prior_free_vs_given": 18.0, "multiramet_sheet_consistent": "TRUE"},
+                {"catalogNumber": "GOLD_150", "plant_individual_id": 0, "species_standardized": "Packera anonyma", "determiner_tier": "Tier_1_Gold", "recommended_determination": "Packera glabella", "taxonomic_treatment_subtype": "Misidentification_Reassign", "bf_prior_free_vs_given": 150.0, "n_concordant_organ_blocks": 3, "multiramet_sheet_consistent": "TRUE"},
                 {"catalogNumber": "WVHP_0409", "plant_individual_id": 0, "species_standardized": "Packera paupercula", "determiner_tier": "Tier_3_Bronze", "recommended_determination": "Packera aurea", "taxonomic_treatment_subtype": "Misidentification_Reassign", "bf_prior_free_vs_given": 131.8, "multiramet_sheet_consistent": "TRUE"},
             ]).to_csv(b1 / "triage_queue.csv", index=False)
             led_p, lrows = build_monograph_reassignment_ledger(ws=ws, source_runs=["m_run/Packera_paupercula/02_complex_triage"], ledger_csv=pdir / "00_genus_wide" / "monograph_reassignment_ledger.csv", wave_label="Wave_B1")
             by_c = {r["catalogNumber"]: r for r in lrows}
-            self.assertEqual(by_c["AUTH_SHEET"]["ledger_status"], "Audit_Only_Author_Conflict")
-            self.assertEqual(by_c["WVHP_0409"]["ledger_status"], "Active_Reassigned")
+            self.assertEqual((by_c["AUTH_SHEET"]["ledger_status"], by_c["GOLD_150"]["ledger_status"], by_c["WVHP_0409"]["ledger_status"]), ("Audit_Only_Author_Conflict", "Active_Reassigned", "Active_Reassigned"))
             pur_df = pd.DataFrame([
                 {"catalogNumber": "WVHP_0409", "plant_individual_id": 0, "species_standardized": "Packera paupercula", "recommended_determination": "Stale_Var", "followup_annotation_tier": "High_Confidence_Annotation_Reassign", "taxonomic_treatment_subtype": "Confirmed_Species"},
                 {"catalogNumber": "NOV_1", "plant_individual_id": 0, "species_standardized": "Packera sp. nov.", "recommended_determination": "Packera sp. nov.", "followup_annotation_tier": "", "taxonomic_treatment_subtype": "Confirmed_Species"},

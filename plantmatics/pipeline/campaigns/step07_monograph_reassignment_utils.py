@@ -115,6 +115,7 @@ def build_monograph_reassignment_ledger(
                     entries[cat.upper()] = {col: _clean_str(row.get(col)) for col in LEDGER_COLUMNS}
 
     blocked_cats: Set[str] = set()
+    g1_contra_cats: Set[str] = set()
     verified_pairs: Set[Tuple[str, str]] = set()
     proposed_targets_by_cat: Dict[str, Set[str]] = {}
     for cu, ent in entries.items():
@@ -169,10 +170,14 @@ def build_monograph_reassignment_ledger(
             geno_pred_r = standardize_packera_taxon(_clean_str(r0.get("geno_predicted_taxon"))) or _clean_str(r0.get("geno_predicted_taxon"))
             geno_prob_r = safe_finite_float(r0.get("geno_posterior_prob"))
             g1_contra_gold = (geno_tier_r in {"G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate"} and geno_pred_r == target_sp and geno_prob_r is not None and geno_prob_r >= 0.90)
+            if g1_contra_gold:
+                g1_contra_cats.add(cu)
             cda_r = standardize_packera_taxon(_clean_str(r0.get("cda_predicted_taxon"))) or _clean_str(r0.get("cda_predicted_taxon"))
             hgb_r = standardize_packera_taxon(_clean_str(r0.get("hgb_predicted_taxon"))) or _clean_str(r0.get("hgb_predicted_taxon"))
             both_morph_confirm_orig = (cda_r == orig_sp and (not hgb_r or hgb_r == orig_sp))
-            if det_raw == "Tier_1_Gold" and not g1_contra_gold:
+            n_blk_r = safe_finite_float(r0.get("n_concordant_organ_blocks"))
+            gold_decisive_bf = (bf_v is not None and bf_v >= 100.0 and (n_blk_r is None or n_blk_r >= 2.0) and not both_morph_confirm_orig)
+            if det_raw == "Tier_1_Gold" and not (g1_contra_gold or gold_decisive_bf):
                 status_i, ver_i = "Audit_Only_Gold_Conflict", "FALSE"
             elif det_raw == "Tier_1b_Author_Hypothesis" and not g1_contra_gold:
                 status_i, ver_i = "Audit_Only_Author_Conflict", "FALSE"
@@ -209,8 +214,11 @@ def build_monograph_reassignment_ledger(
                     ent[fld] = _clean_str(m.get(fld))
             if not ent.get("determiner_tier_raw"):
                 ent["determiner_tier_raw"] = _clean_str(m.get("determiner_tier"))
-        if ent.get("determiner_tier_raw") == "Tier_1_Gold" and ent.get("ledger_status") == "Active_Reassigned":
-            ent["local_osr_verified"], ent["ledger_status"] = "FALSE", "Audit_Only_Gold_Conflict"
+        if ent.get("determiner_tier_raw") == "Tier_1_Gold" and ent.get("ledger_status") == "Active_Reassigned" and cu not in g1_contra_cats:
+            ent_bf = safe_finite_float(ent.get("bf_prior_free_vs_given"))
+            ent_blk = safe_finite_float(ent.get("concordant_organ_blocks"))
+            if not (ent_bf is not None and ent_bf >= 100.0 and (ent_blk is None or ent_blk >= 2.0)):
+                ent["local_osr_verified"], ent["ledger_status"] = "FALSE", "Audit_Only_Gold_Conflict"
         elif ent.get("determiner_tier_raw") == "Tier_1b_Author_Hypothesis" and ent.get("ledger_status") == "Active_Reassigned":
             ent["local_osr_verified"], ent["ledger_status"] = "FALSE", "Audit_Only_Author_Conflict"
         if cu in blocked_cats and ent.get("ledger_status") not in {"Audit_Only_Gold_Conflict", "Audit_Only_Author_Conflict", "Rejected_Low_BF_or_Morph_Confirm"}:
@@ -250,7 +258,7 @@ def apply_wave_b1_ledger_evictions(df: Any, parent_dir: Optional[Path]) -> Any:
             for row in csv.DictReader(fh):
                 sub = _clean_str(row.get("taxonomic_treatment_subtype"))
                 cu = _clean_str(row.get("catalogNumber")).upper()
-                if cu and sub in {"Misidentification_Exclude_Ambiguous", "Mixed_Herbarium_Mount_Quarantine"}:
+                if cu and sub in {"Misidentification_Exclude_Ambiguous", "Audit_Only_Gold_Conflict", "Mixed_Herbarium_Mount_Quarantine"}:
                     quar_map[cu] = sub
     if not reass_map and not quar_map:
         return df

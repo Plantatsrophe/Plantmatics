@@ -188,6 +188,7 @@ eval_step07_misid_adjudication_row <- function(
   }
   if (!is.finite(lr_eco) && has_obs_edaph_i && !is.na(pf_target) && !is.na(rf_sp) && rf_sp == pf_target && is.finite(edaph_z) && edaph_z > 2.0) lr_eco <- 2.5
   eco_veto_misid <- is.finite(lr_eco) && (lr_eco <= 0.25)
+  eco_confirms_given <- has_obs_edaph_i && !is.na(rf_sp) && (rf_sp == given_sp) && is.finite(rf_prob) && (rf_prob >= 0.40) && (!is.finite(edaph_z) || edaph_z <= 1.5)
 
   # Asymmetric out-of-range biogeographic adjustment (> 350 km from G's Gold/Type anchors + USDA out_of_range + sympatric congener 80% core)
   d_gold_i <- misid_ctx$dist_to_given_gold_km[i]
@@ -221,20 +222,25 @@ eval_step07_misid_adjudication_row <- function(
   blk_audit_ok <- !has_blk_data || is_single_blk || (!is.na(n_conc_blk) && n_conc_blk >= 2L)
   if (can_pf) {
     if (det_t == "Tier_1_Gold") {
+      gold_bf_thr <- 100.0
+      has_multi_bas_gold <- is.null(mv$bas_dv) || is.na(mv$bas_dv[i]) || (mv$bas_dv[i] >= 2L)
       if (is_g1_geno_contra) {
         pf_reassign_pass <- TRUE
         pf_reassign_reason <- sprintf("Stage 1 Reassign (Gold Direct G1 Nuclear Contradiction): %s refuted by direct G1 nuclear genomics (%s, BF_pf=%.1f); reassign to %s", given_sp, mv$geno_pred_dv[i], bf_pf, mv$geno_pred_dv[i])
+      } else if (!is_single_blk && blk_audit_ok && has_multi_bas_gold && !eco_veto_misid && !eco_confirms_given && ((has_dual_clf && both_clf_agree) || (is.finite(eff_cda_prob) && eff_cda_prob >= 0.90)) && bf_pf >= gold_bf_thr && (tgt_in_75 || core_cap) && (outside_self_95 || core_cap || (can_out_75 && can_in_80))) {
+        pf_reassign_pass <- TRUE
+        pf_reassign_reason <- sprintf("Stage 1 Reassign (Gold Decisive Multi-Block Bayes Factor): %s refuted against sympatric %s (BF_pf=%.1f >= %.0f, HGB==LDA, blocks=%s); reassign to %s", given_sp, pf_target, bf_pf, gold_bf_thr, ifelse(has_blk_data, sprintf("%d/%d", n_conc_blk, n_obs_blk), "NA"), pf_target)
       } else if (bf_pf >= 25.0 && both_clf_agree && blk_audit_ok && (tgt_in_75 || core_cap) && (!is_single_blk || tgt_in_70)) {
         gold_audit_conflict <- TRUE
-        pf_reassign_reason <- sprintf("Audit_Only_Gold_Conflict (Gold Authority Lock): %s flagged against %s (BF_pf=%.1f >= 25, HGB==LDA, blocks=%s) without direct G1 genomic contradiction; retained as %s for manual review", given_sp, pf_target, bf_pf, ifelse(has_blk_data, sprintf("%d/%d", n_conc_blk, n_obs_blk), "NA"), given_sp)
+        pf_reassign_reason <- sprintf("Audit_Only_Gold_Conflict (Gold Quarantine Band): %s flagged against %s (BF_pf=%.1f >= 25, HGB==LDA, blocks=%s); quarantined from purified training centroids for manual review", given_sp, pf_target, bf_pf, ifelse(has_blk_data, sprintf("%d/%d", n_conc_blk, n_obs_blk), "NA"))
       }
     } else if (det_t == "Tier_1b_Author_Hypothesis") {
       if (is_g1_geno_contra) {
         pf_reassign_pass <- TRUE
         pf_reassign_reason <- sprintf("Stage 1 Reassign (Author Direct G1 Nuclear Contradiction): %s refuted by direct G1 nuclear genomics (%s, BF_pf=%.1f); reassign to %s", given_sp, mv$geno_pred_dv[i], bf_pf, mv$geno_pred_dv[i])
-      } else if (bf_pf >= 20.0 && both_clf_agree && blk_audit_ok && tgt_in_80 && (!is_single_blk || tgt_in_70)) {
+      } else if (bf_pf >= 25.0 && !eco_veto_misid && both_clf_agree && blk_audit_ok && tgt_in_80 && (!is_single_blk || tgt_in_70)) {
         author_audit_conflict <- TRUE
-        pf_reassign_reason <- sprintf("Audit_Only_Author_Conflict (Author Authority Lock): %s flagged against %s (BF_pf=%.1f >= 20, HGB==LDA, blocks=%s) without direct G1 genomic contradiction; retained as %s for manual review", given_sp, pf_target, bf_pf, ifelse(has_blk_data, sprintf("%d/%d", n_conc_blk, n_obs_blk), "NA"), given_sp)
+        pf_reassign_reason <- sprintf("Audit_Only_Author_Conflict (Author Authority Lock): %s flagged against %s (BF_pf=%.1f >= 25, HGB==LDA, blocks=%s) without direct G1 genomic contradiction; retained as %s for manual review", given_sp, pf_target, bf_pf, ifelse(has_blk_data, sprintf("%d/%d", n_conc_blk, n_obs_blk), "NA"), given_sp)
       }
     } else if (is_single_blk) {
       if (bf_pf >= 25.0 && tgt_in_70 && !eco_veto_misid) {
@@ -266,7 +272,6 @@ eval_step07_misid_adjudication_row <- function(
   # Ambiguous Multi-Congener Exclusion: given taxon strongly refuted (P_pf(G) <= 0.05) AND genuinely outside G's 75% core (never inside G's 50% core or confirmed by ecology)
   p_amb_cut <- 0.05
   in_self_50 <- is.finite(self_d2_eff) && (self_d2_eff <= stats::qchisq(0.50, df = max(1L, as.integer(self_df_i))))
-  eco_confirms_given <- has_obs_edaph_i && !is.na(rf_sp) && (rf_sp == given_sp) && is.finite(rf_prob) && (rf_prob >= 0.40) && (!is.finite(edaph_z) || edaph_z <= 1.5)
   ambiguous_exclude_pass <- ok_bas_m_i && !pf_reassign_pass && !gold_audit_conflict && !author_audit_conflict &&
     !(det_t %in% c("Tier_1_Gold", "Tier_1b_Author_Hypothesis")) && !is_intra && !is_type_specimen_i &&
     !open_set_novelty_locked && !deme_shield_active && !exs_supports_given && !geno_supports_given && !is_sensu_stricto_locked_i &&
@@ -309,7 +314,10 @@ apply_step07_mixed_mount_whole_sheet_guard <- function(
   quar_sheets <- character(0)
   for (s_idx in mv$sheet_idx_list) {
     if (length(s_idx) < 2L || any(mv$is_type_dv[s_idx]) || any(status_calls[s_idx] %in% c("Confirmed_Type_Control", "Type_Synonymy_Candidate"))) next
-    if (!any(!is.na(mr_cons[s_idx]) & !as.logical(mr_cons[s_idx]))) next
+    has_pf_split <- !is.null(mv$bf_pf_dv) && !is.null(mv$pf_hgb_tx_dv) &&
+      any(treat_sub[s_idx] == "Misidentification_Reassign" & is.finite(mv$bf_pf_dv[s_idx]) & mv$bf_pf_dv[s_idx] >= 10.0) &&
+      any((treat_sub[s_idx] %in% c("Confirmed_Species", "Ecophenotypic_Plasticity")) & is.finite(mv$bf_pf_dv[s_idx]) & mv$bf_pf_dv[s_idx] <= 0.50 & !is.na(mv$pf_hgb_tx_dv[s_idx]) & (mv$pf_hgb_tx_dv[s_idx] == cl_ctx$sp_clean_vec[s_idx]))
+    if (!any(!is.na(mr_cons[s_idx]) & !as.logical(mr_cons[s_idx])) && !has_pf_split) next
     # Concordant multi-ramet reassignments to the exact same target species T* route normally
     all_conc_reassign <- all(treat_sub[s_idx] == "Misidentification_Reassign") && length(unique(stats::na.omit(rec_taxa[s_idx]))) == 1L
     if (all_conc_reassign) next
