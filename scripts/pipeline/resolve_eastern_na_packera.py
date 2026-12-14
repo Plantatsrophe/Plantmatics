@@ -402,7 +402,7 @@ def main(argv: Optional[Sequence[str]] = None, workspace_root: Optional[Path] = 
             qualifying = discover_qualifying_eastern_species(ws, **disc_kw)
         finally:
             if conn is not None: conn.close()
-        a3_handle = (None, None)
+        a3_handle = None
         phase_b_threads = eff_threads
         if not stage06_only and g3_cmd is not None:
             a3_threads = max(1, min(8, eff_threads // 4)) if (is_real_subprocess_run() and not args.skip_intraspecific_sweep and len(qualifying) > 0) else eff_threads

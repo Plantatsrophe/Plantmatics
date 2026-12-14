@@ -27,6 +27,96 @@ if (!exists("compute_scale_free_spatial_eco_gate_r", mode = "function") && file.
   Cauline_Ontogeny = c("dissection_index", "auriculate_clasping_score", "heteroblasty_ect_distance", "ontogeny_solidity_slope", "ontogeny_ar_slope")
 )
 
+.REC_SCALAR_ORGAN_COLS <- c(
+  "PC1", "PC2", "PC3", "PC4", "PC5",
+  "blade_length_mm", "blade_width_mm", "aspect_ratio", "solidity", "circularity",
+  "basal_cordate_index", "margin_serration_index", "petiole_to_blade_ratio",
+  "sinus_indentation_ratio", "lateral_lobe_count", "blade_cie_l_q85_sheet_delta",
+  "vest_white_wool_frac", "vest_wool_whiteness_idx", "stolon_bridge_score",
+  "root_spread_ar", "plant_height_cm", "log1p_capitulum_count",
+  "involucre_height_mm", "corymb_flatness_ratio", "phyllary_tip_melanism_l"
+)
+
+.rec_collapse_by_gathering <- function(vals, gkeys) {
+  ok <- is.finite(vals)
+  if (!any(ok)) return(numeric(0))
+  vf <- vals[ok]; gf <- gkeys[ok]
+  u_g <- unique(gf)
+  if (length(u_g) == length(vf)) return(vf)
+  vapply(u_g, function(gk) stats::median(vf[gf == gk]), numeric(1L))
+}
+
+.rec_score_scalar_organ_fallback_cda <- function(
+  df_all, idx_par, idx_anc, cand_pool, miss_loc,
+  X_ref_mask, sp_v, rival_var_groups, rival_sp_idx_list, is_low_n = FALSE
+) {
+  n_m <- length(miss_loc)
+  empty_fb <- list(
+    used = rep(FALSE, n_m), prob = rep(NA_real_, n_m), bf = rep(NA_real_, n_m),
+    d2_target = rep(NA_real_, n_m), d2_best_rival = rep(NA_real_, n_m),
+    q_core = NA_real_, q_rev = NA_real_, q_core_vec = rep(NA_real_, n_m), q_rev_vec = rep(NA_real_, n_m),
+    n_traits = rep(0L, n_m), feat_cols = character(0)
+  )
+  if (n_m == 0L || length(idx_anc) < 1L || length(idx_par) < 4L) return(empty_fb)
+  avail_s <- intersect(.REC_SCALAR_ORGAN_COLS, names(df_all))
+  if (length(avail_s) < 2L) return(empty_fb)
+  X_sc_all <- .rec_build_X(df_all, avail_s)
+  dup_a <- .rec_dup_keys(df_all)[idx_anc]
+  cat_a <- .rec_chr(df_all, c("catalogNumber"), nrow(df_all))[idx_anc]
+  gkey_a <- ifelse(nzchar(dup_a), dup_a, cat_a)
+  n0 <- length(idx_par); n_g1 <- max(1L, length(unique(gkey_a)))
+  eff_s <- numeric(0)
+  for (j in seq_along(avail_s)) {
+    v0 <- X_sc_all[idx_par, j]; v0 <- v0[is.finite(v0)]
+    g1 <- .rec_collapse_by_gathering(X_sc_all[idx_anc, j], gkey_a)
+    min_g1 <- if (n_g1 <= 2L) 1L else max(2L, ceiling(0.45 * n_g1))
+    if (length(v0) < max(4L, ceiling(0.30 * n0)) || length(g1) < min_g1) next
+    sc0 <- max(1.4826 * stats::mad(v0, constant = 1.0), stats::sd(v0), 0.0, na.rm = TRUE)
+    if (!is.finite(sc0) || sc0 <= 1e-6) next
+    d_r <- abs(stats::median(g1) - stats::median(v0)) / sc0
+    if (is.finite(d_r)) eff_s[avail_s[j]] <- d_r
+  }
+  min_obs_req <- if (is_low_n) 2L else 3L
+  if (length(eff_s) < min_obs_req) return(empty_fb)
+  ord_s <- sort(eff_s, decreasing = TRUE)
+  pool_cols <- names(ord_s)[seq_len(min(12L, length(ord_s)))]
+  max_p_s <- if (is_low_n) 4L else 6L
+  X_p <- X_sc_all[, pool_cols, drop = FALSE]
+  cand_m_idx <- cand_pool[miss_loc]
+  obs_mat <- is.finite(X_p[cand_m_idx, , drop = FALSE])
+  n_fin_m <- rowSums(obs_mat)
+  empty_fb$n_traits <- as.integer(n_fin_m)
+  sigs <- apply(obs_mat, 1L, function(r) paste(which(r)[seq_len(min(sum(r), max_p_s))], collapse = ","))
+  idx_tr <- c(idx_par, idx_anc); y_tr <- c(rep(0L, length(idx_par)), rep(1L, length(idx_anc)))
+  sp_ref_pool <- sp_v[X_ref_mask]
+  for (sg in unique(sigs[n_fin_m >= min_obs_req])) {
+    pos_j <- as.integer(strsplit(sg, ",", fixed = TRUE)[[1L]])
+    if (length(pos_j) < min_obs_req) next
+    sel_s <- pool_cols[pos_j]
+    ok_g <- which(sigs == sg)
+    X_s <- X_p[, sel_s, drop = FALSE]
+    riv_list <- list()
+    for (rn in names(rival_var_groups)) riv_list[[rn]] <- X_s[rival_var_groups[[rn]], , drop = FALSE]
+    for (rn in names(rival_sp_idx_list)) riv_list[[rn]] <- X_s[rival_sp_idx_list[[rn]], , drop = FALSE]
+    mdl_s <- .rec_fit_shrinkage_cda(X_s[idx_tr, , drop = FALSE], y_tr, X_pool_ref = X_s[X_ref_mask, , drop = FALSE], sp_pool_ref = sp_ref_pool, rival_X_list = riv_list)
+    pr_s <- .rec_pred_shrinkage_cda(mdl_s, X_s[cand_m_idx[ok_g], , drop = FALSE])
+    p_dim <- length(sel_s)
+    qc_p <- as.numeric(stats::qchisq(0.75, df = p_dim))
+    qr_p <- as.numeric(stats::qchisq(0.90, df = p_dim))
+    empty_fb$used[ok_g] <- TRUE
+    empty_fb$prob[ok_g] <- pr_s$prob
+    empty_fb$bf[ok_g] <- pr_s$bf
+    empty_fb$d2_target[ok_g] <- pr_s$d2_target
+    empty_fb$d2_best_rival[ok_g] <- pr_s$d2_best_rival
+    empty_fb$q_core_vec[ok_g] <- qc_p
+    empty_fb$q_rev_vec[ok_g] <- qr_p
+    if (!is.finite(empty_fb$q_core)) {
+      empty_fb$q_core <- qc_p; empty_fb$q_rev <- qr_p; empty_fb$feat_cols <- sel_s
+    }
+  }
+  empty_fb
+}
+
 isTRUE_vec <- function(x) { !is.na(x) & as.logical(x) }
 
 .rec_select_features <- function(df, idx_par, idx_anc, is_low_n = FALSE) {
@@ -36,33 +126,45 @@ isTRUE_vec <- function(x) { !is.na(x) & as.logical(x) }
   if ("plant_height_cm" %in% all_c && "plant_height_mm" %in% all_c) all_c <- setdiff(all_c, "plant_height_mm")
   is_cal <- .rec_bool(df, "is_calibrated_mm", nrow(df))
   mm_c <- grep("_(mm|cm)$", all_c, value = TRUE)
-  n0 <- max(1L, length(idx_par)); n1 <- max(1L, length(idx_anc))
-  max_p <- if (is_low_n) 2L else max(2L, min(8L, floor(n1 / 3L)))
+  dup_a <- .rec_dup_keys(df)[idx_anc]
+  cat_a <- .rec_chr(df, c("catalogNumber"), nrow(df))[idx_anc]
+  gkey_a <- ifelse(nzchar(dup_a), dup_a, cat_a)
+  n0 <- max(1L, length(idx_par)); n_g1 <- max(1L, length(unique(gkey_a)))
+  max_p <- if (is_low_n) 2L else max(3L, min(8L, floor(n_g1 / 2L)))
   min_d <- if (is_low_n) 0.80 else 0.40
-  eff_v <- numeric(0)
+  eff_v <- numeric(0); cov0_v <- numeric(0)
   for (cl in all_c) {
     v_all <- suppressWarnings(as.numeric(df[[cl]]))
     if (cl %in% mm_c) v_all[!is_cal] <- NA_real_
     v0 <- v_all[idx_par]; v0 <- v0[is.finite(v0)]
-    v1 <- v_all[idx_anc]; v1 <- v1[is.finite(v1)]
-    min_v1 <- if (n1 == 1L) 1L else max(2L, ceiling(0.50 * n1))
-    if (length(v0) < max(4L, ceiling(0.35 * n0)) || length(v1) < min_v1) next
+    g1 <- .rec_collapse_by_gathering(v_all[idx_anc], gkey_a)
+    min_g1 <- if (n_g1 == 1L) 1L else max(2L, ceiling(0.50 * n_g1))
+    if (length(v0) < max(4L, ceiling(0.35 * n0)) || length(g1) < min_g1) next
     sc0 <- max(1.4826 * stats::mad(v0, constant = 1.0), stats::sd(v0), 0.0, na.rm = TRUE)
     if (!is.finite(sc0) || sc0 <= 1e-6) next
-    d_rob <- abs(stats::median(v1) - stats::median(v0)) / sc0
-    if (is.finite(d_rob)) eff_v[cl] <- d_rob
+    d_rob <- abs(stats::median(g1) - stats::median(v0)) / sc0
+    if (is.finite(d_rob)) { eff_v[cl] <- d_rob; cov0_v[cl] <- length(v0) / n0 }
   }
   if (length(eff_v) == 0L) return(character(0))
+  # For low-N anchors, prefer broadly measured foliar features (>=50% parent coverage) over sparse reproductive traits
+  if (is_low_n) {
+    broad <- names(eff_v)[cov0_v >= 0.50]
+    use_e <- if (length(broad) >= 2L) eff_v[broad] else eff_v
+    ord_b <- sort(use_e, decreasing = TRUE)
+    return(names(ord_b)[seq_len(min(length(ord_b), 2L))])
+  }
   ord <- sort(eff_v, decreasing = TRUE)
-  if (is_low_n) return(names(ord)[seq_len(min(length(ord), 2L))])
-  chosen <- character(0)
+  # Round-robin across organ blocks: take #1 best trait per block (ranked by effect size) before any #2 trait
+  blk_top1 <- numeric(0); blk_top2 <- numeric(0)
   for (blk_cols in .REC_MORPHO_BLOCKS) {
     bc <- intersect(blk_cols, names(eff_v))
     if (length(bc) == 0L) next
     bs <- sort(eff_v[bc], decreasing = TRUE)
     bs <- bs[bs >= min_d]
-    if (length(bs) > 0L) chosen <- unique(c(chosen, names(bs)[seq_len(min(length(bs), 2L))]))
+    if (length(bs) >= 1L) blk_top1[names(bs)[1L]] <- bs[1L]
+    if (length(bs) >= 2L) blk_top2[names(bs)[2L]] <- bs[2L]
   }
+  chosen <- unique(c(names(sort(blk_top1, decreasing = TRUE)), names(sort(blk_top2, decreasing = TRUE))))
   rem <- setdiff(names(ord[ord >= min_d]), chosen)
   pick <- unique(c(chosen, rem))
   if (length(pick) < 2L) pick <- names(ord)

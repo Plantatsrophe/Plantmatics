@@ -78,10 +78,32 @@ def _rank_priority(rk: str) -> int:
     return {"var.": 3, "subsp.": 2, "species_basionym": 1, "f.": 0}.get(rk, 0)
 
 
+def _build_species_homonym_bucket_map() -> Dict[Tuple[str, str], str]:
+    """Map `(parent_species, normalized_epithet)` -> curated species-basionym key when homonymous with a `var.` spec."""
+    out: Dict[Tuple[str, str], str] = {}
+    for (par, ek), spec in CURATED_HISTORICAL_CONCEPT_SPECS.items():
+        if str(spec.get("original_rank") or "") != "species_basionym":
+            continue
+        bas = str(spec.get("basionym_name") or "").strip()
+        m_b = _BINOM_SYN_RE.match(bas)
+        if not m_b:
+            continue
+        base_ep = normalize_concept_epithet(m_b.group(2).lower())
+        if ek != base_ep and (par, base_ep) in CURATED_HISTORICAL_CONCEPT_SPECS:
+            if str(CURATED_HISTORICAL_CONCEPT_SPECS[(par, base_ep)].get("original_rank") or "") in {"var.", "subsp."}:
+                out[(par, base_ep)] = ek
+    return out
+
+
+_SPECIES_HOMONYM_BUCKET_MAP: Dict[Tuple[str, str], str] = _build_species_homonym_bucket_map()
+
+
 def _parse_synonym_into_bucket(
     raw_syn: str,
     parent_species: str,
     buckets: Dict[Tuple[str, str], Dict[str, Any]],
+    *,
+    explicit_key: Optional[Tuple[str, str]] = None,
 ) -> None:
     txt = re.sub(r"\s+", " ", str(raw_syn or "").strip())
     if not txt:
@@ -101,8 +123,9 @@ def _parse_synonym_into_bucket(
         if full_prefix in excl or is_autonym_for_parent(parent_species, inf_ep) or (parent_species == "Packera aurea" and ep_key == "semicordata"):
             return
         rk_norm = "subsp." if rk_raw in {"subsp", "ssp"} else ("f." if rk_raw in {"f", "forma"} else "var.")
+        target_key = explicit_key if explicit_key is not None else (parent_species, ep_key)
         b = buckets.setdefault(
-            (parent_species, ep_key),
+            target_key,
             {
                 "synonyms": set(),
                 "epithet_variants": set(),
@@ -131,8 +154,11 @@ def _parse_synonym_into_bucket(
         if pair_low in excl or pair_low == parent_species.lower() or is_autonym_for_parent(parent_species, sp_ep):
             return
         ep_key = normalize_concept_epithet(sp_ep)
+        routed_ek = _SPECIES_HOMONYM_BUCKET_MAP.get((parent_species, ep_key), ep_key)
+        target_key = explicit_key if explicit_key is not None else (parent_species, routed_ek)
+        is_isolated_homonym = target_key[1] != ep_key
         b = buckets.setdefault(
-            (parent_species, ep_key),
+            target_key,
             {
                 "synonyms": set(),
                 "epithet_variants": set(),
@@ -144,7 +170,8 @@ def _parse_synonym_into_bucket(
         )
         disp = f"{g} {sp_ep}" + (f" {rest}" if rest else "")
         b["synonyms"].add(disp)
-        b["epithet_variants"].update({sp_ep, ep_key})
+        if not is_isolated_homonym:
+            b["epithet_variants"].update({sp_ep, ep_key})
         b["basionym_binomials"].add(f"{g} {sp_ep}")
         b["ranks"].add("species_basionym")
         for ym in _YEAR_RE.findall(txt):
@@ -281,11 +308,12 @@ def build_genus_historical_registry_from_db(
 
     # 3. Merge curated North American varieties/basionyms (ensuring post-1970 varieties are always present)
     for key_pair, spec in CURATED_HISTORICAL_CONCEPT_SPECS.items():
+        is_iso_hom = key_pair[1] in set(_SPECIES_HOMONYM_BUCKET_MAP.values())
         b = buckets.setdefault(
             key_pair,
             {
                 "synonyms": set(),
-                "epithet_variants": {key_pair[1]},
+                "epithet_variants": set() if is_iso_hom else {key_pair[1]},
                 "basionym_binomials": set(),
                 "ranks": {str(spec.get("original_rank") or "var.")},
                 "years": set(),
@@ -293,7 +321,7 @@ def build_genus_historical_registry_from_db(
             },
         )
         if spec.get("basionym_name"):
-            _parse_synonym_into_bucket(str(spec["basionym_name"]), key_pair[0], buckets)
+            _parse_synonym_into_bucket(str(spec["basionym_name"]), key_pair[0], buckets, explicit_key=key_pair)
         if spec.get("recommended_packera_var_name") and spec.get("nomenclatural_action_needed") == "Existing_Packera_Comb_Available":
             b["packera_var_comb"] = str(spec["recommended_packera_var_name"])
             b["synonyms"].add(str(spec["recommended_packera_var_name"]))
@@ -310,8 +338,9 @@ def build_genus_historical_registry_from_db(
         is_pure_forma = (not has_non_forma_rank) or (ep_key in PURE_FORMA_EPITHETS and best_rank == "f.")
         eval_tier = "Sporadic_Forma_Polymorphism" if is_pure_forma else "Full_Resurrection_Test"
 
-        canon_label = (
-            f"{parent} f. {ep_key}" if is_pure_forma else f"{parent} var. {ep_key}"
+        canon_label = str(
+            spec.get("canonical_concept")
+            or (f"{parent} f. {ep_key}" if is_pure_forma else f"{parent} var. {ep_key}")
         )
         existing_pk_comb = b.get("packera_var_comb")
         rec_name = str(
@@ -369,16 +398,18 @@ def build_genus_historical_registry_from_db(
 
     # 5. Extract voucher-level historical determinations & populate verified type catalog numbers
     cur = conn.cursor()
-    cur.execute(
-        """
-        SELECT catalogNumber, species_standardized, species_raw, scientificName,
-               infraspecific_taxon, type_status, typified_basionym, verbatim_taxon_concept,
-               verbatim_identification_history, identifiedBy, determiner_tier,
-               identification_year, date_identified_raw, year, eventDate, is_open_or_hybrid_concept,
-               stateProvince, county, decimalLatitude, decimalLongitude, is_centroid_or_inst_coord
-        FROM vouchers;
-        """
-    )
+    avail_vcols = {str(r[1]) for r in cur.execute("PRAGMA table_info(vouchers);").fetchall()}
+    sel_cols = [
+        c for c in (
+            "catalogNumber", "species_standardized", "species_raw", "scientificName",
+            "infraspecific_taxon", "type_status", "typified_basionym", "verbatim_taxon_concept",
+            "verbatim_identification_history", "identifiedBy", "determiner_tier",
+            "identification_year", "date_identified_raw", "year", "eventDate", "is_open_or_hybrid_concept",
+            "stateProvince", "county", "decimalLatitude", "decimalLongitude", "is_centroid_or_inst_coord",
+            "exsiccatae_key", "is_primary_duplicate", "exsiccatae_taxonomic_conflict",
+        ) if c in avail_vcols
+    ]
+    cur.execute(f"SELECT {', '.join(sel_cols)} FROM vouchers;")
     v_cols = [d[0] for d in cur.description or ()]
     v_rows = [dict(zip(v_cols, r)) for r in cur.fetchall()]
     sernec_hist = _load_sernec_structured_histories(conn, workspace_root)

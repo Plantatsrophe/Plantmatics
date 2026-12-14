@@ -10,6 +10,108 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 .S06B_VARIETY_VERDICTS <- c("Retain_Recognized_Variety", "Resurrect_as_Valid_Variety", "Recognize_Valid_Variety")
 .S06B_PASS_VERDICTS <- c(.S06B_SPECIES_VERDICTS, .S06B_VARIETY_VERDICTS)
 
+supplement_sympatric_novel_queries_for_stage6b_r <- function(df, concepts_df, focal_taxon, out_reports = "", db_path = NULL) {
+  if (!is.data.frame(df) || nrow(df) == 0L || !is.data.frame(concepts_df) || nrow(concepts_df) == 0L) return(df)
+  have_cats <- if ("catalogNumber" %in% names(df)) unique(.nz_infra(df$catalogNumber)) else character(0)
+  cand_tqs <- character(0)
+  if (nzchar(out_reports)) {
+    p_root <- dirname(dirname(dirname(dirname(normalizePath(out_reports, mustWork = FALSE)))))
+    cand_tqs <- c(
+      file.path(p_root, "00_genus_wide", "02_purified_genus", "data", "tables", "triage_queue.csv"),
+      file.path(dirname(dirname(dirname(normalizePath(out_reports, mustWork = FALSE)))), "00_genus_wide", "02_purified_genus", "data", "tables", "triage_queue.csv")
+    )
+  }
+  tq_p <- cand_tqs[file.exists(cand_tqs) & file.info(cand_tqs)$size > 4L][1L]
+  if (is.na(tq_p) || !nzchar(tq_p)) return(df)
+  gtq <- tryCatch(utils::read.csv(tq_p, stringsAsFactors = FALSE, check.names = FALSE), error = function(e) data.frame())
+  if (!is.data.frame(gtq) || nrow(gtq) == 0L || !("catalogNumber" %in% names(gtq))) return(df)
+  sp_g <- if ("species_standardized" %in% names(gtq)) tolower(.nz_infra(gtq$species_standardized)) else rep("", nrow(gtq))
+  ne_g <- if ("novel_entity_id" %in% names(gtq)) .nz_infra(gtq$novel_entity_id) else rep("", nrow(gtq))
+  is_nov <- grepl("sp[.][[:space:]]*nov", sp_g) | nzchar(ne_g)
+  if (!any(is_nov)) return(df)
+  sub_n <- gtq[is_nov & !(.nz_infra(gtq$catalogNumber) %in% have_cats), , drop = FALSE]
+  if (nrow(sub_n) == 0L) return(df)
+  # Retain novel queries pointing to focal_taxon that sit inside any historical concept's locus_classicus
+  foc_lo <- tolower(trimws(focal_taxon))
+  hint_ok <- rep(FALSE, nrow(sub_n))
+  for (cl in c("morph_nearest_taxon", "nearest_reference_taxon_hint", "recommended_determination", "species_raw")) {
+    if (cl %in% names(sub_n)) hint_ok <- hint_ok | (tolower(.nz_infra(sub_n[[cl]])) == foc_lo)
+  }
+  if (!any(hint_ok)) return(df)
+  sub_n <- sub_n[hint_ok, , drop = FALSE]
+  la_n <- if ("decimalLatitude" %in% names(sub_n)) suppressWarnings(as.numeric(sub_n$decimalLatitude)) else rep(NA_real_, nrow(sub_n))
+  lo_n <- if ("decimalLongitude" %in% names(sub_n)) suppressWarnings(as.numeric(sub_n$decimalLongitude)) else rep(NA_real_, nrow(sub_n))
+  ct_n <- tolower(gsub("[[:space:]]+(county|parish|co[.]?)$", "", if ("county" %in% names(sub_n)) .nz_infra(sub_n$county) else rep("", nrow(sub_n))))
+  in_lc <- rep(FALSE, nrow(sub_n))
+  for (ci in seq_len(nrow(concepts_df))) {
+    lc_la <- suppressWarnings(as.numeric(concepts_df$locus_classicus_lat[ci]))
+    lc_lo <- suppressWarnings(as.numeric(concepts_df$locus_classicus_lon[ci]))
+    lc_r <- suppressWarnings(as.numeric(concepts_df$locus_classicus_radius_km[ci]))
+    if (!is.finite(lc_r) || lc_r <= 0.0) lc_r <- 35.0
+    lc_ct <- tolower(trimws(unlist(strsplit(.nz_infra(concepts_df$locus_classicus_counties[ci]), ";", fixed = TRUE))))
+    lc_ct <- lc_ct[nzchar(lc_ct)]
+    d_ok <- is.finite(la_n) & is.finite(lo_n) & is.finite(lc_la) & is.finite(lc_lo) & (.haversine_vec_km_infra(la_n, lo_n, lc_la, lc_lo) <= lc_r)
+    c_ok <- length(lc_ct) > 0L & nzchar(ct_n) & (ct_n %in% lc_ct)
+    in_lc <- in_lc | d_ok | c_ok
+  }
+  sub_n <- sub_n[in_lc, , drop = FALSE]
+  if (nrow(sub_n) == 0L) return(df)
+  sub_n$._is_sympatric_novel_query <- TRUE
+  if (!("._is_sympatric_novel_query" %in% names(df))) df$._is_sympatric_novel_query <- FALSE
+  all_cols <- union(names(df), names(sub_n))
+  for (cl in setdiff(all_cols, names(df))) df[[cl]] <- NA
+  for (cl in setdiff(all_cols, names(sub_n))) sub_n[[cl]] <- NA
+  rbind(df[, all_cols, drop = FALSE], sub_n[, all_cols, drop = FALSE])
+}
+
+impute_locus_classicus_hopkins_doy_r <- function(df, idx_cand, concept_row) {
+  n <- nrow(df)
+  hop_v <- if ("hopkins_adjusted_doy" %in% names(df)) suppressWarnings(as.numeric(df$hopkins_adjusted_doy)) else rep(NA_real_, n)
+  if (length(idx_cand) == 0L) return(hop_v)
+  lc_la <- suppressWarnings(as.numeric(concept_row$locus_classicus_lat[1L]))
+  lc_lo <- suppressWarnings(as.numeric(concept_row$locus_classicus_lon[1L]))
+  lc_r <- suppressWarnings(as.numeric(concept_row$locus_classicus_radius_km[1L]))
+  if (!is.finite(lc_la) || !is.finite(lc_lo) || (is.finite(lc_r) && lc_r > 75.0)) return(hop_v)
+  anth_v <- if ("is_active_anthesis" %in% names(df)) (!is.na(df$is_active_anthesis) & as.logical(df$is_active_anthesis)) else rep(TRUE, n)
+  doy_v <- if ("doy" %in% names(df)) suppressWarnings(as.numeric(df$doy)) else rep(NA_real_, n)
+  if ("eventDate" %in% names(df)) {
+    ni <- which(!is.finite(doy_v) & !is.na(df$eventDate) & nzchar(trimws(as.character(df$eventDate))))
+    if (length(ni) > 0L) doy_v[ni] <- suppressWarnings(as.numeric(format(as.Date(as.character(df$eventDate[ni]), format = "%Y-%m-%d"), "%j")))
+  }
+  need_i <- idx_cand[anth_v[idx_cand] & !is.finite(hop_v[idx_cand]) & is.finite(doy_v[idx_cand]) & doy_v[idx_cand] >= 1.0 & doy_v[idx_cand] <= 366.0]
+  if (length(need_i) == 0L) return(hop_v)
+
+  lat_v <- if ("decimalLatitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLatitude)) else rep(NA_real_, n)
+  lon_v <- if ("decimalLongitude" %in% names(df)) suppressWarnings(as.numeric(df$decimalLongitude)) else rep(NA_real_, n)
+  el_v <- if ("elevation_m" %in% names(df)) suppressWarnings(as.numeric(df$elevation_m)) else rep(NA_real_, n)
+  lc_el <- if (any(is.finite(el_v[idx_cand]))) stats::median(el_v[idx_cand], na.rm = TRUE) else stats::median(el_v, na.rm = TRUE)
+  if (!is.finite(lc_el)) lc_el <- 60.0
+
+  cal_ok <- is.finite(hop_v) & is.finite(doy_v) & is.finite(lat_v) & is.finite(lon_v)
+  delta_hat <- NA_real_
+  if (sum(cal_ok) >= 8L) {
+    dh <- hop_v[cal_ok] - doy_v[cal_ok]
+    dh[dh > 182.5] <- dh[dh > 182.5] - 365.25; dh[dh < -182.5] <- dh[dh < -182.5] + 365.25
+    use_el <- sum(cal_ok & is.finite(el_v)) >= 8L
+    fit_df <- if (use_el) data.frame(dh = dh[is.finite(el_v[cal_ok])], la = lat_v[cal_ok][is.finite(el_v[cal_ok])], lo = lon_v[cal_ok][is.finite(el_v[cal_ok])], el = el_v[cal_ok][is.finite(el_v[cal_ok])])
+      else data.frame(dh = dh, la = lat_v[cal_ok], lo = lon_v[cal_ok])
+    fit_m <- tryCatch(stats::lm(if (use_el) dh ~ la + lo + el else dh ~ la + lo, data = fit_df), error = function(e) NULL)
+    if (!is.null(fit_m)) {
+      nd <- if (use_el) data.frame(la = lc_la, lo = lc_lo, el = lc_el) else data.frame(la = lc_la, lo = lc_lo)
+      delta_hat <- suppressWarnings(as.numeric(stats::predict(fit_m, newdata = nd)[1L]))
+    }
+  }
+  if (!is.finite(delta_hat)) {
+    lat_ref <- if (any(is.finite(lat_v))) stats::median(lat_v, na.rm = TRUE) else 38.0
+    lon_ref <- if (any(is.finite(lon_v))) stats::median(lon_v, na.rm = TRUE) else -82.0
+    delta_hat <- 4.0 * (lat_ref - lc_la) + 1.25 * (lon_ref - lc_lo)
+  }
+  imp <- (doy_v[need_i] + delta_hat) %% 365.25
+  imp[imp <= 0.0] <- imp[imp <= 0.0] + 365.25
+  hop_v[need_i] <- round(imp, 3)
+  hop_v
+}
+
 .s06b_synonymize_verdict_for_row <- function(audit_df, idx) {
   cur_st <- if ("current_taxonomic_status" %in% names(audit_df)) as.character(audit_df$current_taxonomic_status[idx]) else ""
   if (grepl("^Currently_Recognized", cur_st)) "Reduce_to_Synonymy" else "Retain_in_Synonymy"
@@ -183,6 +285,7 @@ run_stage06b_historical_resurrection <- function(df, lin_res_6a, diag_6a_df, foc
   }
 
   df_eval <- supplement_transcontinental_ss_anchors_r(df, focal_taxon, db_path = db_path)
+  df_eval <- supplement_sympatric_novel_queries_for_stage6b_r(df_eval, concepts_df, focal_taxon, out_reports = out_reports, db_path = db_path)
   full_c <- concepts_df[.nz_infra(concepts_df$concept_eval_tier) != "Sporadic_Forma_Polymorphism", , drop = FALSE]
   forma_df <- audit_sporadic_formae_r(df_eval, concepts_df, vhc_df, focal_taxon)
   if (nrow(forma_df) > 0L) .write_csv_atomic_s06d(forma_df, file.path(out_reports, "forma_polymorphism_audit.csv"))

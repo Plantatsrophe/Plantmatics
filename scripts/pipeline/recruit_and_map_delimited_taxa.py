@@ -162,7 +162,7 @@ def run_followup_recruitment_and_mapping(
         quar_df = explicit_quarantine_df.copy() if explicit_quarantine_df is not None else pd.DataFrame()
     else:
         master_df, comp_df, quar_df = load_recruitment_search_corpus(
-            source_run_dir=Path(source_run_dir), parent_dir=parent_dir, novel_dir=novel_dir, db_path=db_path,
+            source_run_dir=Path(source_run_dir), parent_dir=parent_dir, novel_dir=novel_dir, db_path=db_path, concepts=concepts,
         )
     if explicit_rival_vhc_df is not None:
         rival_vhc_df = explicit_rival_vhc_df.copy()

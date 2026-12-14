@@ -190,11 +190,11 @@ render_single_delimited_range_plate_png <- function(
   pts_all <- rbind(pts_par, pts_anc, pts_hi, pts_rev)
 
   cty_hi_k <- if (nrow(q_hi) > 0L) {
-    ug <- q_hi$spatial_gate_status %in% c("Ungeoreferenced_Anchor_County", "Ungeoreferenced_County_Only")
+    ug <- q_hi$spatial_gate_status %in% c("Ungeoreferenced_Anchor_County", "Ungeoreferenced_County_Only", "Allopatric_Anchor_County_Verified")
     if (any(ug)) unique(.rm_county_keys(q_hi$stateProvince[ug], q_hi$county[ug])) else character(0)
   } else character(0)
   cty_rev_k <- if (nrow(q_rev) > 0L) {
-    ug <- q_rev$spatial_gate_status %in% c("Ungeoreferenced_Anchor_County", "Ungeoreferenced_County_Only")
+    ug <- q_rev$spatial_gate_status %in% c("Ungeoreferenced_Anchor_County", "Ungeoreferenced_County_Only", "Allopatric_Anchor_County_Verified")
     if (any(ug)) unique(.rm_county_keys(q_rev$stateProvince[ug], q_rev$county[ug])) else character(0)
   } else character(0)
 

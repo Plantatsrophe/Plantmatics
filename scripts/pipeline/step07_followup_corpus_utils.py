@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 import pandas as pd
 
 from scripts.pipeline.step07_followup_gis_and_export import format_icn_slip_determination_label
+from scripts.pipeline.step07_followup_sqlite_supplement import supplement_and_hydrate_tier_a_organs
 
 STAGE6B_TRIGGER_VERDICTS = frozenset({
     "Resurrect_as_Distinct_Species",
@@ -26,8 +27,11 @@ PHASE_C2_TRIGGER_RANKS = frozenset({
     "Recommended_Hybrid_or_Allopolyploid",
     "Candidate_New_Species_Pending_DNA",
     "Candidate_New_Species_Pending_Nuclear_Data",
+    "Candidate_New_Variety_Pending_DNA",
     "Candidate_Allopolyploid_Species",
     "Candidate_Apomictic_Microspecies",
+    "Resurrect_Historical_Variety",
+    "Resurrect_Historical_Species",
 })
 STAGE6A_TRIGGER_RANKS = frozenset({
     "Distinct_Species_Candidate",
@@ -115,14 +119,15 @@ def fetch_vhc_maps_and_rivals(
                         recog_cids.add(_nz(cid_h))
         vhc_cols = {r[1] for r in con.execute("PRAGMA table_info(voucher_historical_concepts);").fetchall()}
         typ_col = "is_nomenclatural_type" if "is_nomenclatural_type" in vhc_cols else ("is_concept_type" if "is_concept_type" in vhc_cols else "0")
+        src_col = "assignment_source" if "assignment_source" in vhc_cols else "''"
         sup_expr = "COALESCE(is_superseded_by_specialist, 0) = 0" if "is_superseded_by_specialist" in vhc_cols else "1 = 1"
         rows = con.execute(
-            f"SELECT concept_id, parent_species, catalogNumber, assignment_role, authority_tier, {typ_col} "
+            f"SELECT concept_id, parent_species, catalogNumber, assignment_role, authority_tier, {typ_col}, {src_col} "
             f"FROM voucher_historical_concepts WHERE {sup_expr};"
         ).fetchall()
         rv_rows: List[Dict[str, Any]] = []
-        for cid, par, cat, role, tier, is_typ in rows:
-            cid_s, par_s, cat_s, role_s, tier_s = _nz(cid), _nz(par), _nz(cat), _nz(role), _nz(tier)
+        for cid, par, cat, role, tier, is_typ, asrc in rows:
+            cid_s, par_s, cat_s, role_s, tier_s, src_s = _nz(cid), _nz(par), _nz(cat), _nz(role), _nz(tier), _nz(asrc)
             if not cat_s or role_s == "Forma_Polymorphism":
                 continue
             if role_s in {"Autonym_Control", "Homotypic_Parent_Type"} and par_s:
@@ -130,16 +135,18 @@ def fetch_vhc_maps_and_rivals(
                     aut_map.setdefault(par_s, set()).add(cat_s)
                 rv_rows.append({
                     "catalogNumber": cat_s, "concept_id": cid_s, "parent_species": par_s,
-                    "assignment_role": role_s, "authority_tier": tier_s, "is_recognized_rival": True,
+                    "assignment_role": role_s, "authority_tier": tier_s, "assignment_source": src_s, "is_recognized_rival": True,
                 })
             elif cid_s and (not role_s or role_s == "Candidate_Concept"):
-                anc_map.setdefault(cid_s, set()).add(cat_s)
+                # Keep direct physical slips/types as anchors while letting propagated unannotated duplicates stay in cand_pool for slip printing
+                if src_s != "Exsiccatae_Duplicate_Propagation":
+                    anc_map.setdefault(cid_s, set()).add(cat_s)
                 if int(is_typ or 0) == 1 or tier_s == "Tier_0_Type":
                     typ_map.setdefault(cid_s, set()).add(cat_s)
                 rv_rows.append({
                     "catalogNumber": cat_s, "concept_id": cid_s, "parent_species": par_s,
                     "assignment_role": role_s or "Candidate_Concept", "authority_tier": tier_s,
-                    "is_recognized_rival": cid_s in recog_cids,
+                    "assignment_source": src_s, "is_recognized_rival": cid_s in recog_cids,
                 })
         rv_df = pd.DataFrame(rv_rows) if rv_rows else empty_rv
     finally:
@@ -255,19 +262,53 @@ def collect_delimited_taxa_concepts(
             v_cats: Set[str] = set()
             if not det_v.empty and {"novel_entity_id", "catalogNumber"}.issubset(det_v.columns):
                 sub_v = det_v[det_v["novel_entity_id"].fillna("").astype(str).str.strip() == eid]
+                if "membership_role" in sub_v.columns:
+                    seed_only = sub_v[sub_v["membership_role"].fillna("").astype(str).str.strip().isin({"", "Seed_Query_Voucher"})]
+                    if not seed_only.empty:
+                        sub_v = seed_only
                 v_cats.update(_nz(x) for x in sub_v["catalogNumber"].tolist() if _nz(x))
             if not v_cats:
                 v_cats.update(_nz(x) for x in re.split(r"[;|,]+", _nz(rec.get("catalog_numbers"))) if _nz(x))
+            v_cats.update(_nz(x) for x in re.split(r"[;|,]+", _nz(rec.get("codeme_recruited_catalogs"))) if _nz(x))
+            m_cid = _nz(rec.get("matched_historical_concept_id"))
             if rk == "Matches_Confirmed_Variety":
                 m_var = _nz(rec.get("matched_confirmed_variety")).lower()
                 for c_obj in concepts.values():
-                    if c_obj["source_stage"] == "Stage_6B_Historical" and c_obj["target_taxon_label"].lower() == m_var:
+                    if c_obj["source_stage"] == "Stage_6B_Historical" and (
+                        c_obj["target_taxon_label"].lower() == m_var or (m_cid and c_obj["concept_id"] == m_cid)
+                    ):
                         merged_anc = sorted(set(c_obj["anchor_catalog_numbers"].split(";")) | v_cats - {""})
                         c_obj["anchor_catalog_numbers"] = ";".join(merged_anc)
+                        c_obj["provenance_novel_entity_id"] = eid
                 continue
             if rk not in PHASE_C2_TRIGGER_RANKS or len(v_cats) < 1:
                 continue
             par_sp = _nz(rec.get("target_parent_or_sister") or rec.get("morph_nearest_taxon"))
+            if rk in {"Resurrect_Historical_Variety", "Resurrect_Historical_Species"} and m_cid:
+                if m_cid in concepts:
+                    merged_anc = sorted(set(concepts[m_cid]["anchor_catalog_numbers"].split(";")) | v_cats - {""})
+                    concepts[m_cid]["anchor_catalog_numbers"] = ";".join(merged_anc)
+                    concepts[m_cid]["provenance_novel_entity_id"] = eid
+                    continue
+                rec_comb = _nz(rec.get("recommended_packera_comb") or rec.get("matched_historical_basionym")) or eid
+                comb_anc = sorted(v_cats | set(anc_vhc.get(m_cid, set())))
+                c_rec = {
+                    "concept_id": m_cid, "source_stage": "Phase_C2_Historical_Priority",
+                    "target_taxon_label": rec_comb, "formal_or_provisional_name": rec_comb,
+                    "parent_species": par_sp, "taxonomic_verdict": rk,
+                    "is_published_name": True,
+                    "nomenclatural_action_needed": _nz(rec.get("nomenclatural_action_needed")) or "Requires_Packera_Comb_Nov",
+                    "anchor_catalog_numbers": ";".join(comb_anc),
+                    "type_catalog_numbers": ";".join(sorted(typ_vhc.get(m_cid, set()))),
+                    "post_pub_autonym_catalog_numbers": ";".join(sorted(aut_vhc.get(par_sp, set()))),
+                    "entity_cytotype": _nz(rec.get("entity_cytotype")),
+                    "protologue_ecoregions": "",
+                    "complex_peer_species": _nz(rec.get("sympatric_congeners")),
+                    "provenance_novel_entity_id": eid,
+                }
+                c_rec["formal_or_provisional_name"] = format_icn_slip_determination_label(c_rec)
+                concepts[m_cid] = c_rec
+                continue
             c_rec = {
                 "concept_id": eid, "source_stage": "Phase_C2_Novel",
                 "target_taxon_label": eid, "formal_or_provisional_name": "",
@@ -278,6 +319,7 @@ def collect_delimited_taxa_concepts(
                 "entity_cytotype": _nz(rec.get("entity_cytotype")),
                 "protologue_ecoregions": "",
                 "complex_peer_species": _nz(rec.get("sympatric_congeners")),
+                "provenance_novel_entity_id": eid,
             }
             c_rec["formal_or_provisional_name"] = format_icn_slip_determination_label(c_rec)
             concepts[eid] = c_rec
@@ -348,6 +390,7 @@ def load_recruitment_search_corpus(
     parent_dir: Optional[Path] = None,
     novel_dir: Optional[Path] = None,
     db_path: Optional[Path] = None,
+    concepts: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Load purified master cohort hydrated from SQLite, Leiden complex peers, and non-taphonomic quarantines."""
     master_df = pd.DataFrame()
@@ -405,4 +448,15 @@ def load_recruitment_search_corpus(
     quar_df = pd.concat(quar_frames, ignore_index=True) if quar_frames else pd.DataFrame()
     if not quar_df.empty:
         quar_df = hydrate_master_from_sqlite(quar_df, db_path)
+    quar_cats: Set[str] = set()
+    if not quar_df.empty and "catalogNumber" in quar_df.columns:
+        quar_cats = {_nz(x) for x in quar_df["catalogNumber"].tolist() if _nz(x)}
+    tgt_parents = {_nz(c.get("parent_species")) for c in (concepts or ()) if _nz(c.get("parent_species"))}
+    anc_cats: Set[str] = set()
+    for c in (concepts or ()):
+        anc_cats.update(_nz(x) for x in re.split(r"[;|,]+", _nz(c.get("anchor_catalog_numbers"))) if _nz(x))
+    master_df = supplement_and_hydrate_tier_a_organs(
+        master_df, db_path, target_parents=tgt_parents, anchor_catalogs=anc_cats, quarantine_cats=quar_cats,
+    )
+    master_df = hydrate_master_from_sqlite(master_df, db_path)
     return master_df, comp_df, quar_df

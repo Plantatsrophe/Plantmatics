@@ -382,3 +382,101 @@ compute_scale_free_spatial_eco_gate_r <- function(
     in_anchor_l4 = in_anc_l4, in_anchor_l3 = in_anc_l3, spatial_status = sp_stat
   )
 }
+
+is_zahn_rjk_allopatric_group_r <- function(
+  lat_v, lon_v, geo_ok, grp_idx, ext_idx,
+  zahn_k = 2.0, min_zahn_ratio = 2.0, min_gap_floor_km = 15.0
+) {
+  gg <- grp_idx[geo_ok[grp_idx]]
+  ee <- setdiff(ext_idx[geo_ok[ext_idx]], gg)
+  if (length(gg) < 1L || length(ee) < 4L) {
+    return(list(is_allopatric = FALSE, bridge_km = NA_real_, zahn_ratio = NA_real_, rjk_break = FALSE))
+  }
+  u_g <- gg[!duplicated(paste0(round(lat_v[gg], 3), "|", round(lon_v[gg], 3)))]
+  u_e <- ee[!duplicated(paste0(round(lat_v[ee], 3), "|", round(lon_v[ee], 3)))]
+  if (length(u_g) < 1L || length(u_e) < 4L) {
+    return(list(is_allopatric = FALSE, bridge_km = NA_real_, zahn_ratio = NA_real_, rjk_break = FALSE))
+  }
+  # Cap exterior points deterministically to the 200 nearest regional parent localities so distant Boreal edges never mask local disjunctions
+  if (length(u_e) > 200L) {
+    D_ge0 <- .rec_hav_mat(lat_v[u_g], lon_v[u_g], lat_v[u_e], lon_v[u_e])
+    d_to_g <- apply(D_ge0, 2L, min)
+    u_e <- u_e[order(d_to_g)[seq_len(200L)]]
+  }
+  pool_u <- c(u_g, u_e)
+  n_g <- length(u_g); n_tot <- length(pool_u)
+  D_all <- .rec_hav_mat(lat_v[pool_u], lon_v[pool_u], lat_v[pool_u], lon_v[pool_u])
+  mst <- .rec_prim_mst(D_all)
+  w_all <- mst$w
+  if (length(w_all) < 4L) {
+    return(list(is_allopatric = FALSE, bridge_km = NA_real_, zahn_ratio = NA_real_, rjk_break = FALSE))
+  }
+  # Detect scale-free Zahn (1971) + leave-one-out Reverse-Jackknife MST disjunction edges
+  q_all <- as.numeric(stats::quantile(w_all, probs = c(0.25, 0.75, 0.90), na.rm = TRUE, names = FALSE))
+  tukey_ext <- q_all[2L] + 3.0 * max(q_all[2L] - q_all[1L], 1e-3)
+  is_cut <- rep(FALSE, length(w_all))
+  for (ei in seq_along(w_all)) {
+    we <- w_all[ei]
+    if (!is.finite(we) || we < as.numeric(min_gap_floor_km) || we <= q_all[3L] || we <= tukey_ext) next
+    w_bg <- sort(w_all[is.finite(w_all) & w_all < we])
+    if (length(w_bg) < 3L) next
+    bg_gaps <- diff(w_bg)
+    t_crit <- 0.95 * sqrt(as.numeric(length(w_bg) + 1L)) + 0.2
+    rjk_thr <- mean(bg_gaps) + t_crit * max(stats::sd(bg_gaps), 1e-3)
+    if ((we - max(w_bg)) <= rjk_thr) next
+    # Local depth-2 MST neighborhood excluding edge ei on the larger/main-side endpoint
+    sub_u <- mst$u[-ei]; sub_v <- mst$v[-ei]; sub_w <- mst$w[-ei]
+    wl_u <- .rec_zahn_local_w(mst$u[ei], sub_u, sub_v, sub_w, max_depth = 2L)
+    wl_v <- .rec_zahn_local_w(mst$v[ei], sub_u, sub_v, sub_w, max_depth = 2L)
+    w_loc <- if (length(wl_u) >= length(wl_v) && length(wl_u) >= 2L) wl_u else if (length(wl_v) >= 2L) wl_v else w_bg
+    mu_l <- mean(w_loc); sd_l <- stats::sd(w_loc); if (!is.finite(sd_l)) sd_l <- 0.0
+    if ((we > (mu_l + as.numeric(zahn_k) * sd_l)) && ((we / max(mu_l, 1e-3)) >= as.numeric(min_zahn_ratio))) {
+      is_cut[ei] <- TRUE
+    }
+  }
+  if (!any(is_cut)) {
+    return(list(is_allopatric = FALSE, bridge_km = min(D_all[seq_len(n_g), (n_g + 1L):n_tot]), zahn_ratio = 0.0, rjk_break = FALSE))
+  }
+  # Connected components of pooled MST after severing Zahn+RJK disjunction edges
+  comp_id <- rep(0L, n_tot); cur_c <- 0L
+  keep_e <- which(!is_cut)
+  for (s in seq_len(n_tot)) {
+    if (comp_id[s] != 0L) next
+    cur_c <- cur_c + 1L; q <- s; comp_id[s] <- cur_c; hd <- 1L
+    while (hd <= length(q)) {
+      u <- q[hd]; hd <- hd + 1L
+      nbs <- c(mst$v[keep_e][mst$u[keep_e] == u], mst$u[keep_e][mst$v[keep_e] == u])
+      nbs <- nbs[comp_id[nbs] == 0L]
+      if (length(nbs) > 0L) { comp_id[nbs] <- cur_c; q <- c(q, nbs) }
+    }
+  }
+  c_tab <- table(comp_id)
+  main_comp <- as.integer(names(c_tab)[which.max(c_tab)[1L]])
+  grp_comps <- unique(comp_id[seq_len(n_g)])
+  is_allo <- (c_tab[as.character(main_comp)] >= 4L) && !(main_comp %in% grp_comps)
+  cut_w <- max(w_all[is_cut])
+  list(is_allopatric = isTRUE(is_allo), bridge_km = round(cut_w, 2), zahn_ratio = round(cut_w / max(mean(w_all[!is_cut]), 1e-3), 3), rjk_break = TRUE)
+}
+
+classify_anchor_counties_allopatry_r <- function(df, anchor_idx, parent_idx, rival_idx = integer(0)) {
+  n <- nrow(df)
+  lat_v <- .rec_num(df, c("decimalLatitude", "latitude"), n)
+  lon_v <- .rec_num(df, c("decimalLongitude", "longitude"), n)
+  is_cent <- .rec_bool(df, "is_centroid_or_inst_coord", n)
+  geo_ok <- is.finite(lat_v) & is.finite(lon_v) & abs(lat_v) <= 90.0 & abs(lon_v) <= 180.0 &
+    !(abs(lat_v) < 1e-4 & abs(lon_v) < 1e-4) & !is_cent
+  ck_v <- .rec_county_key(.rec_chr(df, c("stateProvince"), n), .rec_chr(df, c("county"), n))
+  anc_ctys <- unique(ck_v[anchor_idx][nzchar(ck_v[anchor_idx])])
+  rival_ctys <- if (length(rival_idx) > 0L) unique(ck_v[rival_idx][nzchar(ck_v[rival_idx])]) else character(0)
+  out_flags <- stats::setNames(rep(FALSE, length(anc_ctys)), anc_ctys)
+  if (length(anc_ctys) == 0L) return(out_flags)
+  ext_pool <- setdiff(parent_idx, anchor_idx)
+  for (ck in anc_ctys) {
+    if (ck %in% rival_ctys) next
+    grp_ck <- intersect(anchor_idx, which(ck_v == ck))
+    if (!any(geo_ok[grp_ck])) grp_ck <- anchor_idx
+    res_ck <- is_zahn_rjk_allopatric_group_r(lat_v, lon_v, geo_ok, grp_ck, ext_pool)
+    out_flags[ck] <- isTRUE(res_ck$is_allopatric)
+  }
+  out_flags
+}
