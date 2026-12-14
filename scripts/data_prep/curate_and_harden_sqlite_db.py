@@ -324,12 +324,15 @@ def curate_sqlite_database(
 
         df_v = pd.DataFrame(rows_cur)
         df_v["_raw_habitat"] = ""
+        df_v["exsiccatae_gold_taxon"] = ""
+        df_v["exsiccatae_taxonomic_conflict"] = False
         df_v = apply_corpus_authority_tiers(df_v, db_path=db_p, workspace_dir=ws_root)
         df_v, _ = filter_vouchers_by_usda_county_range(
             df_v, standardize_taxon_fn=standardize_packera_taxon, drop_out_of_range=False,
             allow_network=False, db_path=db_p, workspace_dir=ws_root, conn=conn,
         )
         df_v = stratify_duplicates(df_v)
+        df_v = apply_corpus_authority_tiers(df_v, db_path=db_p, workspace_dir=ws_root)
         df_v = df_v.drop(columns=[c for c in ("_raw_habitat",) if c in df_v.columns])
 
         upsert_vouchers_records(conn, df_v.where(pd.notna(df_v), None).to_dict(orient="records"))
