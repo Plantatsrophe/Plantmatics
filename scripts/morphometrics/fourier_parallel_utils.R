@@ -181,37 +181,31 @@ aggregate_step03_otu_medians_fast <- function(closed_leaf_df, all_harm_cols, sym
   lz_vec <- if ("leaf_zone" %in% names(closed_leaf_df)) tolower(trimws(as.character(closed_leaf_df$leaf_zone))) else rep("basal", n_rows)
   lz_vec[is.na(lz_vec) | !(lz_vec %in% c("basal", "cauline"))] <- "basal"
 
-  grp_list <- vector("list", length(raw_groups))
-  kept_g <- 0L
-  first_idx <- integer(length(raw_groups))
-  is_caul_fb_vec <- logical(length(raw_groups))
+  grp_list <- vector("list", length(raw_groups)); kept_g <- 0L
+  first_idx <- integer(length(raw_groups)); is_caul_fb_vec <- logical(length(raw_groups))
+  amm_pre <- if ("area_mm2" %in% names(closed_leaf_df)) suppressWarnings(as.numeric(closed_leaf_df$area_mm2)) else rep(NA_real_, n_rows)
+  blm_pre <- if ("blade_length_mm" %in% names(closed_leaf_df)) suppressWarnings(as.numeric(closed_leaf_df$blade_length_mm)) else rep(NA_real_, n_rows)
   for (g in seq_along(raw_groups)) {
-    idx <- raw_groups[[g]]
+    idx <- raw_groups[[g]]; if (length(idx) == 0L) next
+    if (has_out_col && any(!out_vec[idx], na.rm = TRUE)) idx <- idx[!out_vec[idx]]
     if (length(idx) == 0L) next
-    if (has_out_col && any(!out_vec[idx], na.rm = TRUE)) {
-      idx <- idx[!out_vec[idx]]
+    bas_idx <- idx[lz_vec[idx] == "basal"]; caul_idx <- idx[lz_vec[idx] == "cauline"]
+    # Withered-base / detached terminal-lobe scrap guard: tiny <160 mm2 & <20 mm "basal" scraps on large-cauline (>=500 mm2) plants
+    if (length(bas_idx) >= 1L && length(caul_idx) >= 1L) {
+      ba <- amm_pre[bas_idx]; bl <- blm_pre[bas_idx]; ca <- amm_pre[caul_idx]
+      if (all(is.finite(ba)) && all(is.finite(bl)) && any(is.finite(ca)) &&
+          max(ba) < 160.0 && max(bl) < 20.0 && max(ca, na.rm = TRUE) >= 500.0 && (max(ba) / max(ca, na.rm = TRUE)) < 0.20) {
+        bas_idx <- integer(0); idx <- caul_idx
+      }
     }
-    if (length(idx) == 0L) next
-    bas_idx <- idx[lz_vec[idx] == "basal"]
     kept_g <- kept_g + 1L
-    if (length(bas_idx) >= 1L) {
-      grp_list[[kept_g]] <- bas_idx
-      first_idx[kept_g] <- bas_idx[1L]
-      is_caul_fb_vec[kept_g] <- FALSE
-    } else {
-      grp_list[[kept_g]] <- idx
-      first_idx[kept_g] <- idx[1L]
-      is_caul_fb_vec[kept_g] <- TRUE
-    }
+    if (length(bas_idx) >= 1L) { grp_list[[kept_g]] <- bas_idx; first_idx[kept_g] <- bas_idx[1L]; is_caul_fb_vec[kept_g] <- FALSE }
+    else { grp_list[[kept_g]] <- idx; first_idx[kept_g] <- idx[1L]; is_caul_fb_vec[kept_g] <- TRUE }
   }
   if (kept_g == 0L) return(data.frame())
-  grp_list <- grp_list[seq_len(kept_g)]
-  first_idx <- first_idx[seq_len(kept_g)]
-  is_caul_fb_vec <- is_caul_fb_vec[seq_len(kept_g)]
+  grp_list <- grp_list[seq_len(kept_g)]; first_idx <- first_idx[seq_len(kept_g)]; is_caul_fb_vec <- is_caul_fb_vec[seq_len(kept_g)]
   ord_g <- order(pid_col[first_idx], cat_col[first_idx])
-  grp_list <- grp_list[ord_g]
-  first_idx <- first_idx[ord_g]
-  is_caul_fb_vec <- is_caul_fb_vec[ord_g]
+  grp_list <- grp_list[ord_g]; first_idx <- first_idx[ord_g]; is_caul_fb_vec <- is_caul_fb_vec[ord_g]
   n_spec <- length(grp_list)
 
   harm_mat <- as.matrix(closed_leaf_df[, all_harm_cols, drop = FALSE])

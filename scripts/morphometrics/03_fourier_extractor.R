@@ -120,7 +120,7 @@ extract_symmetric_fourier_pcs <- function(ef, fac_df = NULL, num_pcs = 5, seed =
   sv <- if (length(sr) > 0) ifelse(vc, rowSums(coe[, sr, drop = FALSE]^2, na.rm = TRUE), NA_real_) else rep(0.0, nrow(coe)); av <- if (length(ar) > 0) ifelse(vc, rowSums(coe[, ar, drop = FALSE]^2, na.rm = TRUE), NA_real_) else rep(0.0, nrow(coe)); pa <- ifelse(vc, av / pmax(sv + av, 1e-12), NA_real_)
   out_df <- if (!is.null(fac_df)) as.data.frame(fac_df) else data.frame(row_id = seq_len(nrow(coe)))
   ts <- if (exists(".identify_type_specimen_vec", mode = "function")) .identify_type_specimen_vec(out_df)$is_type_specimen else rep(FALSE, nrow(out_df)); sol <- if ("solidity" %in% names(out_df)) ifelse(is.na(out_df$solidity), 1.0, as.numeric(out_df$solidity)) else rep(1.0, nrow(out_df))
-  cc <- coe; cc[!is.finite(cc)] <- 0.0; rc <- compute_dissection_aware_roughness(cc, solidity_vec = sol, pct_asymmetry_vec = ifelse(is.finite(pa), pa, 0.0))
+  cc <- coe; cc[!is.finite(cc)] <- 0.0; rc <- compute_dissection_aware_roughness(cc, solidity_vec = sol, pct_asymmetry_vec = ifelse(is.finite(pa), pa, 0.0), lobe_count_vec = if ("lateral_lobe_count" %in% names(out_df)) out_df$lateral_lobe_count else NULL, sinus_vec = if ("sinus_indentation_ratio" %in% names(out_df)) out_df$sinus_indentation_ratio else NULL)
   iso <- ifelse(vc, rc$is_contour_outlier, FALSE); iso[as.logical(ts)] <- FALSE; coe_s <- coe
   if (length(ar) > 0L && any(vc)) coe_s[which(vc), ar] <- 0.0
   scols <- grep("^[AD]_?[0-9]+$", colnames(coe_s), value = TRUE); smat <- coe_s[, if (length(scols) > 0) scols else colnames(coe_s), drop = FALSE]; if (any(!vc)) smat[!vc, ] <- NA_real_
@@ -444,7 +444,8 @@ run_fourier_extraction <- function(opts) {
     lpcs <- as.matrix(efa_df[c_idx, paste0("PC", seq_len(min(k_export, ncol(pca_fit$rotation)))), drop = FALSE])
     fpl <- which(efa_df$authority_weight[c_idx] > 0 & !efa_df$is_contour_outlier[c_idx])
     kmcd <- max(2L, min(k_95, ncol(lpcs), max(2L, floor(nrow(lpcs) / 3L))))
-    mo <- screen_regime_stratified_mcd_outliers(lpcs, fit_pos = fpl, solidity_vec = efa_df$solidity[c_idx], is_dissected_vec = efa_df$is_dissected[c_idx], zone_vec = lz_l[c_idx], k_mcd = kmcd, p_cutoff = 0.001, seed = f_cfg$random_seed)
+    dis_imm <- is.finite(efa_df$solidity[c_idx]) & (efa_df$solidity[c_idx] < 0.70) & is.finite(efa_df$pct_asymmetry[c_idx]) & (efa_df$pct_asymmetry[c_idx] <= 0.12) & (((if ("lateral_lobe_count" %in% names(efa_df)) suppressWarnings(as.numeric(efa_df$lateral_lobe_count[c_idx])) else rep(0.0, length(c_idx))) >= 5.0 & (if ("sinus_indentation_ratio" %in% names(efa_df)) suppressWarnings(as.numeric(efa_df$sinus_indentation_ratio[c_idx])) else rep(0.0, length(c_idx))) >= 0.85) | (efa_df$solidity[c_idx] < 0.65 & is.finite(efa_df$harmonic_roughness[c_idx]) & efa_df$harmonic_roughness[c_idx] <= 0.18))
+    mo <- screen_regime_stratified_mcd_outliers(lpcs, fit_pos = fpl, solidity_vec = efa_df$solidity[c_idx], is_dissected_vec = efa_df$is_dissected[c_idx], zone_vec = lz_l[c_idx], k_mcd = kmcd, p_cutoff = 0.001, seed = f_cfg$random_seed, immune_mask = dis_imm)
     if ("is_type_specimen" %in% names(efa_df)) mo[as.logical(efa_df$is_type_specimen[c_idx])] <- FALSE
     new_f <- mo & !as.logical(efa_df$is_contour_outlier[c_idx])
     if (any(new_f) && sum(!mo) >= 5L) {

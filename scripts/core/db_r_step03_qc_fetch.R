@@ -52,22 +52,23 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
       is_ect_only_flag[ect_exp_pass] <- TRUE
     }
   }
+  pinn_tatter_codes <- c("DEGRADED_OR_TATTERED_BLADE", "UNILATERAL_ASYMMETRY_OR_TEAR")
+  sol <- if ("solidity" %in% names(df)) suppressWarnings(as.numeric(df$solidity)) else rep(NA_real_, n)
+  sia_abs <- if ("si_a" %in% names(df)) abs(suppressWarnings(as.numeric(df$si_a))) else rep(NA_real_, n)
+  bd <- if ("bilateral_dice" %in% names(df)) suppressWarnings(as.numeric(df$bilateral_dice)) else rep(NA_real_, n)
+  llc_pre <- if ("lateral_lobe_count" %in% names(df)) suppressWarnings(as.numeric(df$lateral_lobe_count)) else rep(NA_real_, n)
+  sin_pre <- if ("sinus_indentation_ratio" %in% names(df)) suppressWarnings(as.numeric(df$sinus_indentation_ratio)) else rep(NA_real_, n)
+  ect_ok_pre <- if ("ect_qc_pass" %in% names(df)) tolower(trimws(as.character(df$ect_qc_pass))) %in% c("1", "1.0", "true", "t", "yes") else rep(FALSE, n)
+  is_pinn_ect_rescue <- ect_ok_pre & !is_multi_cc & !is_enc_void & is.finite(sol) & (sol < 0.55) & is.finite(llc_pre) & (llc_pre >= 5.0) & is.finite(sin_pre) & (sin_pre >= 0.85) & (is.na(bd) | bd >= 0.45) & (is.na(sia_abs) | sia_abs < 0.38) & vapply(raw_qfr, function(s) {
+    toks <- trimws(unlist(strsplit(s, "[;,]"))); toks <- toks[nzchar(toks) & !(toks %in% c("PASS", "OK", "NONE", "NA"))]; length(toks) > 0L && all(toks %in% pinn_tatter_codes)
+  }, logical(1))
   if ("efa_qc_pass" %in% names(df)) {
-    raw_eqc <- tolower(trimws(as.character(df$efa_qc_pass)))
-    eqc_fail <- !is.na(raw_eqc) & raw_eqc %in% c("0", "0.0", "false", "f", "no")
-    if (isTRUE(allow_multi_component_ect)) {
-      keep[eqc_fail & !(is_ect_only_flag | is_nov_dimless_rescue | ((is_multi_cc | is_enc_void) & !nzchar(raw_qfr)))] <- FALSE
-    } else {
-      keep[eqc_fail & !is_nov_dimless_rescue] <- FALSE
-    }
+    eqc_fail <- tolower(trimws(as.character(df$efa_qc_pass))) %in% c("0", "0.0", "false", "f", "no")
+    keep[eqc_fail & !(if (isTRUE(allow_multi_component_ect)) (is_ect_only_flag | is_nov_dimless_rescue | is_pinn_ect_rescue | ((is_multi_cc | is_enc_void) & !nzchar(raw_qfr))) else (is_nov_dimless_rescue | is_pinn_ect_rescue))] <- FALSE
   }
   if ("qc_flag_reason" %in% names(df)) {
     bad_qfr <- nzchar(raw_qfr) & !(raw_qfr %in% c("PASS", "OK", "NONE", "NA"))
-    if (isTRUE(allow_multi_component_ect)) {
-      keep[bad_qfr & !is_ect_only_flag & !is_nov_dimless_rescue] <- FALSE
-    } else {
-      keep[bad_qfr & !is_nov_dimless_rescue] <- FALSE
-    }
+    keep[bad_qfr & !is_nov_dimless_rescue & !is_pinn_ect_rescue & !(isTRUE(allow_multi_component_ect) & is_ect_only_flag)] <- FALSE
   }
   if ("detector_class_id" %in% names(df)) {
     dcid <- suppressWarnings(as.integer(df$detector_class_id))
@@ -87,20 +88,14 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
     keep[!is.na(haf) & is.finite(haf) & (haf > 0.035)] <- FALSE
   }
 
-  sol <- if ("solidity" %in% names(df)) suppressWarnings(as.numeric(df$solidity)) else rep(NA_real_, n)
-  sia_abs <- if ("si_a" %in% names(df)) abs(suppressWarnings(as.numeric(df$si_a))) else rep(NA_real_, n)
   bls_vec <- if ("bilateral_lobe_symmetry" %in% names(df)) {
     raw_bls <- tolower(trimws(as.character(df$bilateral_lobe_symmetry)))
     ifelse(is.na(raw_bls) | !nzchar(raw_bls) | raw_bls == "na", NA, raw_bls %in% c("1", "1.0", "true", "t", "yes"))
-  } else {
-    rep(NA, n)
-  }
+  } else rep(NA, n)
   # Grant alternate-pinna bilateral_dice relaxation ONLY when bilateral_lobe_symmetry is verified
-  is_verified_diss <- ((!is.na(sol) & is.finite(sol) & (sol < 0.72)) &
+  is_verified_diss <- is_pinn_ect_rescue | (((!is.na(sol) & is.finite(sol) & (sol < 0.72)) &
     ifelse(!is.na(bls_vec), bls_vec, is.na(sia_abs) | (sia_abs < 0.28))) |
-    (is_multi_cc & ifelse(!is.na(bls_vec), bls_vec, is.na(sia_abs) | (sia_abs < 0.28)))
-
-  bd <- if ("bilateral_dice" %in% names(df)) suppressWarnings(as.numeric(df$bilateral_dice)) else rep(NA_real_, n)
+    (is_multi_cc & ifelse(!is.na(bls_vec), bls_vec, is.na(sia_abs) | (sia_abs < 0.28))))
   if ("lm3_gates_pass" %in% names(df)) {
     raw_gp <- tolower(trimws(as.character(df$lm3_gates_pass)))
     gp_fail <- !is.na(raw_gp) & raw_gp %in% c("0", "0.0", "false", "f", "no")

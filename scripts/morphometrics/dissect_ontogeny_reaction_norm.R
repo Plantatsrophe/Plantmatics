@@ -229,7 +229,8 @@ fit_apply_step03_ontogenetic_reaction_norms <- function(closed_leaf_df, specimen
       if (length(idx) == 0L) next
       tx_i <- if (nzchar(sp_spec[i])) sp_spec[i] else sp_leaf[idx[1L]]
       bas_idx_i <- idx[is.na(lz_l[idx]) | lz_l[idx] != "cauline"]
-      all_caul_i <- length(bas_idx_i) == 0L
+      blc_sp_i <- if ("basal_leaf_count" %in% names(specimen_df)) suppressWarnings(as.integer(specimen_df$basal_leaf_count[i])) else NA_integer_
+      all_caul_i <- (length(bas_idx_i) == 0L) || (!is.na(blc_sp_i) && blc_sp_i == 0L)
       idx_s <- idx[has_s[idx]]
       if (length(idx_s) == 0L) {
         if (has_mts_c) mts_u[k] <- if (isTRUE(all_caul_i)) "Cauline_Only_Fallback" else "Basal_Rosette"

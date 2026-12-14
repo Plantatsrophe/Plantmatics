@@ -245,19 +245,30 @@ class TestStep07MisidAdjudicationAndLedger(unittest.TestCase):
         res = _run_r_json(
             """
             source("scripts/core/db_r_step03_qc_fetch.R")
+            source("scripts/morphometrics/fourier_parallel_utils.R")
             source("scripts/morphometrics/auth_misid_capture_utils.R")
             source("scripts/analysis/step07_postprocess_guards_utils.R")
             source("scripts/analysis/07_triage_dashboard_synthesis.R")
 
-            # Pillar 5: Step 03 rescued rosette-blob guard rejects zero-lobe / giant clumps while keeping genuine dissected leaves
+            # Pillar 5 + BRIT528688 bipinnatisect rescue & USCH0013077 tiny-basal scrap guard
             qc_df <- data.frame(
-              shape_id = c("VSC0060870_dissected_leaf_1", "MILL_dissected_leaf_1", "NORM_leaf_1"),
-              lateral_lobe_count = c(0L, 6L, 0L), area_mm2 = c(9601.7, 1150.0, 900.0),
-              blade_length_mm = c(207.3, 62.0, 35.0), enclosed_void_frac = c(0.1568, 0.01, 0.0),
-              ect_qc_pass = c(1L, 1L, 1L), efa_qc_pass = c(0L, 1L, 1L), qc_flag_reason = c("ENCLOSED_INTERLOBE_VOID", "PASS", "PASS"),
+              shape_id = c("VSC0060870_dissected_leaf_1", "MILL_dissected_leaf_1", "NORM_leaf_1", "BRIT528688_p0_leaf3"),
+              lateral_lobe_count = c(0L, 6L, 0L, 11L), area_mm2 = c(9601.7, 1150.0, 900.0, 428.0),
+              blade_length_mm = c(207.3, 62.0, 35.0, 78.0), solidity = c(0.82, 0.45, 0.88, 0.33),
+              sinus_indentation_ratio = c(0.20, 0.95, 0.30, 1.00), bilateral_dice = c(0.80, 0.65, 0.85, 0.49), si_a = c(0.10, 0.22, 0.12, 0.32),
+              enclosed_void_frac = c(0.1568, 0.01, 0.0, 0.0),
+              ect_qc_pass = c(1L, 1L, 1L, 1L), efa_qc_pass = c(0L, 1L, 1L, 0L),
+              qc_flag_reason = c("ENCLOSED_INTERLOBE_VOID", "PASS", "PASS", "DEGRADED_OR_TATTERED_BLADE;UNILATERAL_ASYMMETRY_OR_TEAR"),
               stringsAsFactors = FALSE
             )
-            qc_keep <- evaluate_step03_lm3_efa_qc(qc_df, allow_multi_component_ect = TRUE)
+            qc_keep <- evaluate_step03_lm3_efa_qc(qc_df, allow_multi_component_ect = FALSE)
+            scrap_df <- data.frame(
+              catalogNumber = rep("USCH_SCRAP", 3L), plant_individual_id = rep(0L, 3L), leaf_zone = c("basal", "basal", "cauline"),
+              area_mm2 = c(55.7, 142.1, 1272.2), blade_length_mm = c(9.4, 16.4, 64.2), is_calibrated_mm = rep(TRUE, 3L),
+              solidity = c(0.54, 0.65, 0.63), aspect_ratio = c(1.45, 2.32, 2.41), A1 = c(-1.2, -1.3, -1.1), D1 = c(0.4, 0.5, 0.3),
+              stringsAsFactors = FALSE
+            )
+            scrap_otu <- aggregate_step03_otu_medians_fast(scrap_df, c("A1", "D1"), c("A1", "D1"))
 
             # Pillar 4: Weighted organ blocks include foliar vestiture and resist noisy dilution
             set.seed(7L)
@@ -279,41 +290,43 @@ class TestStep07MisidAdjudicationAndLedger(unittest.TestCase):
             )
 
             # Pillars 1, 2, 3, 4b: Full Step 07 matrix check (WVHP ramet non-erasure, GA discordant backdoor block, Tier_1b lock, Gold BF>=25)
-            n_t <- 26L
-            sp_v <- c(rep("Packera paupercula", 10L), rep("Packera aurea", 10L), rep("Packera paupercula", 3L), "Packera dubia", "Packera dubia", "Packera crawfordii")
-            cats <- c(sprintf("PAUP_%02d", 1:10), sprintf("AUR_%02d", 1:10), rep("WVHP_MULTI", 3L), "NCU_AUTH12", "GA_DISCORD", "GA_CRAW_AMB")
-            pids <- c(rep(0L, 20L), 0L, 1L, 3L, 0L, 0L, 0L)
-            tiers <- c(rep("Tier_1_Gold", 20L), rep("Tier_3_Bronze", 3L), "Tier_1b_Author_Hypothesis", "Tier_3_Bronze", "Tier_3_Bronze")
+            n_t <- 27L
+            sp_v <- c(rep("Packera paupercula", 10L), rep("Packera aurea", 10L), rep("Packera paupercula", 3L), "Packera dubia", "Packera dubia", "Packera crawfordii", "Packera crawfordii")
+            cats <- c(sprintf("PAUP_%02d", 1:10), sprintf("AUR_%02d", 1:10), rep("WVHP_MULTI", 3L), "NCU_AUTH12", "GA_DISCORD", "GA_CRAW_AMB", "GA_CRAW_CORE")
+            pids <- c(rep(0L, 20L), 0L, 1L, 3L, 0L, 0L, 0L, 0L)
+            tiers <- c(rep("Tier_1_Gold", 20L), rep("Tier_3_Bronze", 3L), "Tier_1b_Author_Hypothesis", "Tier_3_Bronze", "Tier_3_Bronze", "Tier_3_Bronze")
             tiers[1L] <- "Tier_1_Gold"
             tdf <- data.frame(
               catalogNumber = cats, plant_individual_id = pids, species_standardized = sp_v, species_raw = sp_v,
               determiner_tier = tiers, morph_tier_source = rep("Basal_Rosette", n_t), basal_leaf_count = rep(3L, n_t),
               is_type_specimen = rep(FALSE, n_t), decimalLatitude = rep(39.0, n_t), decimalLongitude = rep(-79.6, n_t),
               stateProvince = rep("West Virginia", n_t), county = rep("Preston", n_t), recordedBy = sprintf("Coll_%d", seq_len(n_t)),
-              cda_predicted_taxon = c(rep("Packera paupercula", 10L), rep("Packera aurea", 10L), rep("Packera aurea", 3L), "Packera anonyma", "Packera anonyma", "Packera anonyma"),
-              cda_posterior_prob = c(rep(0.95, 20L), 0.82, 0.78, 0.98, 0.72, 0.74, 0.76),
-              pf_hgb_predicted_taxon = c(rep("Packera paupercula", 10L), rep("Packera aurea", 10L), rep("Packera aurea", 3L), "Packera anonyma", "Packera paupercula", "Packera paupercula"),
-              pf_hgb_posterior_prob = c(rep(0.95, 20L), 0.80, 0.75, 0.97, 0.78, 0.45, 0.50),
-              pf_lda_predicted_taxon = c(rep("Packera paupercula", 10L), rep("Packera aurea", 10L), rep("Packera aurea", 3L), "Packera anonyma", "Packera anonyma", "Packera anonyma"),
-              pf_lda_posterior_prob = c(rep(0.95, 20L), 0.82, 0.76, 0.99, 0.75, 0.35, 0.80),
-              bf_prior_free_vs_given = c(rep(0.1, 20L), 2.5, 1.8, 131.8, 12.5, 8.4, 22.0),
-              cda_sympatric_bf_vs_given = c(rep(0.1, 20L), 2.5, 1.8, 131.8, 12.5, 8.4, 22.0),
-              cda_sympatric_best_taxon = c(rep("Packera aurea", 10L), rep("Packera paupercula", 10L), rep("Packera aurea", 3L), "Packera anonyma", "Packera anonyma", "Packera anonyma"),
-              cda_sympatric_posterior_prob = c(rep(0.05, 20L), 0.71, 0.64, 0.99, 0.92, 0.89, 0.96),
-              p_prior_free_given = c(rep(0.95, 20L), 0.25, 0.30, 0.007, 0.07, 0.11, 0.02),
-              self_morph_mahal_d2 = c(rep(4.0, 20L), 32.0, 34.0, 56.0, 62.0, 60.0, 65.0),
+              cda_predicted_taxon = c(rep("Packera paupercula", 10L), rep("Packera aurea", 10L), rep("Packera aurea", 3L), "Packera anonyma", "Packera anonyma", "Packera anonyma", "Packera anonyma"),
+              cda_posterior_prob = c(rep(0.95, 20L), 0.82, 0.78, 0.98, 0.72, 0.74, 0.76, 0.58),
+              pf_hgb_predicted_taxon = c(rep("Packera paupercula", 10L), rep("Packera aurea", 10L), rep("Packera aurea", 3L), "Packera anonyma", "Packera paupercula", "Packera paupercula", "Packera paupercula"),
+              pf_hgb_posterior_prob = c(rep(0.95, 20L), 0.80, 0.75, 0.97, 0.78, 0.45, 0.50, 0.52),
+              pf_lda_predicted_taxon = c(rep("Packera paupercula", 10L), rep("Packera aurea", 10L), rep("Packera aurea", 3L), "Packera anonyma", "Packera anonyma", "Packera anonyma", "Packera anonyma"),
+              pf_lda_posterior_prob = c(rep(0.95, 20L), 0.82, 0.76, 0.99, 0.75, 0.35, 0.80, 0.90),
+              bf_prior_free_vs_given = c(rep(0.1, 20L), 2.5, 1.8, 131.8, 12.5, 8.4, 22.0, 24.3),
+              cda_sympatric_bf_vs_given = c(rep(0.1, 20L), 2.5, 1.8, 131.8, 12.5, 8.4, 22.0, 24.3),
+              cda_sympatric_best_taxon = c(rep("Packera aurea", 10L), rep("Packera paupercula", 10L), rep("Packera aurea", 3L), "Packera anonyma", "Packera anonyma", "Packera anonyma", "Packera anonyma"),
+              cda_sympatric_posterior_prob = c(rep(0.05, 20L), 0.71, 0.64, 0.99, 0.92, 0.89, 0.96, 0.96),
+              p_prior_free_given = c(rep(0.95, 20L), 0.25, 0.30, 0.007, 0.07, 0.11, 0.02, 0.025),
+              self_morph_mahal_d2 = c(rep(4.0, 20L), 32.0, 34.0, 56.0, 62.0, 60.0, 65.0, 33.6),
               self_morph_df = rep(48L, n_t), self_morph_neff = rep(60.0, n_t),
-              self_morph_can_d2 = c(rep(1.0, 20L), 6.0, 6.5, 18.0, 14.0, 9.0, 16.0),
-              target_congener_can_d2 = c(rep(20.0, 20L), 4.0, 4.5, 1.8, 2.2, 2.5, 2.0),
-              target_congener_gold_d2 = c(rep(80.0, 20L), 28.0, 30.0, 35.0, 40.0, 42.0, 38.0),
+              self_morph_can_d2 = c(rep(1.0, 20L), 6.0, 6.5, 18.0, 14.0, 9.0, 16.0, 5.0),
+              target_congener_can_d2 = c(rep(20.0, 20L), 4.0, 4.5, 1.8, 2.2, 2.5, 2.0, 3.0),
+              target_congener_gold_d2 = c(rep(80.0, 20L), 28.0, 30.0, 35.0, 40.0, 42.0, 38.0, 23.4),
               num_canonical_axes = rep(3L, n_t),
-              congener_core_capture = c(rep(0L, 20L), 0L, 0L, 1L, 1L, 1L, 1L),
+              congener_core_capture = c(rep(0L, 20L), 0L, 0L, 1L, 1L, 1L, 1L, 0L),
               n_observed_organ_blocks = rep(4L, n_t),
-              n_concordant_organ_blocks = c(rep(0L, 20L), 1L, 1L, 3L, 2L, 1L, 1L),
-              is_typical_morphotype = c(rep(TRUE, 20L), TRUE, TRUE, FALSE, FALSE, FALSE, FALSE),
-              type_morph_concordance = c(rep(0.95, 20L), 0.0, 0.0, 0.0, 0.05, 0.10, 0.01),
+              n_concordant_organ_blocks = c(rep(0L, 20L), 1L, 1L, 3L, 2L, 1L, 1L, 3L),
+              is_typical_morphotype = c(rep(TRUE, 20L), TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE),
+              type_morph_concordance = c(rep(0.95, 20L), 0.0, 0.0, 0.0, 0.05, 0.10, 0.01, 0.21),
               multiramet_sheet_consistent = rep(TRUE, n_t),
-              morphometric_outlier_flag = c(rep(FALSE, 20L), FALSE, FALSE, TRUE, TRUE, TRUE, TRUE),
+              morphometric_outlier_flag = c(rep(FALSE, 20L), FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE),
+              rf_predicted_taxon = c(rep(NA_character_, 26L), "Packera crawfordii"),
+              rf_predicted_prob = c(rep(NA_real_, 26L), 0.53), edaphic_z_score = c(rep(NA_real_, 26L), 0.65),
               stringsAsFactors = FALSE
             )
             # Also make PAUP_01 a Tier_1_Gold with BF=28 & HGB==LDA -> Audit_Only_Gold_Conflict
@@ -323,26 +336,25 @@ class TestStep07MisidAdjudicationAndLedger(unittest.TestCase):
             tdf$congener_core_capture[1L] <- 1L; tdf$n_concordant_organ_blocks[1L] <- 2L; tdf$is_typical_morphotype[1L] <- FALSE; tdf$type_morph_concordance[1L] <- 0.02
             res_t <- apply_taxonomic_decision_matrix(tdf, intraspecific_mode = FALSE, opts = list(demo = TRUE))
             out <- list(
-              qc_keep = as.logical(qc_keep),
-              ob_conc_1 = as.integer(ob$n_concordant_organ_blocks[1L]),
-              wvhp_subs = as.character(res_t$taxonomic_treatment_subtype[res_t$catalogNumber == "WVHP_MULTI"]),
-              wvhp_recs = as.character(res_t$recommended_determination[res_t$catalogNumber == "WVHP_MULTI"]),
-              auth12_sub = as.character(res_t$taxonomic_treatment_subtype[res_t$catalogNumber == "NCU_AUTH12"][1L]),
-              ga_disc_sub = as.character(res_t$taxonomic_treatment_subtype[res_t$catalogNumber == "GA_DISCORD"][1L]),
-              ga_craw_sub = as.character(res_t$taxonomic_treatment_subtype[res_t$catalogNumber == "GA_CRAW_AMB"][1L]),
+              qc_keep = as.logical(qc_keep), scrap_blc = as.integer(scrap_otu$basal_leaf_count[1L]), ob_conc_1 = as.integer(ob$n_concordant_organ_blocks[1L]),
+              wvhp_subs = as.character(res_t$taxonomic_treatment_subtype[res_t$catalogNumber == "WVHP_MULTI"]), wvhp_recs = as.character(res_t$recommended_determination[res_t$catalogNumber == "WVHP_MULTI"]),
+              auth12_sub = as.character(res_t$taxonomic_treatment_subtype[res_t$catalogNumber == "NCU_AUTH12"][1L]), ga_disc_sub = as.character(res_t$taxonomic_treatment_subtype[res_t$catalogNumber == "GA_DISCORD"][1L]),
+              ga_craw_sub = as.character(res_t$taxonomic_treatment_subtype[res_t$catalogNumber == "GA_CRAW_AMB"][1L]), ga_core_sub = as.character(res_t$taxonomic_treatment_subtype[res_t$catalogNumber == "GA_CRAW_CORE"][1L]),
               gold28_sub = as.character(res_t$taxonomic_treatment_subtype[res_t$catalogNumber == "PAUP_01"][1L])
             )
             cat("RESULT_JSON:", toJSON(out, auto_unbox = TRUE), "\\n", sep = "")
             """,
             stage_key="step07",
         )
-        self.assertEqual(res["qc_keep"], [False, True, True])
+        self.assertEqual(res["qc_keep"], [False, True, True, True])
+        self.assertEqual(int(res["scrap_blc"]), 0)
         self.assertGreaterEqual(int(res["ob_conc_1"]), 2)
         self.assertEqual(res["wvhp_subs"], ["Misidentification_Reassign"] * 3)
         self.assertEqual(res["wvhp_recs"], ["Packera aurea"] * 3)
         self.assertNotEqual(res["auth12_sub"], "Misidentification_Reassign")
         self.assertNotEqual(res["ga_disc_sub"], "Misidentification_Reassign")
         self.assertEqual(res["ga_craw_sub"], "Misidentification_Exclude_Ambiguous")
+        self.assertEqual(res["ga_core_sub"], "Confirmed_Species")
         self.assertEqual(res["gold28_sub"], "Audit_Only_Gold_Conflict")
 
         # Pillars 3b, 6, 7: Author ledger lock, Wave B1 eviction propagation, and idempotent Stage 9 sync

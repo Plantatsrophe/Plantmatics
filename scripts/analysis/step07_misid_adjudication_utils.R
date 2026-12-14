@@ -263,13 +263,15 @@ eval_step07_misid_adjudication_row <- function(
     }
   }
 
-  # Ambiguous Multi-Congener Exclusion: given taxon strongly refuted (P_pf(G) <= 0.05 -> sum BF_sym >= 19 >= 15) inside sympatric 85% union without clean single target
+  # Ambiguous Multi-Congener Exclusion: given taxon strongly refuted (P_pf(G) <= 0.05) AND genuinely outside G's 75% core (never inside G's 50% core or confirmed by ecology)
   p_amb_cut <- 0.05
-  closer_to_cong <- is.finite(tgt_d2_use) && is.finite(self_d2_eff) && (tgt_d2_use < self_d2_eff)
+  in_self_50 <- is.finite(self_d2_eff) && (self_d2_eff <= stats::qchisq(0.50, df = max(1L, as.integer(self_df_i))))
+  eco_confirms_given <- has_obs_edaph_i && !is.na(rf_sp) && (rf_sp == given_sp) && is.finite(rf_prob) && (rf_prob >= 0.40) && (!is.finite(edaph_z) || edaph_z <= 1.5)
   ambiguous_exclude_pass <- ok_bas_m_i && !pf_reassign_pass && !gold_audit_conflict && !author_audit_conflict &&
     !(det_t %in% c("Tier_1_Gold", "Tier_1b_Author_Hypothesis")) && !is_intra && !is_type_specimen_i &&
     !open_set_novelty_locked && !deme_shield_active && !exs_supports_given && !geno_supports_given && !is_sensu_stricto_locked_i &&
-    is.finite(p_pf_g) && (p_pf_g <= p_amb_cut) && (in_any_cong_85 || can_in_80) && (outside_self_95 || out_g75 || is_single_blk || closer_to_cong)
+    !in_self_50 && !eco_veto_misid && !eco_confirms_given &&
+    is.finite(p_pf_g) && (p_pf_g <= p_amb_cut) && (in_any_cong_85 || can_in_80) && (outside_self_95 || out_g75)
 
   # Local target OSR verification on inbound Reassigned_Passive sheets
   inbound_rejected <- FALSE
