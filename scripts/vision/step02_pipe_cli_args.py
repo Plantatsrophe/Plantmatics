@@ -25,6 +25,7 @@ from scripts.vision.step02_figures import (
     regenerate_step02_figures_from_tables,
 )
 from scripts.vision.step02_lm3_db_parceler import parcel_lm3_project_db
+from scripts.vision.step02_multi_image_merge import group_staged_stems_by_catalog, parcel_single_voucher_multi_image
 from scripts.vision.step02_lm3_parallel_parceler import run_parallel_lm3_parcel_and_readout
 from scripts.vision.step02_lm3_native_runner import (
     execute_native_machine3,
@@ -117,6 +118,11 @@ def run_single_voucher_native_lm3(
     lm3_db_p, rep_dir = exec_fn(
         settings_yaml, input_dir, single_root, run_name=pipe.lm3_run_name, overwrite=True, project_root=PROJECT_ROOT
     )
+    grouped = group_staged_stems_by_catalog(active_map)
+    if grouped and len(grouped[0][1]) > 1:
+        bundle = parcel_single_voucher_multi_image(pipe, cat, eff_img, lm3_db_p, rep_dir, grouped[0][1])
+        pipe._apply_finalize_bundle(bundle)
+        return bundle if _return_bundle else (bundle.extracted_records, bundle.failure_record)
     parceled_map, q_fails = parcel_lm3_project_db(
         lm3_db_p, rep_dir, active_map, pipe.output_dir,
         ect_enabled=bool(pipe.ect_enabled), ect_num_dirs=int(pipe.ect_num_dirs),
@@ -220,13 +226,7 @@ def run_segment_pipeline(
     base_is_completed_fn: Optional[Callable[..., Any]] = None,
 ) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """Execute full Step 02 extraction pipeline via native `leafmachine3.machine3` and SQLite parceling."""
-    logger.info("==================================================================")
-    logger.info("Starting Step 02: Native LeafMachine3 Execution & Organismal Parceling")
-    logger.info(f"Vouchers Metadata: {pipe.vouchers_csv}")
-    logger.info(f"LeafMachine3 Workspace: {pipe.lm3_work_root}")
-    logger.info(f"Output Directory: {pipe.output_dir}")
-    logger.info(f"Device: {pipe.device} | Force Overwrite: {pipe.force}")
-    logger.info("==================================================================")
+    logger.info(f"Starting Step 02: Native LM3 Execution & Organismal Parceling | vouchers={pipe.vouchers_csv} | work={pipe.lm3_work_root} | out={pipe.output_dir} | device={pipe.device} | force={pipe.force}")
 
     if not pipe.vouchers_csv.exists():
         raise FileNotFoundError(f"Curated vouchers table not found at {pipe.vouchers_csv}")

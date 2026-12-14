@@ -74,6 +74,8 @@ class TestStep03VoidQCAndSQLite(unittest.TestCase):
 
             mig = ingest_existing_csvs_to_db(workspace_root=ws, run_id=run_id, db_path=db_path, tables_dir=tables_dir, contours_dir=contours_dir)
             self.assertEqual((mig["vouchers"], mig["plant_individuals"], mig["extracted_leaves"], mig["run_active_cohort"]), (6, 7, 14, 7))
+            # Stale root manifest missing NCU-A1 pid=1 must NOT override authoritative SQLite run_active_cohort
+            pd.DataFrame([r for r in m_rows if not (r["catalogNumber"] == "NCU-A1" and int(r["plant_individual_id"]) == 1)]).to_csv(m_csv, index=False)
             shutil.rmtree(contours_dir); contours_dir.mkdir(parents=True, exist_ok=True)
             self.assertEqual(list(contours_dir.glob("*.csv")), [])
 

@@ -35,6 +35,7 @@ import yaml
 from scripts.core.config import PROJECT_ROOT, resolve_max_workers
 from scripts.core.io_utils import atomic_write_text
 from scripts.vision.configure_leafmachine3 import load_native_lm3_config
+from scripts.vision.step02_multi_image_merge import stage_supplemental_voucher_images
 
 logger = logging.getLogger("SegmentAndExtract")
 
@@ -208,6 +209,7 @@ def stage_voucher_inputs_for_lm3(
         }
         active_stem_map[stem] = meta_entry
         full_stem_map[stem] = meta_entry
+        stage_supplemental_voucher_images(cat, stem, resolved_img, taxon, input_dir, seen_real_targets, active_stem_map, full_stem_map, used_stems, SUPPORTED_LM3_IMAGE_EXTS)
 
     atomic_write_text(stem_map_path, json.dumps(full_stem_map, indent=2, sort_keys=True))
     return input_dir, active_stem_map, pre_failures

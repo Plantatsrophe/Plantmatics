@@ -15,8 +15,7 @@ import cv2
 
 from scripts.core.config import resolve_max_workers
 from scripts.core.io_utils import open_sqlite_readonly
-from scripts.vision.step02_lm3_db_parceler import parcel_lm3_specimen_sheet
-from scripts.vision.step02_packera_organismal_readout import assemble_packera_voucher_readout
+from scripts.vision.step02_multi_image_merge import group_staged_stems_by_catalog, parcel_and_readout_voucher_group
 
 logger = logging.getLogger("SegmentAndExtract")
 
@@ -71,37 +70,15 @@ def _init_parcel_worker(
     })
 
 
-def _parcel_and_readout_worker(item: Tuple[str, Dict[str, str]]) -> Tuple[str, str, Any, Optional[Dict[str, Any]]]:
-    stem, meta = item
-    cat = str(meta["catalogNumber"])
-    img_s = str(meta["image_path"])
-    taxon = str(meta.get("taxon", ""))
-    s_row = _W_STATE["spec_by_stem"].get(stem)
-    if s_row is None:
-        inv_d: Path = _W_STATE["invalid_dir"]
-        q_files = list(inv_d.glob(f"{stem}_*.txt")) if inv_d.is_dir() else []
-        q_detail = q_files[0].read_text(encoding="utf-8").strip() if q_files else "Quarantined or skipped during LeafMachine3 ingest."
-        return cat, img_s, None, {"catalogNumber": cat, "image_path": img_s, "failure_reason": "CORRUPT_IMAGE", "details": q_detail}
-    rc = _W_STATE["ruler_cals"]
-    rs = _W_STATE["r_sources"]
-    ov_px = rc.get(cat) if isinstance(rc, Mapping) else None
-    ov_src = rs.get(cat) if isinstance(rs, Mapping) else None
-    try:
-        sheet_parcel = parcel_lm3_specimen_sheet(
-            _W_STATE["conn"], s_row, catalog_number=cat, image_path=Path(img_s), taxon=taxon,
-            reports_dir=_W_STATE["reports_dir"], output_dir=_W_STATE["output_dir"],
-            ect_enabled=_W_STATE["ect_enabled"], ect_num_dirs=_W_STATE["ect_num_dirs"],
-            ect_num_thetas=_W_STATE["ect_num_thetas"], ruler_override_px_mm=ov_px, ruler_override_source=ov_src,
-        )
-        bnd = assemble_packera_voucher_readout(_W_STATE["pipe_ctx"], sheet_parcel)
-        del sheet_parcel
-        return cat, img_s, bnd, None
-    except Exception as exc:
-        return cat, img_s, None, {
-            "catalogNumber": cat, "image_path": img_s,
-            "failure_reason": "SEGMENTATION_RUNTIME_ERROR",
-            "details": f"Runtime exception ({type(exc).__name__}) during voucher parceling: {exc}",
-        }
+def _parcel_and_readout_worker(item: Tuple[str, List[Tuple[str, Dict[str, str]]]]) -> Tuple[str, str, Any, Optional[Dict[str, Any]]]:
+    cat, entries = item
+    return parcel_and_readout_voucher_group(
+        cat, entries, conn=_W_STATE["conn"], spec_by_stem=_W_STATE["spec_by_stem"],
+        invalid_dir=_W_STATE["invalid_dir"], reports_dir=_W_STATE["reports_dir"],
+        output_dir=_W_STATE["output_dir"], ect_enabled=_W_STATE["ect_enabled"],
+        ect_num_dirs=_W_STATE["ect_num_dirs"], ect_num_thetas=_W_STATE["ect_num_thetas"],
+        ruler_cals=_W_STATE["ruler_cals"], r_sources=_W_STATE["r_sources"], pipe_ctx=_W_STATE["pipe_ctx"],
+    )
 
 
 def run_parallel_lm3_parcel_and_readout(
@@ -119,7 +96,7 @@ def run_parallel_lm3_parcel_and_readout(
     total_vouchers: int,
 ) -> int:
     """Parcel all `active_map` sheets across CPU workers with `>= 16 GiB` free-RAM guard (~250 GB budget)."""
-    items = list(active_map.items())
+    items = group_staged_stems_by_catalog(active_map)
     pw_ov = getattr(pipe, "post_workers_override", None)
     t_req = int(pw_ov) if (pw_ov is not None and int(pw_ov) >= 1) else getattr(pipe, "threads", None)
     max_w = resolve_max_workers() if not t_req else (1 if os.environ.get("PLANTMATICS_IN_FORK_WORKER") == "1" else int(t_req))

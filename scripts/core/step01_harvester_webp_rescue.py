@@ -16,6 +16,10 @@ from scripts.core.step01_media_qc_cache import (
     audit_voucher_images_parallel,
     rescue_failed_exsiccatae_in_waves,
 )
+from scripts.core.step01_multi_image_utils import (
+    download_supplemental_multipart_scans,
+    rescue_failed_primary_via_alternate_urls,
+)
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -223,10 +227,10 @@ def download_and_validate_voucher_media(
     )
 
     valid_rows: List[pd.Series] = []
+    failed_primary_items: List[Tuple[pd.Series, Path]] = []
     failed_exsiccatae_keys: List[str] = []
     failed_primary_by_ek: Dict[str, Any] = {}
     _tier_rank = {"Tier_0_Type": 4, "Tier_1_Gold": 3, "Tier_2_Silver": 2, "Tier_3_Bronze": 1}
-    quality_rejected = 0
     mp_values: List[float] = []
 
     for row, img_dest, (is_valid, q_metrics) in zip(primary_rows, primary_paths, primary_qc):
@@ -235,19 +239,30 @@ def download_and_validate_voucher_media(
             if "megapixels" in q_metrics:
                 mp_values.append(q_metrics["megapixels"])
         else:
-            quality_rejected += 1
-            ek = str(row.get("exsiccatae_key") or "").strip()
-            if ek:
-                failed_exsiccatae_keys.append(ek)
-                prev_f = failed_primary_by_ek.get(ek)
-                if prev_f is None or _tier_rank.get(str(row.get("determiner_tier") or ""), 0) > _tier_rank.get(str(prev_f.get("determiner_tier") or ""), 0):
-                    failed_primary_by_ek[ek] = row
+            failed_primary_items.append((row, img_dest))
             for cand_unlink in (img_dest, _harv.resolve_voucher_image_path(img_dest)):
                 if cand_unlink and cand_unlink.is_file():
                     try:
                         cand_unlink.unlink()
                     except Exception:
                         pass
+
+    still_failed_items, alt_rescued = rescue_failed_primary_via_alternate_urls(
+        harvester_self=harvester_self,
+        failed_items=failed_primary_items,
+        valid_rows=valid_rows,
+        mp_values=mp_values,
+        stats=stats,
+        qc_cache_path=qc_cache_path,
+    )
+    quality_rejected = len(still_failed_items)
+    for row, _img_dest in still_failed_items:
+        ek = str(row.get("exsiccatae_key") or "").strip()
+        if ek:
+            failed_exsiccatae_keys.append(ek)
+            prev_f = failed_primary_by_ek.get(ek)
+            if prev_f is None or _tier_rank.get(str(row.get("determiner_tier") or ""), 0) > _tier_rank.get(str(prev_f.get("determiner_tier") or ""), 0):
+                failed_primary_by_ek[ek] = row
 
     surviving_cats: Set[str] = {
         str(r.get("catalogNumber", "")).strip() for r in valid_rows if r.get("catalogNumber")
@@ -268,6 +283,11 @@ def download_and_validate_voucher_media(
         qc_cache_path=qc_cache_path,
         failed_primary_by_ek=failed_primary_by_ek,
     )
+    supp_kept = download_supplemental_multipart_scans(
+        harvester_self=harvester_self, valid_rows=valid_rows, qc_cache_path=qc_cache_path,
+    )
+    stats["alt_url_rescued"] = alt_rescued
+    stats["supplemental_scans_retained"] = supp_kept
 
     harvester_self.logger.info(
         f"Quality Audit Complete: Retained {len(valid_rows)} vouchers meeting quality standards "

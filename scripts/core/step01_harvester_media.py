@@ -16,7 +16,8 @@ from scripts.core.config import (
     DEFAULT_MIN_SHARPNESS_LAPLACIAN,
     resolve_max_workers,
 )
-from scripts.core.step01_herbarium_sheet_gate import evaluate_herbarium_sheet_gate, score_media_item_herbarium_priority
+from scripts.core.step01_herbarium_sheet_gate import evaluate_herbarium_sheet_gate
+from scripts.core.step01_multi_image_utils import extract_ranked_image_urls as _extract_ranked_image_urls
 from scripts.core.step01_media_qc_cache import (
     encode_and_write_image_bytes as _encode_and_write_image_bytes,
     interleave_records_by_host as _interleave_records_by_host,
@@ -55,52 +56,15 @@ def optimize_herbarium_image_url(url: str) -> str:
     return optimized
 
 
-def extract_high_res_image_url(media_list: Optional[List[Dict[str, Any]]]) -> Optional[str]:
+def extract_ranked_image_urls(media_list: Optional[List[Dict[str, Any]]], catalog_number: str = "") -> List[str]:
+    """Parses Darwin Core media records, returning all unique optimized specimen URLs ranked by quality."""
+    return _extract_ranked_image_urls(media_list, catalog_number=catalog_number, optimize_fn=optimize_herbarium_image_url)
+
+
+def extract_high_res_image_url(media_list: Optional[List[Dict[str, Any]]], catalog_number: str = "") -> Optional[str]:
     """Parses Darwin Core media records, scoring and prioritizing highest-quality specimen image."""
-    if not media_list or not isinstance(media_list, list):
-        return None
-
-    scored_candidates: List[Tuple[float, str]] = []
-
-    for item in media_list:
-        if not isinstance(item, dict):
-            continue
-
-        m_type = str(item.get("type", ""))
-        m_format = str(item.get("format", "")).lower()
-        identifier = str(item.get("identifier", "")).strip()
-
-        if not identifier or not identifier.startswith(("http://", "https://")):
-            continue
-
-        score = 0.0
-        if m_type == "StillImage" or "image" in m_format:
-            score += 50.0
-        if identifier.lower().endswith((".jpg", ".jpeg", ".png", ".tif", ".tiff")):
-            score += 20.0
-
-        ident_lower = identifier.lower()
-        if any(h in ident_lower for h in ["_lg", "_large", "original", "/orig/", "/master/", "/highres/", "/full/", "hires", "high_res"]):
-            score += 100.0
-        if "max" in ident_lower:
-            score += 30.0
-
-        if any(t in ident_lower for t in ["_tn", "_thumb", "thumbnail", "_sm", "_small", "preview", "icon", "mini"]):
-            score -= 150.0
-        if "detailimages" in ident_lower:
-            score -= 25.0
-        if re.search(r"[?&]h=(?:[1-9]\d{0,2}|1\d{3}|2000)\b", ident_lower):
-            score -= 10.0
-        score += score_media_item_herbarium_priority(item)
-
-        optimized_url = optimize_herbarium_image_url(identifier)
-        scored_candidates.append((score, optimized_url))
-
-    if not scored_candidates:
-        return None
-
-    scored_candidates.sort(key=lambda x: x[0], reverse=True)
-    return scored_candidates[0][1]
+    ranked = extract_ranked_image_urls(media_list, catalog_number=catalog_number)
+    return ranked[0] if ranked else None
 
 
 def validate_image_quality(
