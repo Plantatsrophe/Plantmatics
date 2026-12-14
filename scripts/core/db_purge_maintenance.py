@@ -56,6 +56,25 @@ def purge_pipeline_caches(
     return removed
 
 
+def _assert_db_within_workspace(
+    ws: Path,
+    resolved_db: str,
+    output_dir: Optional[Union[str, Path]],
+) -> None:
+    """Refuse cross-workspace filesystem purges when `resolved_db` lies outside `workspace_root`."""
+    if output_dir is not None or not resolved_db or resolved_db == ":memory:":
+        return
+    db_res = Path(resolved_db).resolve()
+    ws_res = ws.resolve()
+    try:
+        db_res.relative_to(ws_res)
+    except ValueError as exc:
+        raise ValueError(
+            f"Refusing cross-workspace purge: db_path '{db_res}' is outside workspace_root '{ws_res}'. "
+            "Set PLANTMATICS_WORKSPACE_ROOT or pass workspace_root/output_dir explicitly."
+        ) from exc
+
+
 def purge_segments_and_runs(
     workspace_root: Optional[Union[str, Path]] = None,
     db_path: Optional[Union[str, Path]] = None,
@@ -75,6 +94,8 @@ def purge_segments_and_runs(
 
     ws = Path(workspace_root).resolve() if workspace_root is not None else PROJECT_ROOT
     data_root = Path(output_dir).resolve() if output_dir is not None else (ws / "data")
+    resolved_db = resolve_db_path(db_path=db_path, workspace_root=ws)
+    _assert_db_within_workspace(ws, resolved_db, output_dir)
 
     target_dirs = [
         data_root / "contours",
@@ -118,7 +139,6 @@ def purge_segments_and_runs(
                 except OSError:
                     pass
 
-    resolved_db = resolve_db_path(db_path=db_path, workspace_root=ws)
     purged_rows = 0
     if resolved_db != ":memory:" and Path(resolved_db).exists():
         conn = get_db_connection(db_path=resolved_db, init_schema=True, workspace_root=ws)
@@ -200,6 +220,8 @@ def purge_runs_only(
 
     ws = Path(workspace_root).resolve() if workspace_root is not None else PROJECT_ROOT
     data_root = Path(output_dir).resolve() if output_dir is not None else (ws / "data")
+    resolved_db = resolve_db_path(db_path=db_path, workspace_root=ws)
+    _assert_db_within_workspace(ws, resolved_db, output_dir)
 
     target_dirs: List[Path] = []
     if data_root == (ws / "data").resolve():
@@ -263,7 +285,6 @@ def purge_runs_only(
             except Exception:
                 pass
 
-    resolved_db = resolve_db_path(db_path=db_path, workspace_root=ws)
     purged_rows = 0
     if resolved_db != ":memory:" and Path(resolved_db).exists():
         conn = get_db_connection(db_path=resolved_db, init_schema=True, workspace_root=ws)

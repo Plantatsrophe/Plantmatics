@@ -303,6 +303,15 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
             self.assertEqual(res_sh.returncode, 0, f"run_pipeline.sh --purge-runs-only failed:\n{res_sh.stderr}\n{res_sh.stdout}")
             self.assertIn("Step 01 vouchers & Step 02 segments preserved", res_sh.stdout)
 
+            sent_f = ws / "runs" / "sent" / "x.txt"
+            sent_f.parent.mkdir(parents=True, exist_ok=True)
+            sent_f.write_text("ok", encoding="utf-8")
+            res_py = subprocess.run([sys.executable, str(PROJECT_ROOT / "main.py"), "purge-runs-only", "--db", str(db_file)], cwd=ws, env={**os.environ, "PLANTMATICS_WORKSPACE_ROOT": str(ws)}, capture_output=True, text=True, check=False)
+            self.assertEqual(res_py.returncode, 0, res_py.stderr + res_py.stdout)
+            self.assertEqual(list((ws / "runs").iterdir()), [])
+            with self.assertRaises(ValueError):
+                purge_runs_only(workspace_root=PROJECT_ROOT, db_path=db_file)
+
     def test_resolve_focal_species_complex_dry_run_and_cli_flags(self) -> None:
         """Verify resolve_focal_species_complex.py and resolve_packera_dubia_complex.sh construct all 6 ordered stages."""
         from scripts.pipeline.resolve_focal_species_complex import build_six_stage_commands

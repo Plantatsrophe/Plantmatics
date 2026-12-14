@@ -302,6 +302,12 @@ def run_all(args: argparse.Namespace, cfg: PipelineConfig) -> None:
     _logger.info("==================================================================")
 
 
+def _resolve_purge_workspace_root(proj_root: Path) -> Path:
+    """Resolve purge workspace root from `PLANTMATICS_WORKSPACE_ROOT` / `PACKERA_WORKSPACE_ROOT` or `proj_root`."""
+    raw_ws = os.environ.get("PLANTMATICS_WORKSPACE_ROOT", "").strip() or os.environ.get("PACKERA_WORKSPACE_ROOT", "").strip()
+    return Path(raw_ws).resolve() if raw_ws else Path(proj_root).resolve()
+
+
 def run_purge_segments(args: argparse.Namespace, cfg: Optional[PipelineConfig] = None) -> None:
     """Purges all Step 02 to 07 segments, masks, contours, run directories, and SQLite tables."""
     _logger = _main_attr("logger", logger)
@@ -311,7 +317,7 @@ def run_purge_segments(args: argparse.Namespace, cfg: Optional[PipelineConfig] =
     _ = cfg
     _apply_db(args)
     summary = _purge_seg(
-        workspace_root=_proj_root,
+        workspace_root=_resolve_purge_workspace_root(_proj_root),
         db_path=getattr(args, "db", None),
         output_dir=getattr(args, "output_dir", None),
         purge_runs=bool(getattr(args, "purge_runs", True)),
@@ -333,7 +339,7 @@ def run_purge_runs_only(args: argparse.Namespace, cfg: Optional[PipelineConfig] 
     _ = cfg
     _apply_db(args)
     summary = _purge_runs(
-        workspace_root=_proj_root,
+        workspace_root=_resolve_purge_workspace_root(_proj_root),
         db_path=getattr(args, "db", None),
         output_dir=getattr(args, "output_dir", None),
         refresh_env_buffers=True,
