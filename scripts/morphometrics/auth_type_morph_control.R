@@ -290,7 +290,9 @@ compute_type_specimen_morph_control <- function(
       has_d2_ii <- is.finite(type_morph_mahal_d2[ii])
       in_typ_cl <- has_cl_ii && (length(typ_cls_ii) > 0L) && (gmm_cl[ii] %in% typ_cls_ii)
       in_d2_90 <- has_d2_ii && (type_morph_mahal_d2[ii] <= chisq_typ_90)
-      if (in_typ_cl || in_d2_90) {
+      conc_ok <- !is.finite(type_morph_concordance[ii]) || (type_morph_concordance[ii] >= 0.25) ||
+        (!is.na(nearest_type_morph_taxon[ii]) && nearest_type_morph_taxon[ii] == tx_ii)
+      if ((in_typ_cl || in_d2_90) && conc_ok) {
         is_typical_morphotype[ii] <- TRUE
       } else if (has_cl_ii || has_d2_ii) {
         is_typical_morphotype[ii] <- FALSE

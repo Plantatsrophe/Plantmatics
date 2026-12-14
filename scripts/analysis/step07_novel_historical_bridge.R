@@ -80,7 +80,7 @@ if (!exists("impute_locus_classicus_hopkins_doy_r", mode = "function") && file.e
   Z
 }
 
-.nhb_student_t_llr <- function(z_row, mu_q, nu = 8.0, tau2 = 0.65) {
+.nhb_student_t_llr <- function(z_row, mu_q, nu = 8.0, tau2 = 1.0) {
   ok <- is.finite(z_row) & is.finite(mu_q)
   d <- sum(ok)
   if (d < 1L) return(NA_real_)
@@ -125,7 +125,18 @@ grow_gabriel_codeme_siblings_r <- function(
   )
   if (!nzchar(target_parent) || length(seed_idx) == 0L || length(ref_idx) < 4L) return(empty_res)
   sp_all <- .nhb_nz(df$species_standardized)
-  par_idx <- ref_idx[sp_all[ref_idx] == target_parent]
+  cat_v <- .nhb_nz(df$catalogNumber)
+  sub_v <- if ("taxonomic_treatment_subtype" %in% names(df)) .nhb_nz(df$taxonomic_treatment_subtype) else rep("", n)
+  cda_v <- if ("cda_predicted_taxon" %in% names(df)) .nhb_nz(df$cda_predicted_taxon) else rep("", n)
+  cda_p <- if ("cda_posterior_prob" %in% names(df)) suppressWarnings(as.numeric(df$cda_posterior_prob)) else rep(NA_real_, n)
+  hgb_v <- if ("pf_hgb_predicted_taxon" %in% names(df)) .nhb_nz(df$pf_hgb_predicted_taxon) else rep("", n)
+  lda_v <- if ("pf_lda_predicted_taxon" %in% names(df)) .nhb_nz(df$pf_lda_predicted_taxon) else rep("", n)
+  bf_v <- if ("bf_prior_free_vs_given" %in% names(df)) suppressWarnings(as.numeric(df$bf_prior_free_vs_given)) else rep(NA_real_, n)
+  cross_sp_veto <- (sub_v %in% c("Misidentification_Reassign", "Misidentification_Severe", "Misidentification_Exclude_Ambiguous", "Mixed_Herbarium_Mount_Quarantine")) |
+    (nzchar(hgb_v) & nzchar(lda_v) & (hgb_v == lda_v) & (hgb_v != target_parent) & (is.na(bf_v) | bf_v >= 4.0)) |
+    (nzchar(cda_v) & (cda_v != target_parent) & !grepl("^(Morphotype_K|Ecotype_)", cda_v) & is.finite(cda_p) & (cda_p >= 0.65) & (is.na(bf_v) | bf_v >= 4.0))
+  veto_cats <- unique(cat_v[cross_sp_veto & nzchar(cat_v)])
+  par_idx <- ref_idx[sp_all[ref_idx] == target_parent & !cross_sp_veto[ref_idx] & !(cat_v[ref_idx] %in% veto_cats)]
   if (length(par_idx) < 2L) return(empty_res)
 
   lat_v <- .rec_num(df, c("decimalLatitude", "latitude"), n)
@@ -133,7 +144,6 @@ grow_gabriel_codeme_siblings_r <- function(
   is_cent <- .rec_bool(df, "is_centroid_or_inst_coord", n)
   geo_ok <- is.finite(lat_v) & is.finite(lon_v) & abs(lat_v) <= 90.0 & abs(lon_v) <= 180.0 &
     !(abs(lat_v) < 1e-4 & abs(lon_v) < 1e-4) & !is_cent
-  cat_v <- .nhb_nz(df$catalogNumber)
   exs_v <- if ("exsiccatae_key" %in% names(df)) .nhb_nz(df$exsiccatae_key) else rep("", n)
   exs_conf <- .rec_bool(df, "exsiccatae_taxonomic_conflict", n)
   st_v <- .nhb_norm_st(if ("stateProvince" %in% names(df)) df$stateProvince else rep("", n))
@@ -146,6 +156,44 @@ grow_gabriel_codeme_siblings_r <- function(
                 "fine_bedrock_depth_cm", "elevation_m", "ssurgo_disk_hydric_prob", "ssurgo_disk_outcrop_prob")
   Z_m <- .nhb_extract_std_mat(df, par_idx, morph_cols)
   Z_all <- .nhb_extract_std_mat(df, par_idx, c(morph_cols, eco_cols))
+  rival_mu_list <- list()
+  if (!is.null(Z_m)) {
+    seed_st_u <- unique(st_v[seed_idx][nzchar(st_v[seed_idx])])
+    riv_sps <- setdiff(unique(sp_all[ref_idx]), c("", target_parent, "Packera sp. nov.", "Unknown", "Unassigned_Packera"))
+    if (length(seed_st_u) > 0L) {
+      sym_sps <- unique(sp_all[ref_idx[st_v[ref_idx] %in% seed_st_u]])
+      if (length(intersect(riv_sps, sym_sps)) > 0L) riv_sps <- intersect(riv_sps, sym_sps)
+    }
+    for (rsp in riv_sps) {
+      r_ix <- ref_idx[sp_all[ref_idx] == rsp & !cross_sp_veto[ref_idx]]
+      if (length(r_ix) >= 4L) rival_mu_list[[rsp]] <- apply(Z_m[r_ix, , drop = FALSE], 2L, stats::median, na.rm = TRUE)
+    }
+  }
+  .nhb_beats_rivals_and_sheet <- function(ri, mu_m_ref, min_sheet_llr = 0.0) {
+    if (is.null(Z_m) || length(mu_m_ref) == 0L) return(TRUE)
+    check_vec <- function(zv) {
+      if (length(rival_mu_list) == 0L) return(TRUE)
+      ok_s <- is.finite(zv) & is.finite(mu_m_ref)
+      if (sum(ok_s) < 2L) return(TRUE)
+      d_s <- mean((zv[ok_s] - mu_m_ref[ok_s])^2)
+      for (rmu in rival_mu_list) {
+        ok_r <- ok_s & is.finite(rmu)
+        if (sum(ok_r) >= 2L && mean((zv[ok_r] - rmu[ok_r])^2) < d_s) return(FALSE)
+      }
+      TRUE
+    }
+    if (!check_vec(Z_m[ri, ])) return(FALSE)
+    if (nzchar(cat_v[ri])) {
+      sibs <- which(cat_v == cat_v[ri])
+      if (length(sibs) >= 2L) {
+        z_sh <- apply(Z_m[sibs, , drop = FALSE], 2L, stats::median, na.rm = TRUE)
+        llr_sh <- .nhb_student_t_llr(z_sh, mu_m_ref)
+        if (is.finite(llr_sh) && llr_sh <= min_sheet_llr) return(FALSE)
+        if (!check_vec(z_sh)) return(FALSE)
+      }
+    }
+    TRUE
+  }
 
   # 1. Exact exsiccatae duplicates and verified historical-slip anchors of matched_cid
   sib_set <- integer(0)
@@ -162,7 +210,12 @@ grow_gabriel_codeme_siblings_r <- function(
 
   # 2. Scale-free Gabriel Graph (1969) Seeded Region-Growing across georeferenced parent localities
   seed_geo <- unique(c(seed_idx[geo_ok[seed_idx]], sib_set[geo_ok[sib_set]]))
+  mu_q_m0 <- if (!is.null(Z_m)) apply(Z_m[unique(c(seed_idx, sib_set)), , drop = FALSE], 2L, stats::median, na.rm = TRUE) else numeric(0)
   par_geo <- par_idx[geo_ok[par_idx]]
+  # Drop parent rows closer to a sympatric rival congener BEFORE Gabriel triangulation so misIDs cannot sever edges
+  if (length(par_geo) > 0L && length(rival_mu_list) > 0L && length(mu_q_m0) > 0L) {
+    par_geo <- par_geo[vapply(par_geo, function(ri) .nhb_beats_rivals_and_sheet(ri, mu_q_m0, min_sheet_llr = -0.25), logical(1L))]
+  }
   n_gab_edges <- 0L
   if (length(seed_geo) >= 1L && length(par_geo) >= 2L) {
     # Map rows onto unique locality nodes (4-decimal rounding ~ 11 m colony resolution)
@@ -200,7 +253,7 @@ grow_gabriel_codeme_siblings_r <- function(
       if (length(same_node_rows) > 0L) {
         for (ri in same_node_rows) {
           llr_m <- if (!is.null(Z_m) && length(mu_q_m) > 0L) .nhb_student_t_llr(Z_m[ri, ], mu_q_m) else NA_real_
-          if (!is.finite(llr_m) || llr_m > -0.25) sib_set <- union(sib_set, ri)
+          if ((!is.finite(llr_m) || llr_m > -0.15) && .nhb_beats_rivals_and_sheet(ri, mu_q_m, min_sheet_llr = -0.15)) sib_set <- union(sib_set, ri)
         }
       }
 
@@ -232,7 +285,7 @@ grow_gabriel_codeme_siblings_r <- function(
           for (ri in nb_rows) {
             llr_a <- if (!is.null(Z_all) && length(mu_q_all) > 0L) .nhb_student_t_llr(Z_all[ri, ], mu_q_all) else NA_real_
             llr_m <- if (!is.null(Z_m) && length(mu_q_m) > 0L) .nhb_student_t_llr(Z_m[ri, ], mu_q_m) else NA_real_
-            if (is.finite(llr_a) && llr_a > 0.0 && (!is.finite(llr_m) || llr_m > 0.0)) acc_nb <- c(acc_nb, ri)
+            if (is.finite(llr_a) && llr_a > 0.0 && (!is.finite(llr_m) || llr_m > 0.0) && .nhb_beats_rivals_and_sheet(ri, mu_q_m, min_sheet_llr = 0.0)) acc_nb <- c(acc_nb, ri)
           }
           if (length(acc_nb) > 0L) {
             visited[nb] <- TRUE; queue <- c(queue, nb); n_gab_edges <- n_gab_edges + 1L
@@ -257,7 +310,7 @@ grow_gabriel_codeme_siblings_r <- function(
     for (ri in ungeo_cty) {
       llr_m <- if (!is.null(Z_m) && length(mu_m_g) > 0L) .nhb_student_t_llr(Z_m[ri, ], mu_m_g) else NA_real_
       # Inside a Zahn/RJK allopatric pocket, admit concordant (or unmeasured) county siblings cleanly
-      if (!is.finite(llr_m) || llr_m > -0.15) sib_set <- union(sib_set, ri)
+      if ((!is.finite(llr_m) || llr_m > -0.15) && .nhb_beats_rivals_and_sheet(ri, mu_m_g, min_sheet_llr = -0.15)) sib_set <- union(sib_set, ri)
     }
   }
 

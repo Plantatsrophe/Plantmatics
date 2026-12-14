@@ -234,6 +234,147 @@ class TestStep07MisidAdjudicationAndLedger(unittest.TestCase):
             ts_val = cmd3[cmd3.index("--triage-source") + 1]
             self.assertTrue(all(x in ts_val for x in ("01_raw_discovery", "02_purified_genus", "02_complex_triage")) and "--reassigned-from" in cmd3)
 
+    @unittest.skipUnless(rscript_available(), "Rscript unavailable or fast Python-only audit mode active.")
+    def test_eight_pillar_misid_overhaul_contracts(self) -> None:
+        from scripts.pipeline.recruit_and_map_delimited_taxa import _sync_triage_queue_and_tier_b
+        from scripts.pipeline.step07_monograph_reassignment_utils import (
+            apply_wave_b1_ledger_evictions,
+            build_monograph_reassignment_ledger,
+        )
+
+        res = _run_r_json(
+            """
+            source("scripts/core/db_r_step03_qc_fetch.R")
+            source("scripts/morphometrics/auth_misid_capture_utils.R")
+            source("scripts/analysis/step07_postprocess_guards_utils.R")
+            source("scripts/analysis/07_triage_dashboard_synthesis.R")
+
+            # Pillar 5: Step 03 rescued rosette-blob guard rejects zero-lobe / giant clumps while keeping genuine dissected leaves
+            qc_df <- data.frame(
+              shape_id = c("VSC0060870_dissected_leaf_1", "MILL_dissected_leaf_1", "NORM_leaf_1"),
+              lateral_lobe_count = c(0L, 6L, 0L), area_mm2 = c(9601.7, 1150.0, 900.0),
+              blade_length_mm = c(207.3, 62.0, 35.0), enclosed_void_frac = c(0.1568, 0.01, 0.0),
+              ect_qc_pass = c(1L, 1L, 1L), efa_qc_pass = c(0L, 1L, 1L), qc_flag_reason = c("ENCLOSED_INTERLOBE_VOID", "PASS", "PASS"),
+              stringsAsFactors = FALSE
+            )
+            qc_keep <- evaluate_step03_lm3_efa_qc(qc_df, allow_multi_component_ect = TRUE)
+
+            # Pillar 4: Weighted organ blocks include foliar vestiture and resist noisy dilution
+            set.seed(7L)
+            n_b <- 40L
+            ob_df <- data.frame(
+              species_standardized = c(rep("Packera dubia", 20L), rep("Packera anonyma", 20L)),
+              vest_white_wool_frac = c(rnorm(20L, 0.78, 0.05), rnorm(20L, 0.06, 0.03)),
+              coral_vestiture_score = c(rnorm(20L, 2.8, 0.2), rnorm(20L, 0.3, 0.15)),
+              solidity = c(rnorm(20L, 0.90, 0.02), rnorm(20L, 0.55, 0.04)),
+              aspect_ratio = rnorm(n_b, 2.0, 0.5), lamina_curvature = rnorm(n_b, 0.0, 0.5),
+              base_angle_deg = rnorm(n_b, 90.0, 15.0), apex_angle_deg = rnorm(n_b, 60.0, 15.0),
+              stringsAsFactors = FALSE
+            )
+            ob_df$vest_white_wool_frac[1L] <- 0.04; ob_df$coral_vestiture_score[1L] <- 0.25; ob_df$solidity[1L] <- 0.52
+            ob <- compute_organ_block_concordance_r(
+              ob_df, active_idx = seq_len(n_b), y_a = ob_df$species_standardized, w_a = rep(1.0, n_b),
+              g_levels = c("Packera dubia", "Packera anonyma"), grp_chr = ob_df$species_standardized,
+              target_tx_vec = rep("Packera anonyma", n_b)
+            )
+
+            # Pillars 1, 2, 3, 4b: Full Step 07 matrix check (WVHP ramet non-erasure, GA discordant backdoor block, Tier_1b lock, Gold BF>=25)
+            n_t <- 26L
+            sp_v <- c(rep("Packera paupercula", 10L), rep("Packera aurea", 10L), rep("Packera paupercula", 3L), "Packera dubia", "Packera dubia", "Packera crawfordii")
+            cats <- c(sprintf("PAUP_%02d", 1:10), sprintf("AUR_%02d", 1:10), rep("WVHP_MULTI", 3L), "NCU_AUTH12", "GA_DISCORD", "GA_CRAW_AMB")
+            pids <- c(rep(0L, 20L), 0L, 1L, 3L, 0L, 0L, 0L)
+            tiers <- c(rep("Tier_1_Gold", 20L), rep("Tier_3_Bronze", 3L), "Tier_1b_Author_Hypothesis", "Tier_3_Bronze", "Tier_3_Bronze")
+            tiers[1L] <- "Tier_1_Gold"
+            tdf <- data.frame(
+              catalogNumber = cats, plant_individual_id = pids, species_standardized = sp_v, species_raw = sp_v,
+              determiner_tier = tiers, morph_tier_source = rep("Basal_Rosette", n_t), basal_leaf_count = rep(3L, n_t),
+              is_type_specimen = rep(FALSE, n_t), decimalLatitude = rep(39.0, n_t), decimalLongitude = rep(-79.6, n_t),
+              stateProvince = rep("West Virginia", n_t), county = rep("Preston", n_t), recordedBy = sprintf("Coll_%d", seq_len(n_t)),
+              cda_predicted_taxon = c(rep("Packera paupercula", 10L), rep("Packera aurea", 10L), rep("Packera aurea", 3L), "Packera anonyma", "Packera anonyma", "Packera anonyma"),
+              cda_posterior_prob = c(rep(0.95, 20L), 0.82, 0.78, 0.98, 0.72, 0.74, 0.76),
+              pf_hgb_predicted_taxon = c(rep("Packera paupercula", 10L), rep("Packera aurea", 10L), rep("Packera aurea", 3L), "Packera anonyma", "Packera paupercula", "Packera paupercula"),
+              pf_hgb_posterior_prob = c(rep(0.95, 20L), 0.80, 0.75, 0.97, 0.78, 0.45, 0.50),
+              pf_lda_predicted_taxon = c(rep("Packera paupercula", 10L), rep("Packera aurea", 10L), rep("Packera aurea", 3L), "Packera anonyma", "Packera anonyma", "Packera anonyma"),
+              pf_lda_posterior_prob = c(rep(0.95, 20L), 0.82, 0.76, 0.99, 0.75, 0.35, 0.80),
+              bf_prior_free_vs_given = c(rep(0.1, 20L), 2.5, 1.8, 131.8, 12.5, 8.4, 22.0),
+              cda_sympatric_bf_vs_given = c(rep(0.1, 20L), 2.5, 1.8, 131.8, 12.5, 8.4, 22.0),
+              cda_sympatric_best_taxon = c(rep("Packera aurea", 10L), rep("Packera paupercula", 10L), rep("Packera aurea", 3L), "Packera anonyma", "Packera anonyma", "Packera anonyma"),
+              cda_sympatric_posterior_prob = c(rep(0.05, 20L), 0.71, 0.64, 0.99, 0.92, 0.89, 0.96),
+              p_prior_free_given = c(rep(0.95, 20L), 0.25, 0.30, 0.007, 0.07, 0.11, 0.02),
+              self_morph_mahal_d2 = c(rep(4.0, 20L), 32.0, 34.0, 56.0, 62.0, 60.0, 65.0),
+              self_morph_df = rep(48L, n_t), self_morph_neff = rep(60.0, n_t),
+              self_morph_can_d2 = c(rep(1.0, 20L), 6.0, 6.5, 18.0, 14.0, 9.0, 16.0),
+              target_congener_can_d2 = c(rep(20.0, 20L), 4.0, 4.5, 1.8, 2.2, 2.5, 2.0),
+              target_congener_gold_d2 = c(rep(80.0, 20L), 28.0, 30.0, 35.0, 40.0, 42.0, 38.0),
+              num_canonical_axes = rep(3L, n_t),
+              congener_core_capture = c(rep(0L, 20L), 0L, 0L, 1L, 1L, 1L, 1L),
+              n_observed_organ_blocks = rep(4L, n_t),
+              n_concordant_organ_blocks = c(rep(0L, 20L), 1L, 1L, 3L, 2L, 1L, 1L),
+              is_typical_morphotype = c(rep(TRUE, 20L), TRUE, TRUE, FALSE, FALSE, FALSE, FALSE),
+              type_morph_concordance = c(rep(0.95, 20L), 0.0, 0.0, 0.0, 0.05, 0.10, 0.01),
+              multiramet_sheet_consistent = rep(TRUE, n_t),
+              morphometric_outlier_flag = c(rep(FALSE, 20L), FALSE, FALSE, TRUE, TRUE, TRUE, TRUE),
+              stringsAsFactors = FALSE
+            )
+            # Also make PAUP_01 a Tier_1_Gold with BF=28 & HGB==LDA -> Audit_Only_Gold_Conflict
+            tdf$cda_predicted_taxon[1L] <- "Packera aurea"; tdf$pf_hgb_predicted_taxon[1L] <- "Packera aurea"; tdf$pf_lda_predicted_taxon[1L] <- "Packera aurea"
+            tdf$bf_prior_free_vs_given[1L] <- 28.0; tdf$cda_sympatric_bf_vs_given[1L] <- 28.0; tdf$p_prior_free_given[1L] <- 0.03
+            tdf$self_morph_mahal_d2[1L] <- 62.0; tdf$self_morph_can_d2[1L] <- 16.0; tdf$target_congener_can_d2[1L] <- 1.5; tdf$target_congener_gold_d2[1L] <- 32.0
+            tdf$congener_core_capture[1L] <- 1L; tdf$n_concordant_organ_blocks[1L] <- 2L; tdf$is_typical_morphotype[1L] <- FALSE; tdf$type_morph_concordance[1L] <- 0.02
+            res_t <- apply_taxonomic_decision_matrix(tdf, intraspecific_mode = FALSE, opts = list(demo = TRUE))
+            out <- list(
+              qc_keep = as.logical(qc_keep),
+              ob_conc_1 = as.integer(ob$n_concordant_organ_blocks[1L]),
+              wvhp_subs = as.character(res_t$taxonomic_treatment_subtype[res_t$catalogNumber == "WVHP_MULTI"]),
+              wvhp_recs = as.character(res_t$recommended_determination[res_t$catalogNumber == "WVHP_MULTI"]),
+              auth12_sub = as.character(res_t$taxonomic_treatment_subtype[res_t$catalogNumber == "NCU_AUTH12"][1L]),
+              ga_disc_sub = as.character(res_t$taxonomic_treatment_subtype[res_t$catalogNumber == "GA_DISCORD"][1L]),
+              ga_craw_sub = as.character(res_t$taxonomic_treatment_subtype[res_t$catalogNumber == "GA_CRAW_AMB"][1L]),
+              gold28_sub = as.character(res_t$taxonomic_treatment_subtype[res_t$catalogNumber == "PAUP_01"][1L])
+            )
+            cat("RESULT_JSON:", toJSON(out, auto_unbox = TRUE), "\\n", sep = "")
+            """,
+            stage_key="step07",
+        )
+        self.assertEqual(res["qc_keep"], [False, True, True])
+        self.assertGreaterEqual(int(res["ob_conc_1"]), 2)
+        self.assertEqual(res["wvhp_subs"], ["Misidentification_Reassign"] * 3)
+        self.assertEqual(res["wvhp_recs"], ["Packera aurea"] * 3)
+        self.assertNotEqual(res["auth12_sub"], "Misidentification_Reassign")
+        self.assertNotEqual(res["ga_disc_sub"], "Misidentification_Reassign")
+        self.assertEqual(res["ga_craw_sub"], "Misidentification_Exclude_Ambiguous")
+        self.assertEqual(res["gold28_sub"], "Audit_Only_Gold_Conflict")
+
+        # Pillars 3b, 6, 7: Author ledger lock, Wave B1 eviction propagation, and idempotent Stage 9 sync
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp).resolve()
+            pdir = ws / "runs" / "m_run"
+            g1 = pdir / "00_genus_wide" / "01_raw_discovery" / "data" / "tables"
+            g2 = pdir / "00_genus_wide" / "02_purified_genus" / "data" / "tables"
+            b1 = pdir / "Packera_paupercula" / "02_complex_triage" / "data" / "tables"
+            for d in (g1, g2, b1):
+                d.mkdir(parents=True, exist_ok=True)
+            pd.DataFrame([
+                {"catalogNumber": "AUTH_SHEET", "plant_individual_id": 0, "species_standardized": "Packera dubia", "determiner_tier": "Tier_1b_Author_Hypothesis", "recommended_determination": "Packera anonyma", "taxonomic_treatment_subtype": "Misidentification_Reassign", "bf_prior_free_vs_given": 18.0, "multiramet_sheet_consistent": "TRUE"},
+                {"catalogNumber": "WVHP_0409", "plant_individual_id": 0, "species_standardized": "Packera paupercula", "determiner_tier": "Tier_3_Bronze", "recommended_determination": "Packera aurea", "taxonomic_treatment_subtype": "Misidentification_Reassign", "bf_prior_free_vs_given": 131.8, "multiramet_sheet_consistent": "TRUE"},
+            ]).to_csv(b1 / "triage_queue.csv", index=False)
+            led_p, lrows = build_monograph_reassignment_ledger(ws=ws, source_runs=["m_run/Packera_paupercula/02_complex_triage"], ledger_csv=pdir / "00_genus_wide" / "monograph_reassignment_ledger.csv", wave_label="Wave_B1")
+            by_c = {r["catalogNumber"]: r for r in lrows}
+            self.assertEqual(by_c["AUTH_SHEET"]["ledger_status"], "Audit_Only_Author_Conflict")
+            self.assertEqual(by_c["WVHP_0409"]["ledger_status"], "Active_Reassigned")
+            pur_df = pd.DataFrame([
+                {"catalogNumber": "WVHP_0409", "plant_individual_id": 0, "species_standardized": "Packera paupercula", "recommended_determination": "Stale_Var", "followup_annotation_tier": "High_Confidence_Annotation_Reassign", "taxonomic_treatment_subtype": "Confirmed_Species"},
+                {"catalogNumber": "NOV_1", "plant_individual_id": 0, "species_standardized": "Packera sp. nov.", "recommended_determination": "Packera sp. nov.", "followup_annotation_tier": "", "taxonomic_treatment_subtype": "Confirmed_Species"},
+            ])
+            pur_df.to_csv(g2 / "triage_queue.csv", index=False)
+            ev_df = apply_wave_b1_ledger_evictions(pur_df, pdir)
+            self.assertEqual(ev_df.set_index("catalogNumber").loc["WVHP_0409", "species_standardized"], "Packera aurea")
+            self.assertEqual(ev_df.set_index("catalogNumber").loc["NOV_1", "species_standardized"], "Packera sp. nov.")
+            _sync_triage_queue_and_tier_b(source_run_dir=pdir / "00_genus_wide" / "02_purified_genus", queue_rows=[], db_path=None, run_id="r9", sync_tier_b_db=False)
+            healed = pd.read_csv(g2 / "triage_queue.csv").set_index("catalogNumber")
+            self.assertEqual(healed.loc["WVHP_0409", "recommended_determination"], "Packera paupercula")
+            self.assertTrue(pd.isna(healed.loc["WVHP_0409", "followup_annotation_tier"]) or str(healed.loc["WVHP_0409", "followup_annotation_tier"]).strip() == "")
+
 
 if __name__ == "__main__":
     unittest.main()

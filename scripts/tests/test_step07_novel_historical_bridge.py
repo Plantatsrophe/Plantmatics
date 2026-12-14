@@ -235,7 +235,29 @@ r_sym$catalogNumber <- "SYM_Q1"; r_sym$exsiccatae_key <- "sym_q1_2024"; r_sym$sp
 r_sym$novel_entity_id <- "SYM_TEST"; r_sym$decimalLatitude <- 36.2; r_sym$decimalLongitude <- -82.2
 r_sym$PC1 <- -3.5; r_sym$PC2 <- 3.2; r_sym$open_set_novelty_p <- 0.02; r_sym$conformal_prediction_set <- "NONE"
 r_sym$geno_open_set_rejected <- TRUE; r_sym$coancestry_cluster <- "C_SYM"; r_sym$coalescent_gdi <- 0.30
-df_all <- rbind(df_ss, df_fl, r_sym)
+# Sympatric rival congener (Packera obovata) + misidentified parent sheets + Mixed Mount sheet matching FL variety
+df_riv <- df_ss[1:8, , drop = FALSE]
+df_riv$catalogNumber <- sprintf("RIV_OB_%02d", 1:8); df_riv$species_standardized <- "Packera obovata"
+df_riv$stateProvince <- "Florida"; df_riv$county <- "Gadsden"; df_riv$decimalLatitude <- 30.52; df_riv$decimalLongitude <- -84.50
+df_riv$PC1 <- -2.2; df_riv$PC2 <- 2.1; df_riv$PC3 <- -1.8; df_riv$aspect_ratio <- 0.85; df_riv$blade_width_mm <- 48.0; df_riv$basal_cordate_index <- -0.35
+r_mis1 <- mk_fl("MIS_CDA_OB", "Packera aurea", 30.5136, -84.5242, "Gadsden", "mis_1", 1L, TRUE, 70.0)
+r_mis1$PC1 <- -2.1; r_mis1$PC2 <- 2.0; r_mis1$PC3 <- -1.7; r_mis1$aspect_ratio <- 0.86; r_mis1$blade_width_mm <- 47.0; r_mis1$basal_cordate_index <- -0.30
+r_mis1$cda_predicted_taxon <- "Packera obovata"; r_mis1$cda_posterior_prob <- 0.94; r_mis1$pf_hgb_predicted_taxon <- "Packera obovata"; r_mis1$pf_lda_predicted_taxon <- "Packera obovata"; r_mis1$bf_prior_free_vs_given <- 45.0
+r_mis2 <- r_mis1; r_mis2$catalogNumber <- "MIS_HIDDEN_OB"; r_mis2$exsiccatae_key <- "mis_2"
+r_mis2$cda_predicted_taxon <- "Packera aurea"; r_mis2$pf_hgb_predicted_taxon <- ""; r_mis2$pf_lda_predicted_taxon <- ""; r_mis2$bf_prior_free_vs_given <- NA_real_
+r_mm <- mk_fl("MIXED_MATCH_FL", "Packera aurea", 30.5050, -84.4200, "Gadsden", "mm_1", 1L, TRUE, 72.0)
+r_mm$taxonomic_treatment_subtype <- "Mixed_Herbarium_Mount_Quarantine"
+for (dnm in c("cda_predicted_taxon", "pf_hgb_predicted_taxon", "pf_lda_predicted_taxon", "taxonomic_treatment_subtype")) {
+  for (obj_nm in c("df_ss", "df_fl", "r_sym", "df_riv", "r_mis1", "r_mis2", "r_mm")) {
+    o <- get(obj_nm); if (!(dnm %in% names(o))) { o[[dnm]] <- if (dnm == "taxonomic_treatment_subtype") "Confirmed_Species" else ""; assign(obj_nm, o) }
+  }
+}
+for (dnm in c("cda_posterior_prob", "bf_prior_free_vs_given")) {
+  for (obj_nm in c("df_ss", "df_fl", "r_sym", "df_riv", "r_mis1", "r_mis2", "r_mm")) {
+    o <- get(obj_nm); if (!(dnm %in% names(o))) { o[[dnm]] <- NA_real_; assign(obj_nm, o) }
+  }
+}
+df_all <- rbind(df_ss, df_fl, r_sym, df_riv, r_mis1, r_mis2, r_mm)
 df_all$novel_entity_id[is.na(df_all$novel_entity_id)] <- ""
 
 hc_df <- rbind(
@@ -327,7 +349,8 @@ write_json(list(
   sym_codeme_n = as.integer(sym_sum$n_codeme_augmented_vouchers[1L]),
   q9_tiers = q9_by_cat,
   q9_stats = q9_stat,
-  q9_eoo = q9_eoo
+  q9_eoo = q9_eoo,
+  q9_reasons = stats::setNames(as.list(as.character(q9$review_reason)), as.character(q9$catalogNumber))
 ), out_json, auto_unbox = TRUE)
 """
 
@@ -364,6 +387,10 @@ class TestWarmRGabrielPriorityAndStage9ScalarCDA(unittest.TestCase):
         self.assertIn("NCU00445863", str(self.res["fl_codeme_cats"]))
         # Sympatric query inside NC grid must NOT absorb unrelated parent sensu stricto
         self.assertEqual(int(self.res["sym_codeme_n"]), 0)
+        # Pillar 8: Misidentified sympatric congeners must NEVER be absorbed into FL Gabriel co-deme
+        self.assertNotIn("MIS_CDA_OB", str(self.res["fl_codeme_cats"]))
+        self.assertNotIn("MIS_HIDDEN_OB", str(self.res["fl_codeme_cats"]))
+        self.assertNotIn("MIXED_MATCH_FL", str(self.res["fl_codeme_cats"]))
 
     def test_stage9_scalar_cda_zahn_allopatric_county_and_exsiccatae_propagation(self) -> None:
         tiers = self.res["q9_tiers"]
@@ -381,6 +408,12 @@ class TestWarmRGabrielPriorityAndStage9ScalarCDA(unittest.TestCase):
         # Georeferenced Leon Co. corridor sibling -> High Confidence & enters verified EOO
         self.assertEqual(tiers.get("NCU00445863"), "High_Confidence_Annotation_Reassign")
         self.assertTrue(bool(eoos.get("NCU00445863")))
+        # Pillar 8: Infraspecific variety Stage 9 rejects misidentified congeners & caps Mixed Mount at Manual Review
+        self.assertNotIn("MIS_CDA_OB", tiers)
+        self.assertNotIn("MIS_HIDDEN_OB", tiers)
+        self.assertEqual(tiers.get("MIXED_MATCH_FL"), "Candidate_Paratype_Manual_Review")
+        self.assertIn("Mixed_Mount_Quarantine_Manual_Review", str(self.res["q9_reasons"].get("MIXED_MATCH_FL", "")))
+        self.assertFalse(bool(eoos.get("MIXED_MATCH_FL")))
 
     def test_phase_c2_historical_priority_slip_label_and_gis_scales(self) -> None:
         from scripts.pipeline.step07_followup_gis_and_export import format_icn_slip_determination_label

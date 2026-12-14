@@ -155,9 +155,16 @@ eval_step07_misid_adjudication_row <- function(
   neff_tgt <- if (!is.na(pf_target) && !is.null(misid_ctx$neff_by_tx) && (pf_target %in% names(misid_ctx$neff_by_tx))) as.numeric(misid_ctx$neff_by_tx[[pf_target]]) else neff_self
   tgt_d2_use <- if (is.finite(sym_d2_i)) sym_d2_i else if (!is.na(pf_target) && !is.na(min_cong_tx_i) && min_cong_tx_i == pf_target && is.finite(min_cong_d2_i)) min_cong_d2_i else NA_real_
   tgt_df_use <- if (is.finite(sym_d2_i)) self_df_i else osr_df_i
+  k_can_i <- if (!is.null(mv$num_can_axes_dv) && is.finite(mv$num_can_axes_dv[i]) && mv$num_can_axes_dv[i] >= 1L) as.integer(mv$num_can_axes_dv[i]) else 3L
+  self_cd2_i <- if (!is.null(mv$self_can_d2_dv) && is.finite(mv$self_can_d2_dv[i])) mv$self_can_d2_dv[i] else NA_real_
+  tgt_cd2_i <- if (!is.null(mv$cong_can_d2_dv) && is.finite(mv$cong_can_d2_dv[i])) mv$cong_can_d2_dv[i] else NA_real_
+  closer_full_i <- !is.finite(tgt_d2_use) || !is.finite(self_d2_eff) || (tgt_d2_use < self_d2_eff)
+  can_in_75 <- is.finite(tgt_cd2_i) && (tgt_cd2_i <= .step07_chew_cut_r(0.75, k_can_i, neff_tgt, div_pred = FALSE)) && closer_full_i
+  can_in_80 <- is.finite(tgt_cd2_i) && (tgt_cd2_i <= .step07_chew_cut_r(0.80, k_can_i, neff_tgt, div_pred = FALSE)) && closer_full_i
+  can_out_75 <- is.finite(self_cd2_i) && (self_cd2_i > .step07_chew_cut_r(0.75, k_can_i, neff_self, div_pred = FALSE))
   tgt_in_70 <- is.finite(tgt_d2_use) && (tgt_d2_use <= .step07_chew_cut_r(0.70, tgt_df_use, neff_tgt, div_pred = is.finite(sym_d2_i)))
-  tgt_in_75 <- is.finite(tgt_d2_use) && (tgt_d2_use <= .step07_chew_cut_r(0.75, tgt_df_use, neff_tgt, div_pred = is.finite(sym_d2_i)))
-  tgt_in_80 <- core_cap || (is.finite(tgt_d2_use) && (tgt_d2_use <= .step07_chew_cut_r(0.80, tgt_df_use, neff_tgt, div_pred = is.finite(sym_d2_i))))
+  tgt_in_75 <- can_in_75 || (is.finite(tgt_d2_use) && (tgt_d2_use <= .step07_chew_cut_r(0.75, tgt_df_use, neff_tgt, div_pred = is.finite(sym_d2_i))))
+  tgt_in_80 <- core_cap || can_in_80 || (is.finite(tgt_d2_use) && (tgt_d2_use <= .step07_chew_cut_r(0.80, tgt_df_use, neff_tgt, div_pred = is.finite(sym_d2_i))))
   tgt_in_85 <- tgt_in_80 || (is.finite(tgt_d2_use) && (tgt_d2_use <= .step07_chew_cut_r(0.85, tgt_df_use, neff_tgt, div_pred = is.finite(sym_d2_i))))
 
   # Open-set novelty lock: specimen outside self envelope AND all known congener 85% Chew-Hotelling envelopes (or conformal "NONE" outside self)
@@ -202,23 +209,32 @@ eval_step07_misid_adjudication_row <- function(
   p_pf_tgt_est <- if (is.finite(bf_pf) && is.finite(p_pf_g)) min(1.0, bf_pf * p_pf_g) else if (is.finite(sym_pp_i)) sym_pp_i else cda_prob
   p_pf_pair <- if (is.finite(bf_pf)) (bf_pf / (1.0 + bf_pf)) else sym_pp_i
   marg_ok <- !is.finite(cda_marg) || (cda_marg >= 0.25) || (is.finite(bf_pf) && bf_pf >= 15.0)
-  out_g75 <- core_cap || !is.finite(self_d2_eff) || (self_d2_eff > chew_self_75)
+  out_g75 <- core_cap || (can_out_75 && can_in_80) || !is.finite(self_d2_eff) || (self_d2_eff > chew_self_75)
 
-  pf_reassign_pass <- FALSE; pf_reassign_reason <- ""; gold_audit_conflict <- FALSE
+  pf_reassign_pass <- FALSE; pf_reassign_reason <- ""; gold_audit_conflict <- FALSE; author_audit_conflict <- FALSE
   both_clf_self <- has_dual_clf && (pf_hgb_tx == given_sp) && (pf_lda_tx == given_sp)
   is_g1_geno_contra <- isTRUE(mv$has_geno_dv[i]) && !is.na(mv$geno_pred_dv[i]) && nzchar(trimws(as.character(mv$geno_pred_dv[i]))) && (mv$geno_pred_dv[i] != given_sp) &&
     !is.na(mv$geno_tier_dv[i]) && (mv$geno_tier_dv[i] %in% c("G1_Direct_Voucher", "G1_Exsiccatae_Isoduplicate")) &&
     (is.null(mv$geno_prob_dv) || !is.finite(mv$geno_prob_dv[i]) || mv$geno_prob_dv[i] >= 0.90)
   can_pf <- ok_bas_m_i && !is_intra && !is_type_specimen_i && !open_set_novelty_locked && !deme_shield_active &&
     !exs_supports_given && !geno_supports_given && !both_clf_self && !is.na(pf_target) && (pf_target != given_sp) && tgt_geo_ok && is.finite(bf_pf)
+  blk_audit_ok <- !has_blk_data || is_single_blk || (!is.na(n_conc_blk) && n_conc_blk >= 2L)
   if (can_pf) {
     if (det_t == "Tier_1_Gold") {
       if (is_g1_geno_contra) {
         pf_reassign_pass <- TRUE
         pf_reassign_reason <- sprintf("Stage 1 Reassign (Gold Direct G1 Nuclear Contradiction): %s refuted by direct G1 nuclear genomics (%s, BF_pf=%.1f); reassign to %s", given_sp, mv$geno_pred_dv[i], bf_pf, mv$geno_pred_dv[i])
-      } else if (bf_pf >= 40.0 && both_clf_90 && tgt_in_75 && (!is_single_blk || tgt_in_70)) {
+      } else if (bf_pf >= 25.0 && both_clf_agree && blk_audit_ok && (tgt_in_75 || core_cap) && (!is_single_blk || tgt_in_70)) {
         gold_audit_conflict <- TRUE
-        pf_reassign_reason <- sprintf("Audit_Only_Gold_Conflict (Gold Authority Lock): %s flagged against %s (BF_pf=%.1f >= 40) without direct G1 genomic contradiction; retained as %s for manual review", given_sp, pf_target, bf_pf, given_sp)
+        pf_reassign_reason <- sprintf("Audit_Only_Gold_Conflict (Gold Authority Lock): %s flagged against %s (BF_pf=%.1f >= 25, HGB==LDA, blocks=%s) without direct G1 genomic contradiction; retained as %s for manual review", given_sp, pf_target, bf_pf, ifelse(has_blk_data, sprintf("%d/%d", n_conc_blk, n_obs_blk), "NA"), given_sp)
+      }
+    } else if (det_t == "Tier_1b_Author_Hypothesis") {
+      if (is_g1_geno_contra) {
+        pf_reassign_pass <- TRUE
+        pf_reassign_reason <- sprintf("Stage 1 Reassign (Author Direct G1 Nuclear Contradiction): %s refuted by direct G1 nuclear genomics (%s, BF_pf=%.1f); reassign to %s", given_sp, mv$geno_pred_dv[i], bf_pf, mv$geno_pred_dv[i])
+      } else if (bf_pf >= 20.0 && both_clf_agree && blk_audit_ok && tgt_in_80 && (!is_single_blk || tgt_in_70)) {
+        author_audit_conflict <- TRUE
+        pf_reassign_reason <- sprintf("Audit_Only_Author_Conflict (Author Authority Lock): %s flagged against %s (BF_pf=%.1f >= 20, HGB==LDA, blocks=%s) without direct G1 genomic contradiction; retained as %s for manual review", given_sp, pf_target, bf_pf, ifelse(has_blk_data, sprintf("%d/%d", n_conc_blk, n_obs_blk), "NA"), given_sp)
       }
     } else if (is_single_blk) {
       if (bf_pf >= 25.0 && tgt_in_70 && !eco_veto_misid) {
@@ -250,9 +266,10 @@ eval_step07_misid_adjudication_row <- function(
   # Ambiguous Multi-Congener Exclusion: given taxon strongly refuted (P_pf(G) <= 0.05 -> sum BF_sym >= 19 >= 15) inside sympatric 85% union without clean single target
   p_amb_cut <- 0.05
   closer_to_cong <- is.finite(tgt_d2_use) && is.finite(self_d2_eff) && (tgt_d2_use < self_d2_eff)
-  ambiguous_exclude_pass <- ok_bas_m_i && !pf_reassign_pass && !gold_audit_conflict && (det_t != "Tier_1_Gold") && !is_intra && !is_type_specimen_i &&
+  ambiguous_exclude_pass <- ok_bas_m_i && !pf_reassign_pass && !gold_audit_conflict && !author_audit_conflict &&
+    !(det_t %in% c("Tier_1_Gold", "Tier_1b_Author_Hypothesis")) && !is_intra && !is_type_specimen_i &&
     !open_set_novelty_locked && !deme_shield_active && !exs_supports_given && !geno_supports_given && !is_sensu_stricto_locked_i &&
-    is.finite(p_pf_g) && (p_pf_g <= p_amb_cut) && in_any_cong_85 && (outside_self_95 || out_g75 || is_single_blk || closer_to_cong)
+    is.finite(p_pf_g) && (p_pf_g <= p_amb_cut) && (in_any_cong_85 || can_in_80) && (outside_self_95 || out_g75 || is_single_blk || closer_to_cong)
 
   # Local target OSR verification on inbound Reassigned_Passive sheets
   inbound_rejected <- FALSE
@@ -266,8 +283,9 @@ eval_step07_misid_adjudication_row <- function(
     chew_self_95 = chew_self_95, outside_self_95 = outside_self_95,
     open_set_novelty_locked = open_set_novelty_locked, deme_shield_active = deme_shield_active,
     lr_eco = lr_eco, eco_veto_misid = eco_veto_misid, oor_relax = oor_relax,
-    bf_pf = bf_pf, p_pf_g = p_pf_g, pf_target = pf_target,
-    pf_reassign_pass = pf_reassign_pass, gold_audit_conflict = gold_audit_conflict, pf_reassign_reason = pf_reassign_reason,
+    bf_pf = bf_pf, p_pf_g = p_pf_g, pf_target = pf_target, both_clf_agree = both_clf_agree,
+    pf_reassign_pass = pf_reassign_pass, gold_audit_conflict = gold_audit_conflict,
+    author_audit_conflict = author_audit_conflict, pf_reassign_reason = pf_reassign_reason,
     ambiguous_exclude_pass = ambiguous_exclude_pass, inbound_rejected = inbound_rejected,
     is_reass_in = is_reass_in, is_single_blk = is_single_blk, n_obs_blk = n_obs_blk, n_conc_blk = n_conc_blk
   )

@@ -180,6 +180,9 @@ def run_orphan_and_swarm_discovery(
         loaded_dfs = [_load_run_table_worker(t) for t in tasks]
 
     ref_df = loaded_dfs[0] if loaded_dfs else pd.DataFrame()
+    if p_dir is not None and not ref_df.empty:
+        from scripts.pipeline.step07_monograph_reassignment_utils import apply_wave_b1_ledger_evictions
+        ref_df = apply_wave_b1_ledger_evictions(ref_df, p_dir)
     quar_chunks = [_filter_quarantined_anomalies(df_i) for df_i in loaded_dfs if not df_i.empty]
     quar_df = pd.concat(quar_chunks, ignore_index=True) if quar_chunks else pd.DataFrame()
     if not quar_df.empty and "catalogNumber" in quar_df.columns:

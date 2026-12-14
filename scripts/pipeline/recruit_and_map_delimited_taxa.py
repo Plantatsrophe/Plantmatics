@@ -61,10 +61,8 @@ def _sync_triage_queue_and_tier_b(
     run_id: str,
     sync_tier_b_db: bool,
 ) -> Dict[str, int]:
-    """Update run-scoped triage_queue.csv and Tier B curation_triage (Tier A vouchers stay immutable)."""
+    """Idempotently update run-scoped triage_queue.csv and Tier B curation_triage (Tier A vouchers stay immutable)."""
     hi_rows = [r for r in queue_rows if _nz(r.get("annotation_tier")) == "High_Confidence_Annotation_Reassign"]
-    if not hi_rows:
-        return {"triage_csv_updated": 0, "curation_triage_upserted": 0}
     hi_by_key = {
         (_nz(r.get("catalogNumber")), int(float(r.get("plant_individual_id") or 0))): r
         for r in hi_rows if _nz(r.get("catalogNumber"))
@@ -73,10 +71,25 @@ def _sync_triage_queue_and_tier_b(
     tq_p = Path(source_run_dir) / "data" / "tables" / "triage_queue.csv"
     if tq_p.is_file() and tq_p.stat().st_size > 4:
         tq = pd.read_csv(tq_p, low_memory=False)
-        if not tq.empty and "catalogNumber" in tq.columns:
+        had_prev = "followup_annotation_tier" in tq.columns
+        if not tq.empty and "catalogNumber" in tq.columns and (hi_by_key or had_prev):
             pids = tq["plant_individual_id"].fillna(0).astype(int) if "plant_individual_id" in tq.columns else pd.Series(0, index=tq.index)
             recs = tq.to_dict(orient="records")
+            dirty = False
             for idx_r, rec in enumerate(recs):
+                prev_ft = _nz(rec.get("followup_annotation_tier"))
+                if not _nz(rec.get("base_recommended_determination")):
+                    # Heal legacy stale Stage 9 overwrites by restoring species_standardized when no base backup existed
+                    base_val = _nz(rec.get("species_standardized")) if prev_ft else _nz(rec.get("recommended_determination"))
+                    rec["base_recommended_determination"] = base_val
+                    dirty = True
+                base_det = _nz(rec.get("base_recommended_determination"))
+                if prev_ft or _nz(rec.get("recommended_determination")) != base_det:
+                    rec["recommended_determination"] = base_det
+                    rec["followup_annotation_tier"] = ""
+                    rec["followup_annotation_concept_id"] = ""
+                    rec["followup_posterior_prob"] = ""
+                    dirty = True
                 k = (_nz(rec.get("catalogNumber")), int(pids.iloc[idx_r]))
                 hit = hi_by_key.get(k) or hi_by_key.get((k[0], 0))
                 if hit is not None:
@@ -85,10 +98,13 @@ def _sync_triage_queue_and_tier_b(
                     rec["followup_annotation_concept_id"] = _nz(hit.get("concept_id"))
                     rec["followup_posterior_prob"] = hit.get("oof_posterior_prob")
                     n_csv += 1
-            if n_csv > 0:
+                    dirty = True
+            if dirty:
                 atomic_write_csv_rows(tq_p, list(recs[0].keys()), recs)
 
     n_db = 0
+    if not hi_rows:
+        return {"triage_csv_updated": n_csv, "curation_triage_upserted": 0}
     if sync_tier_b_db and db_path is not None and Path(db_path).is_file():
         conn = get_db_connection(db_path)
         try:

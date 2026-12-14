@@ -30,6 +30,11 @@ build_run_scoped_master_view_sql <- function(conn) {
     body_sql,
     ignore.case = TRUE
   )
+  scoped_sql <- gsub(
+    "COALESCE\\(ct\\.(bf_prior_free_vs_given|p_prior_free_given|congener_core_capture),[[:space:]]*om\\.\\1",
+    "COALESCE(om.\\1, ct.\\1",
+    scoped_sql
+  )
   scoped_sql <- paste0(scoped_sql, "\nWHERE rac.run_id = $1\nORDER BY rac.catalogNumber, rac.plant_individual_id;")
   if (nzchar(db_key) && !identical(db_key, ":memory:")) {
     assign(db_key, scoped_sql, envir = .run_scoped_master_sql_cache)

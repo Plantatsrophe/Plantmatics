@@ -413,6 +413,8 @@ apply_taxonomic_decision_matrix <- function(df, intraspecific_mode = FALSE, gmm_
     is_reass_in_dv = is_reass_s07, orig_portal_tx_dv = .chr_col(df, "original_portal_taxon", n, NA_character_),
     rec_by_dv = .chr_col(df, "recordedBy", n, NA_character_),
     cong_gold_d2_dv = .num_col(df, "target_congener_gold_d2", n), ont_s_min_dv = .num_col(df, "ontogeny_s_min", n),
+    self_can_d2_dv = .num_col(df, "self_morph_can_d2", n), cong_can_d2_dv = .num_col(df, "target_congener_can_d2", n),
+    num_can_axes_dv = if ("num_canonical_axes" %in% names(df)) suppressWarnings(as.integer(df$num_canonical_axes)) else rep(NA_integer_, n),
     cl_thr_dv = .num_col(df, "cl_target_threshold", n), exs_gold_tx_dv = exs_gold_tx_dv,
     usda_stat_dv = tolower(trimws(ifelse(is.na(.chr_col(df, "usda_county_status", n, "")), "", .chr_col(df, "usda_county_status", n, "")))),
     exs_conf_dv = if (is.logical(exs_conf_r)) (!is.na(exs_conf_r) & exs_conf_r) else (!is.na(suppressWarnings(as.integer(exs_conf_r))) & suppressWarnings(as.integer(exs_conf_r)) != 0L),

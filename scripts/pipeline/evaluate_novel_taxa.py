@@ -225,6 +225,10 @@ def _load_master_and_zero_drop_novel_vouchers(
             geno_samp_df.loc[has_ov, "population_id"] = ov_s[has_ov]
 
     master_df = _merge_promoted_orphan_demes(master_df, orphan_vouchers_csv)
+    eff_pdir = source_dir.parent.parent if source_dir.parent.name == "00_genus_wide" else None
+    if eff_pdir is not None:
+        from scripts.pipeline.step07_monograph_reassignment_utils import apply_wave_b1_ledger_evictions
+        master_df = apply_wave_b1_ledger_evictions(master_df, eff_pdir)
     master_df = assign_novel_entity_ids(master_df, workspace_root=workspace_root, user_q_map=uq_map)
     master_df = detect_sympatric_novel_context(master_df, max_km=5.0, genomic_samples=geno_samp_df.to_dict(orient="records") if not geno_samp_df.empty else None, workspace_root=workspace_root, user_q_map=uq_map)
     return {"master_df": master_df, "cyto_sum_df": cyto_sum_df, "geno_samp_df": geno_samp_df, "hist_c_df": hist_c_df, "vhc_df": vhc_df}

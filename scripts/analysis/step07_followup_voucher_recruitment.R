@@ -83,7 +83,10 @@ run_followup_voucher_recruitment_r <- function(
   tier_v <- .rec_chr(df_all, c("determiner_tier"), n)
   sub_m <- .rec_chr(df_all, c("taxonomic_treatment_subtype", "triage_status"), n)
   is_taph <- tolower(sub_m) %in% c("taphonomic_artifact", "taphonomic_quarantine")
-  is_quar <- df_all$._src_quar | (sub_m %in% c("Misidentification_Exclude_Ambiguous", "Unsequenced_Intergrade_Quarantine", "Inbound_Reassignment_Rejected"))
+  is_mm_quar <- (sub_m == "Mixed_Herbarium_Mount_Quarantine")
+  is_quar <- df_all$._src_quar | (sub_m %in% c("Misidentification_Exclude_Ambiguous", "Unsequenced_Intergrade_Quarantine", "Inbound_Reassignment_Rejected", "Mixed_Herbarium_Mount_Quarantine"))
+  pf_hgb_v <- .rec_chr(df_all, c("pf_hgb_predicted_taxon"), n); pf_lda_v <- .rec_chr(df_all, c("pf_lda_predicted_taxon"), n)
+  cda_sp_v <- .rec_chr(df_all, c("cda_predicted_taxon"), n); bf_pf_v <- .rec_num(df_all, c("bf_prior_free_vs_given"), n)
   prot_type_v <- .rec_is_protected_type(df_all)
   g_tier_v <- .rec_chr(df_all, c("geno_linkage_tier", "linkage_tier"), n)
   g_pred_v <- .rec_chr(df_all, c("geno_predicted_taxon"), n)
@@ -204,17 +207,15 @@ run_followup_voucher_recruitment_r <- function(
     used_scalar_fb <- rep(FALSE, nc_p)
     ref_mask <- !is_quar & !is_taph & !(cat_v %in% anc_cats) & nzchar(sp_v)
     rival_sp_idx_list <- list()
-    if (!is_infrasp) {
-      anc_st_u <- unique(.rec_norm_state(st_v[idx_anc])[nzchar(.rec_norm_state(st_v[idx_anc]))])
-      cand_sp_rivals <- unique(c(
-        peers,
-        if (length(anc_st_u) > 0L) unique(sp_v[!is_quar & !is_taph & (.rec_norm_state(st_v) %in% anc_st_u)]) else character(0)
-      ))
-      cand_sp_rivals <- setdiff(cand_sp_rivals, c("", par_sp, "Packera sp. nov.", "Unknown", "Unassigned_Packera"))
-      for (osp in cand_sp_rivals) {
-        oi <- which(sp_v == osp & !is_quar & !is_taph & !(cat_v %in% anc_cats))
-        if (length(oi) >= 4L) rival_sp_idx_list[[paste0("Sp:", osp)]] <- oi
-      }
+    anc_st_u <- unique(.rec_norm_state(st_v[idx_anc])[nzchar(.rec_norm_state(st_v[idx_anc]))])
+    cand_sp_rivals <- unique(c(
+      peers,
+      if (length(anc_st_u) > 0L) unique(sp_v[!is_quar & !is_taph & (.rec_norm_state(st_v) %in% anc_st_u)]) else character(0)
+    ))
+    cand_sp_rivals <- setdiff(cand_sp_rivals, c("", par_sp, "Packera sp. nov.", "Unknown", "Unassigned_Packera"))
+    for (osp in cand_sp_rivals) {
+      oi <- which(sp_v == osp & !is_quar & !is_taph & !(cat_v %in% anc_cats))
+      if (length(oi) >= 4L) rival_sp_idx_list[[paste0("Sp:", osp)]] <- oi
     }
 
     if (has_morph) {
@@ -228,7 +229,7 @@ run_followup_voucher_recruitment_r <- function(
       # species-rank novelties also compete against complex-peer and sympatric congeners in anchor states.
       rival_X_list <- list()
       for (rn in names(rival_var_groups)) rival_X_list[[rn]] <- X_all[rival_var_groups[[rn]], , drop = FALSE]
-      for (rn in names(rival_sp_idx_list)) rival_X_list[[rn]] <- X_all[rival_sp_idx_list[[rn]], , drop = FALSE]
+      if (!is_infrasp) for (rn in names(rival_sp_idx_list)) rival_X_list[[rn]] <- X_all[rival_sp_idx_list[[rn]], , drop = FALSE]
 
       blks <- .rec_deme_blocks(df_all, idx_tr)
       u_b0 <- unique(blks[y_tr == 0L]); u_b1 <- unique(blks[y_tr == 1L])
@@ -281,7 +282,7 @@ run_followup_voucher_recruitment_r <- function(
     if (length(miss_prim_loc) > 0L && exists(".rec_score_scalar_organ_fallback_cda", mode = "function")) {
       fb_s <- .rec_score_scalar_organ_fallback_cda(
         df_all, idx_par, idx_anc, cand_pool, miss_prim_loc,
-        ref_mask, sp_v, rival_var_groups, rival_sp_idx_list, is_low_n = is_low_n
+        ref_mask, sp_v, rival_var_groups, if (is_infrasp) list() else rival_sp_idx_list, is_low_n = is_low_n
       )
       hit_fb <- which(fb_s$used)
       if (length(hit_fb) > 0L) {
@@ -317,6 +318,10 @@ run_followup_voucher_recruitment_r <- function(
       if (length(sibs) > 0L && any(is.finite(prob_by_all[sibs]) & prob_by_all[sibs] < 0.50)) "Mixed_Mount_Partial_Annotation" else "Single_or_Concordant_Mount"
     }, character(1L))
 
+    hidden_cong_veto <- if (exists(".rec_hidden_congener_veto_r", mode = "function") && length(rival_sp_idx_list) > 0L) {
+      .rec_hidden_congener_veto_r(df_all, idx_anc, idx_par, cand_pool, rival_sp_idx_list)
+    } else rep(FALSE, nc_p)
+
     keep_rows <- list()
     for (k in seq_along(cand_pool)) {
       if (g1_conflict[k] || cyto_conflict[k]) next
@@ -330,6 +335,11 @@ run_followup_voucher_recruitment_r <- function(
         next
       }
       ri <- cand_pool[k]
+      sib_ri <- which(cat_v == cat_v[ri])
+      s04_sh_bad <- any(sub_m[sib_ri] == "Misidentification_Reassign") ||
+        any(nzchar(pf_hgb_v[sib_ri]) & nzchar(pf_lda_v[sib_ri]) & (pf_hgb_v[sib_ri] == pf_lda_v[sib_ri]) & (pf_hgb_v[sib_ri] != par_sp) & is.finite(bf_pf_v[sib_ri]) & (bf_pf_v[sib_ri] >= 10.0)) ||
+        (any(nzchar(pf_hgb_v[sib_ri])) && all(!nzchar(pf_hgb_v[sib_ri]) | (pf_hgb_v[sib_ri] != par_sp)) && any(nzchar(cda_sp_v[sib_ri]) & (cda_sp_v[sib_ri] != par_sp)) && any(is.finite(bf_pf_v[sib_ri]) & (bf_pf_v[sib_ri] >= 5.0)))
+      if (!g1_confirms[k] && (src_pool[k] != "Complex_Peer") && (hidden_cong_veto[k] || s04_sh_bad)) next
       st_sp <- sp_gate$spatial_status[k]
       # Drop ungeoreferenced sheets outside anchor counties & ecologically discordant disjunctions
       if (st_sp == "Ungeoreferenced_Outside_Anchor_County" && !dna_or_dup) next
@@ -339,7 +349,7 @@ run_followup_voucher_recruitment_r <- function(
       has_rival_lbl <- (is_pub && (cat_v[ri] %in% aut_cats)) || (cat_v[ri] %in% rival_var_cats) || (src_pool[k] == "Complex_Peer")
       gold_conflict <- is_spec && has_rival_lbl && !g1_confirms[k]
       rival_lbl_conflict <- (cat_v[ri] %in% rival_var_cats) && !g1_confirms[k]
-      is_mixed <- (mr_stat[k] == "Mixed_Mount_Partial_Annotation")
+      is_mixed <- (mr_stat[k] == "Mixed_Mount_Partial_Annotation") || is_mm_quar[ri]
       cty_has_rival <- nzchar(ck_v[ri]) && (ck_v[ri] %in% rival_var_counties)
       is_allo_cty <- nzchar(ck_v[ri]) && (ck_v[ri] %in% allo_anchor_ctys) && !cty_has_rival
       eco_str_ok <- isTRUE(sp_gate$eco_strict_ok[k])
@@ -378,7 +388,7 @@ run_followup_voucher_recruitment_r <- function(
         if (st_sp == "Ungeoreferenced_Anchor_County" && is_azonal_arch && !high_ok) "Azonal_Specialist_Ungeoreferenced_Review",
         if (st_sp == "Ungeoreferenced_Anchor_County" && cty_has_rival) "Rival_Variety_Sympatric_County",
         if (st_sp == "Ungeoreferenced_Anchor_County" && !cty_has_rival && !is_azonal_arch && !high_ok) "Ungeoreferenced_Anchor_County_Bench_Verify",
-        if (is_mixed) "Mixed_Mount_Partial_Annotation",
+        if (is_mixed) if (is_mm_quar[ri]) "Mixed_Mount_Quarantine_Manual_Review" else "Mixed_Mount_Partial_Annotation",
         if (!eco_str_ok && st_sp != "Ungeoreferenced_Anchor_County") "Eco_Climate_Margin_Review",
         if (has_morph && !single_anc_morph_ok && !high_ok) "Single_Anchor_Morph_Nested_Review",
         if (is_low_n && !high_ok) "Small_N_Anchor_Strict_Margin"
@@ -416,7 +426,7 @@ run_followup_voucher_recruitment_r <- function(
       prop_rows <- list()
       for (k in seq_along(cand_pool)) {
         ri <- cand_pool[k]
-        if (g1_conflict[k] || cyto_conflict[k] || mr_stat[k] == "Mixed_Mount_Partial_Annotation" || exs_conf_all[ri]) next
+        if (g1_conflict[k] || cyto_conflict[k] || mr_stat[k] == "Mixed_Mount_Partial_Annotation" || is_mm_quar[ri] || exs_conf_all[ri]) next
         if (!(dup_v[ri] %in% hi_dups) || (cat_v[ri] %in% have_hi_ci) || (cat_v[ri] %in% rival_var_cats)) next
         q_ck_p <- if (is.finite(q_core_vec[k])) q_core_vec[k] else q_core
         dup_morph_conflict <- is.finite(prob_c[k]) && (prob_c[k] < 0.25) && is.finite(d2_c[k]) && is.finite(q_ck_p) && (d2_c[k] > 1.5 * q_ck_p)

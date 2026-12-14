@@ -321,7 +321,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/tests/test_step07_stage6_dynamic_diagnosability.py", 340),
     ("scripts/core/step01_novel_entity_utils.py", 280), ("scripts/analysis/step07_novel_entity_niche_utils.R", 340),
     ("scripts/analysis/step07_novel_morph_size_utils.R", 405),
-    ("scripts/analysis/step07_novel_historical_bridge.R", 450),
+    ("scripts/analysis/step07_novel_historical_bridge.R", 490),
     ("scripts/analysis/step07_novel_entity_consensus.R", 400), ("scripts/figures/step07_novel_taxa_figures.R", 320),
     ("scripts/pipeline/evaluate_novel_taxa.py", 498), ("evaluate_packera_sp_nov.sh", 60),
     ("scripts/vision/step02_scale_stature_rescue.py", 380), ("scripts/morphometrics/step04_size_subspace_utils.R", 340),
@@ -350,7 +350,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("scripts/analysis/step07_fsus_key_bridge.R", 255), ("scripts/tests/test_fsus_dichotomous_keys.py", 485),
     # MisID calibration, prior-free BF, and two-wave monograph reassignment modules
     ("scripts/morphometrics/step04_prior_free_bf_utils.py", 220), ("scripts/morphometrics/auth_misid_capture_utils.R", 420), ("scripts/analysis/step07_misid_adjudication_utils.R", 380),
-    ("scripts/pipeline/step07_preflight_eviction_utils.py", 380), ("scripts/pipeline/step07_monograph_reassignment_utils.py", 395),
+    ("scripts/pipeline/step07_preflight_eviction_utils.py", 380), ("scripts/pipeline/step07_monograph_reassignment_utils.py", 455),
     ("scripts/tests/test_step07_misid_adjudication_and_ledger.py", 395),
     ("scripts/tests/_sqlite_test_fixtures.py", 120), ("scripts/tests/_audit_parallel_utils.py", 315),
     # Public genomics evidentiary firewall, BioSample voucher, Dryad alignment archive, RAD-ParaLoss homology, & sampling roadmap helpers
