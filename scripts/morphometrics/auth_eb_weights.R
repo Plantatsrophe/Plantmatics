@@ -107,9 +107,9 @@ compute_empirical_bayes_authority_weights <- function(
   prior_map <- c(
     "Tier_0_Primary_Type" = 0.999,
     "Tier_0_Secondary_Type" = 0.985,
-    "Tier_1_Gold" = 0.95,
+    "Tier_1_Gold" = 0.88,
     "Tier_1b_Author_Hypothesis" = 0.85,
-    "Tier_2_Silver" = 0.85,
+    "Tier_2_Silver" = 0.78,
     "Tier_3_Bronze_Promoted" = 0.65,
     "Tier_3_Bronze" = 0.35
   )
@@ -244,11 +244,11 @@ compute_empirical_bayes_authority_weights <- function(
       ifelse(
         type_rank == 1L, (aw_cfg$tier_1_gold + 0.15) * (w_eb / 0.985),
         ifelse(
-          det_tier == "Tier_1_Gold", aw_cfg$tier_1_gold * (w_eb / 0.95),
+          det_tier == "Tier_1_Gold", aw_cfg$tier_1_gold * (w_eb / 0.88),
           ifelse(
             det_tier == "Tier_1b_Author_Hypothesis", aw_cfg$tier_1b_author_hypothesis * (w_eb / 0.85),
             ifelse(
-              det_tier == "Tier_2_Silver", aw_cfg$tier_2_silver * (w_eb / 0.85),
+              det_tier == "Tier_2_Silver", aw_cfg$tier_2_silver * (w_eb / 0.78),
               ifelse(
                 is_promoted, aw_cfg$tier_3_bronze_promoted * (w_eb / 0.65),
                 aw_cfg$tier_3_bronze * (w_eb / 0.35)

@@ -91,8 +91,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         p_self_pc <- max(0.002, min(0.998, L_pc[i, yi]))
         odds_pc <- (G - 1.0) * p_self_pc / max(1.0 - p_self_pc, 1e-6)
         lo_pc <- log(max(odds_pc, 1e-4))
-        # Guard peripheral Tier_1_Gold ecotypes against circular morphology-only down-weighting when exogenous signals do not conflict
-        if (!has_exog_disc_i && (det_tier[i] == "Tier_1_Gold") && (lo_pc < 0.0)) {
+        # Guard open-set peripheral Tier_1_Gold ecotypes against morphology-only down-weighting, but lift guard when a rival congener captures >=75% likelihood
+        max_rival_pc <- max(L_pc[i, -yi], na.rm = TRUE)
+        is_rival_core_i <- is.finite(max_rival_pc) && (max_rival_pc >= 0.75) && (p_self_pc <= 0.15)
+        if (!has_exog_disc_i && !is_rival_core_i && (det_tier[i] == "Tier_1_Gold") && (lo_pc < 0.0)) {
           lo_pc_use <- max(lo_pc, -0.30)
           wt_pc_use <- 0.45
         } else {

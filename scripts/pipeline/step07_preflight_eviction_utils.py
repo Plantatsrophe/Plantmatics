@@ -42,6 +42,7 @@ EVICTED_QUARANTINE_SUBTYPES: Set[str] = {
     "Misidentification_Reassign",
     "Misidentification_Severe",
     "Misidentification_Exclude_Ambiguous",
+    "Audit_Only_Gold_Conflict",
     "Unsequenced_Intergrade_Quarantine",
     "Mixed_Herbarium_Mount_Quarantine",
     "Inbound_Reassignment_Rejected",
