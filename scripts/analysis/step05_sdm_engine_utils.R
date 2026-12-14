@@ -316,14 +316,15 @@ compute_continuous_boyce_index <- function(suitability_all, suitability_pres, n_
   study_ext <- terra::ext(xmin, xmax, ymin, ymax); tmpl_rast <- terra::rast(ext = study_ext, ncols = as.integer(ncols), nrows = as.integer(nrows), crs = "EPSG:4326")
   wc_lkp <- if (exists("WC_BIO_LOOKUP", inherits = TRUE)) get("WC_BIO_LOOKUP", inherits = TRUE) else .STEP05_SDM_WC_BIO_FALLBACK
 
-  nw_pr <- if (exists("resolve_packera_workers", mode = "function")) resolve_packera_workers(64L) else 1L
+  # Keep GDAL warp single-threaded (`threads = FALSE`, `GDAL_NUM_THREADS = "1"`): terra/GDAL
+  # `threads = TRUE` spawns 64-thread `CPLWorkerThreadPool` pools that deadlock after mclapply forks.
   .crop_resample <- function(r_src, nm_out, scale_div = 1.0) {
     tryCatch({
       rs <- if (!isTRUE(tryCatch(terra::same.crs(r_src, tmpl_rast), error = function(e) FALSE))) {
         old_gt <- Sys.getenv("GDAL_NUM_THREADS", unset = NA_character_)
         on.exit(if (is.na(old_gt)) Sys.unsetenv("GDAL_NUM_THREADS") else Sys.setenv(GDAL_NUM_THREADS = old_gt), add = TRUE)
-        Sys.setenv(GDAL_NUM_THREADS = as.character(nw_pr))
-        terra::project(r_src, tmpl_rast, method = "bilinear", threads = (nw_pr > 1L))
+        Sys.setenv(GDAL_NUM_THREADS = "1")
+        terra::project(r_src, tmpl_rast, method = "bilinear", threads = FALSE)
       } else terra::resample(terra::crop(r_src, study_ext), tmpl_rast, method = "bilinear")
       if (scale_div != 1.0) rs <- rs / scale_div; names(rs) <- nm_out; rs
     }, error = function(e) NULL)
