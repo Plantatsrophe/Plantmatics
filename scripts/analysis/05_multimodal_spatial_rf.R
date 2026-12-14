@@ -349,7 +349,9 @@ main <- function(cli_args = commandArgs(trailingOnly = TRUE)) {
   if (is_intra && (isTRUE(srf$ecotype_collapsed_to_unimodal) || !isTRUE(srf$is_post_selection_ecotype))) {
     sb <- stats::na.omit(trimws(as.character(vdf$species_standardized)))
     vdf$analysis_group <- rep(if (length(sb) > 0L && nzchar(sb[1L])) sb[1L] else "Intraspecific_Lineage", nrow(vdf))
-    vdf$ecotype_regime <- vdf$analysis_group; attr(vdf, "is_post_selection_ecotype") <- FALSE
+    vdf$ecotype_regime <- vdf$analysis_group; vdf$stream_b_ecotype_regime <- vdf$analysis_group
+    vdf$stream_ab_ari <- rep(NA_real_, nrow(vdf)); vdf$ecotype_biological_gate_status <- rep("Unimodal_Single_Regime", nrow(vdf))
+    attr(vdf, "is_post_selection_ecotype") <- FALSE
   }
   synthesize_multiscale_edaphics(vdf, ssurgo_out = opts$ssurgo_table, contingency_out = opts$contingency_table, env_dir = opts$env_dir, demo = dm)
   vif_res <- if (is.list(srf$collinearity_screening)) srf$collinearity_screening else NULL
