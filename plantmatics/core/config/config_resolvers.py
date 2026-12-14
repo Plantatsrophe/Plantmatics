@@ -40,7 +40,6 @@ CORE_PACKERA_MONOGRAPHER_PATTERNS: List[str] = [
     r"\bGramling\b", r"\bA\.?\s*Gramling\b",
     r"\bC\.?\s*C\.?\s*Freeman\b|\bCraig\s+(?:C\.?\s+)?Freeman\b|\bFreeman\s*,\s*(?:C\.?\s*C\.?|Craig)\b",
     r"\bW\.?\s*A\.?\s*Weber\b|\bWilliam\s+A\.?\s+Weber\b|\bWeber\s*,\s*(?:W\.?\s*A\.?|William)\b",
-    r"\bUttal\b", r"\bL\.?\s*J\.?\s*Uttal\b", r"\bLeonard\s+J\.?\s+Uttal\b",
     r"\bNesom\b", r"\bG\.?\s*L\.?\s*Nesom\b", r"\bGuy\s+L\.?\s+Nesom\b",
     r"\bJ\.?\s*L\.?\s*Golden\b|\bJudith\s+L\.?\s+Golden\b|\bGolden\s*,\s*(?:J\.?\s*L\.?|Judith)\b",
     r"\bL\.?\s*D\.?\s*Estes\b|\bDwayne\s+Estes\b|\bEstes\s*,\s*(?:L\.?\s*D\.?|Dwayne)\b",

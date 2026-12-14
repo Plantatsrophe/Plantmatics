@@ -321,21 +321,25 @@ def bootstrap_genus_authority_roster(
     ipni_comb, ipni_tot, ipni_name_cts, n_ipni_recs = _mine_ipni_protologue_details(
         genus_clean, http_get_fn=http_get_fn, fallback_authors=local_protologue_authors,
     )
-    det_cts: Dict[str, int] = {}
-    type_cts: Dict[str, int] = {}
-    insts: Dict[str, Set[str]] = {}
-    species_map: Dict[str, Set[str]] = {}
-    orcids: Dict[str, str] = {}
-    corpus_name_cts: Dict[str, Counter[str]] = {}
+    det_cts: Dict[str, int] = {}; type_cts: Dict[str, int] = {}; orcids: Dict[str, str] = {}
+    insts: Dict[str, Set[str]] = {}; species_map: Dict[str, Set[str]] = {}; corpus_name_cts: Dict[str, Counter[str]] = {}
+    ek_taxa: Dict[str, Set[str]] = {}; ek_dup_n: Dict[str, int] = {}; ek_conf: Set[str] = set(); sn_eks: Dict[str, Set[str]] = {}
 
     for rec in corpus_records:
+        sp = str(rec.get("species_standardized") or rec.get("scientificName") or "").strip()
+        ek = str(rec.get("exsiccatae_key") or "").strip()
+        if ek:
+            ek_dup_n[ek] = max(ek_dup_n.get(ek, 0) + 1, int(rec.get("duplicate_count") or 0))
+            if sp:
+                ek_taxa.setdefault(ek, set()).add(sp)
+            if str(rec.get("exsiccatae_taxonomic_conflict") or "").strip().lower() in {"1", "true", "yes"}:
+                ek_conf.add(ek)
         pairs = _extract_determiner_pairs(rec.get("identifiedBy"), exclude_genus=genus_clean)
         if not pairs:
             continue
         inst = str(rec.get("institutionCode") or "").strip().upper()
         valid_inst = bool(inst and inst not in _INVALID_INSTITUTION_CODES)
         is_type, _ = _is_verified_type_status(rec.get("type_status") or rec.get("typeStatus"))
-        sp = str(rec.get("species_standardized") or rec.get("scientificName") or "").strip()
         oid = str(rec.get("identifiedByID") or rec.get("determiner_orcid") or "").strip()
         for sn, disp in pairs:
             det_cts[sn] = det_cts.get(sn, 0) + 1
@@ -348,6 +352,8 @@ def bootstrap_genus_authority_roster(
                 species_map.setdefault(sn, set()).add(sp)
             if oid and len(pairs) == 1:
                 orcids[sn] = oid
+            if ek:
+                sn_eks.setdefault(sn, set()).add(ek)
 
     user_sn = normalize_specialist_surname(active_user_name) if active_user_name else ""
     user_oid = str(active_user_orcid or "").strip()
@@ -381,24 +387,26 @@ def bootstrap_genus_authority_roster(
         is_ambig = sn in _AMBIGUOUS_COMMON_SURNAMES
         is_user = bool((user_sn and sn == user_sn) or (user_oid and orcids.get(sn) == user_oid))
         orcid = (user_oid or orcids.get(sn) or None) if is_user else (orcids.get(sn) or bio.get("orcid"))
+        dup_eks = [k for k in sn_eks.get(sn, set()) if ek_dup_n.get(k, 0) >= 2]
+        high_dup_conflict = bool(len(dup_eks) >= 2 and (sum(1 for k in dup_eks if k in ek_conf or len(ek_taxa.get(k, set())) >= 2) / float(len(dup_eks))) > 0.15)
 
         if is_user:
             tier, reason = "Tier_1b_Author_Hypothesis", "active_investigator_hypothesis_isolation"
         elif ipni_c >= int(min_ipni_gold_taxa):
             tier, reason = "Tier_1_Gold", "ipni_monographer"
-        elif typ_n >= int(min_corpus_gold_types) and n_inst >= 2:
+        elif not high_dup_conflict and typ_n >= int(min_corpus_gold_types) and n_inst >= 2:
             tier, reason = "Tier_1_Gold", "corpus_type_determiner"
-        elif det_n >= 50 and n_inst >= 4 and n_sp >= 6 and (not is_ambig or typ_n >= 1 or ipni_t >= 1):
+        elif not high_dup_conflict and det_n >= 50 and n_inst >= 4 and n_sp >= 6 and (not is_ambig or typ_n >= 1 or ipni_t >= 1):
             tier, reason = "Tier_1_Gold", "corpus_multi_herbarium_monographer"
         elif ipni_c >= 1:
             tier, reason = "Tier_2_Silver", "ipni_taxon_author"
         elif ipni_t >= 2:
             tier, reason = "Tier_2_Silver", "ipni_basionym_author"
-        elif det_n >= int(min_corpus_silver_dets) and n_inst >= 2:
+        elif not high_dup_conflict and det_n >= int(min_corpus_silver_dets) and n_inst >= 2:
             tier, reason = "Tier_2_Silver", "corpus_regional_specialist"
-        elif det_n >= 25 and n_sp >= 3 and not is_ambig:
+        elif not high_dup_conflict and det_n >= 25 and n_sp >= 3 and not is_ambig:
             tier, reason = "Tier_2_Silver", "corpus_prolific_determiner"
-        elif (typ_n >= 1 and det_n >= 3) or int(bio.get("identified_count") or 0) >= 50:
+        elif not high_dup_conflict and ((typ_n >= 1 and det_n >= 3) or int(bio.get("identified_count") or 0) >= 50):
             tier, reason = "Tier_2_Silver", "bionomia_or_type_annotator"
         else:
             continue

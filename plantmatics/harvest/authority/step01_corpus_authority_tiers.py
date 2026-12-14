@@ -340,7 +340,7 @@ def apply_corpus_authority_tiers(
         elif is_exsiccatae_transfer:
             tier_eval = "Tier_2_Silver"
         elif ex_gold and std_sp == ex_gold and tier_eval == "Tier_3_Bronze":
-            tier_eval = prev_tier if prev_tier in {"Tier_1_Gold", "Tier_1b_Author_Hypothesis", "Tier_2_Silver"} else "Tier_2_Silver"
+            tier_eval = "Tier_2_Silver"
 
         if has_date_id_cols and tier_eval in {"Tier_1_Gold", "Tier_1b_Author_Hypothesis"} and not (ex_gold and std_sp == ex_gold) and t_rank_row == 0:
             inst_key = "" if (inst_raw is None or pd.isna(inst_raw)) else str(inst_raw).strip().upper()

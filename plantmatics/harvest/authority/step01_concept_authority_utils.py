@@ -13,7 +13,7 @@ except ImportError:
     pd = None  # type: ignore[assignment]
 
 # Post-1960 Packera revisionists and segregate authors qualifying for Tier_1_Gold.
-CORE_PACKERA_GOLD_SURNAMES: FrozenSet[str] = frozenset({"barkley", "kowal", "trock", "bain", "mahoney", "soderholm", "mandel", "moore-pollard", "weakley", "poindexter", "gramling", "boufford", "nesom", "uttal"})
+CORE_PACKERA_GOLD_SURNAMES: FrozenSet[str] = frozenset({"barkley", "kowal", "trock", "bain", "mahoney", "soderholm", "mandel", "moore-pollard", "weakley", "poindexter", "gramling", "boufford", "nesom"})
 
 # Initial/given-name-qualified patterns for core specialists with common surnames.
 CORE_PACKERA_GOLD_REGEXES: Tuple[re.Pattern, ...] = tuple(re.compile(p, re.IGNORECASE) for p in (

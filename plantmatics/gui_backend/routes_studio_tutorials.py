@@ -245,10 +245,12 @@ def _load_db_authority_corpus(db_path: Path, target_genus: str) -> Tuple[List[Di
         }
         v_rows: List[Dict[str, Any]] = []
         if "vouchers" in tables:
+            v_cols = {r[1] for r in conn.execute("PRAGMA table_info(vouchers)").fetchall()}
+            opt_cols = [c for c in ("exsiccatae_key", "duplicate_count", "exsiccatae_taxonomic_conflict") if c in v_cols]
+            sel_cols = ", ".join(["identifiedBy", "institutionCode", "type_status", "species_standardized", "scientificName", *opt_cols])
             like_pat = f"{genus}%"
             cur = conn.execute(
-                "SELECT identifiedBy, institutionCode, type_status, species_standardized, scientificName "
-                "FROM vouchers "
+                f"SELECT {sel_cols} FROM vouchers "
                 "WHERE (species_standardized LIKE ? OR scientificName LIKE ?) "
                 "  AND identifiedBy IS NOT NULL AND TRIM(identifiedBy) != ''",
                 (like_pat, like_pat),

@@ -65,8 +65,10 @@ class TestDynamicAuthorityConceptsAndBackbone(unittest.TestCase):
 
     def test_layer1_monographers_checklist_blocking_surname_qualification_and_self_id(self):
         """Verify core Gold, bare-surname/flora Bronze blocking, regional Silver (+Holotype Gold), and Layer 3 self-ID/multi-institution rules."""
-        for det in ("C. C. Freeman", "W. A. Weber", "L. J. Uttal", "G. L. Nesom", "J. L. Golden", "L. D. Estes", "Dwayne Estes", "T.M. Barkley", "Debra K. Trock", "R.R. Kowal", "J.F. Bain"):
+        for det in ("C. C. Freeman", "W. A. Weber", "G. L. Nesom", "J. L. Golden", "L. D. Estes", "Dwayne Estes", "T.M. Barkley", "Debra K. Trock", "R.R. Kowal", "J.F. Bain"):
             self.assertEqual(parse_determiner_tier(None, det, "Collector", None, "SMALL", "Meadow", None)[0], "Tier_1_Gold")
+        for non_gold in ("L. J. Uttal", "Uttal, Leonard J."):
+            self.assertEqual(parse_determiner_tier(None, non_gold, "Collector", None, "VPI", "Glade", None)[0], "Tier_3_Bronze")
         for bare in ("J. Estes", "S. Freeman", "J. Packer", "S. Fuller", "M. Turner", "K. Weber"):
             self.assertEqual(parse_determiner_tier(None, bare, bare, None, "SMALL", "Meadow", None)[0], "Tier_3_Bronze")
         for flora in ("Weakley 2015", "Flora of Virginia (Weakley)", "FNA", "Kartesz", "BONAP", "sensu T.M. Barkley"):

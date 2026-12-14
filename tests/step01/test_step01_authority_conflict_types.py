@@ -183,8 +183,10 @@ class TestStep01AuthorityConflictLoansAndTypes(unittest.TestCase):
         """Verify nomenclatural adjustment isolation, monographer loan protection, per-institution batch demotion, segregate caps, and coord quarantine."""
         self.assertNotEqual(parse_determiner_tier("None", "Nomenclatural Adjustment", "D. K. Trock", "", "NCU", "Orange Co.", "Forest", dynamic_specialists={"trock", "weakley"}, dynamic_herbaria={"NCU"})[0], "Tier_1_Gold")
 
-        for spec in ("A.M. Mahoney", "R.R. Kowal", "D.K. Trock", "T.M. Barkley 2002", "L.J. Uttal", "J.F. Bain", "J.L. Golden", "C.C. Freeman", "G.L. Nesom", "E.R. Moore", "A.S. Weakley", "D.E. Boufford"):
+        for spec in ("A.M. Mahoney", "R.R. Kowal", "D.K. Trock", "T.M. Barkley 2002", "J.F. Bain", "J.L. Golden", "C.C. Freeman", "G.L. Nesom", "E.R. Moore", "A.S. Weakley", "D.E. Boufford"):
             self.assertEqual(parse_determiner_tier("None", spec, "J. Collector", "", "NCU", "Chapel Hill", "Forest")[0], "Tier_1_Gold")
+        self.assertEqual(parse_determiner_tier("None", "L.J. Uttal", "J. Collector", "", "VPI", "Blacksburg", "Glade")[0], "Tier_3_Bronze")
+        self.assertEqual(parse_determiner_tier("Holotype", "L.J. Uttal", "J. Collector", "", "VPI", "Blacksburg", "Glade")[0], "Tier_1_Gold")
         self.assertEqual(parse_determiner_tier("None", "E.L. Greene", "J. Collector", "", "NCU", "Chapel Hill", "Forest")[0], "Tier_2_Silver")
 
         batch_rows = [

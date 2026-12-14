@@ -190,17 +190,32 @@ class TestPhase4StudioTutorialsAndPlugins(unittest.TestCase):
                 sps = [f"Packera sp{i}" for i in range(6)]
                 seeded = [
                     {
-                        "catalogNumber": f"UTT_{i:03d}",
+                        "catalogNumber": f"TRK_{i:03d}",
                         "institutionCode": herbs[i % len(herbs)],
                         "scientificName": sps[i % len(sps)],
                         "species_raw": sps[i % len(sps)],
                         "species_standardized": sps[i % len(sps)],
-                        "identifiedBy": "L. J. Uttal",
+                        "identifiedBy": "D. K. Trock",
                         "recordedBy": "Collector X",
                         "is_primary_duplicate": 1,
                         "duplicate_count": 1,
                     }
                     for i in range(55)
+                ] + [
+                    {
+                        "catalogNumber": f"UTT_CONF_{i:02d}",
+                        "institutionCode": herbs[i % len(herbs)],
+                        "scientificName": sps[i % len(sps)],
+                        "species_raw": sps[i % len(sps)],
+                        "species_standardized": sps[i % len(sps)],
+                        "identifiedBy": "L. J. Uttal",
+                        "recordedBy": "Collector Y",
+                        "exsiccatae_key": f"utt_conf_grp_{i // 2}",
+                        "exsiccatae_taxonomic_conflict": 1,
+                        "is_primary_duplicate": 1,
+                        "duplicate_count": 2,
+                    }
+                    for i in range(6)
                 ]
                 seeded.append({
                     "catalogNumber": "FLR_001",
@@ -237,10 +252,11 @@ class TestPhase4StudioTutorialsAndPlugins(unittest.TestCase):
             )
             self.assertEqual(resp_db.status_code, 200, resp_db.text)
             payload_db = resp_db.json()
-            self.assertEqual(payload_db["source_info"]["db_vouchers_loaded"], 56)
+            self.assertEqual(payload_db["source_info"]["db_vouchers_loaded"], 62)
             db_by_sn = {e["surname"]: e for e in payload_db["entries"]}
-            self.assertEqual(db_by_sn["uttal"]["tier"], "Tier_1_Gold")
-            self.assertEqual(db_by_sn["uttal"]["corpus_herbaria_count"], 5)
+            self.assertEqual(db_by_sn["trock"]["tier"], "Tier_1_Gold")
+            self.assertEqual(db_by_sn["trock"]["corpus_herbaria_count"], 5)
+            self.assertNotIn("uttal", db_by_sn)
             self.assertEqual(db_by_sn["weber"]["tier"], "Tier_1_Gold")
             self.assertEqual(db_by_sn["love"]["tier"], "Tier_1_Gold")
             self.assertEqual(db_by_sn["fuller"]["tier"], "Tier_1b_Author_Hypothesis")
