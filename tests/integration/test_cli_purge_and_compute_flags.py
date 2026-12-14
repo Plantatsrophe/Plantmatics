@@ -292,6 +292,9 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
             finally:
                 conn_chk.close()
 
+            sent_f = ws / "runs" / "sent" / "x.txt"
+            sent_f.parent.mkdir(parents=True, exist_ok=True)
+            sent_f.write_text("ok", encoding="utf-8")
             res_py = subprocess.run(
                 [sys.executable, str(PROJECT_ROOT / "main.py"), "purge-runs-only", "--db", str(db_file)],
                 cwd=ws,
@@ -301,6 +304,9 @@ class TestCLIPurgeAndComputeFlags(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(res_py.returncode, 0, f"main.py purge-runs-only failed:\n{res_py.stderr}\n{res_py.stdout}")
+            self.assertEqual(list((ws / "runs").iterdir()), [])
+            with self.assertRaises(ValueError):
+                purge_runs_only(workspace_root=PROJECT_ROOT, db_path=db_file)
 
     def test_resolve_focal_species_complex_dry_run_and_cli_flags(self) -> None:
         """Verify resolve_focal_species_complex.py and main.py complex construct all 6 ordered stages via pure-Python DAG."""

@@ -453,16 +453,17 @@ def build_dag_arg_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     raw_argv = list(argv) if argv is not None else sys.argv[1:]
     args = build_dag_arg_parser().parse_args(raw_argv)
+    ws_root = Path(os.environ.get("PLANTMATICS_WORKSPACE_ROOT", "").strip() or str(PROJECT_ROOT)).resolve()
     if args.purge_caches and not args.purge_segments and not args.purge_runs_only:
-        purge_pipeline_caches(workspace_root=PROJECT_ROOT, include_tier_a=True)
+        purge_pipeline_caches(workspace_root=ws_root, include_tier_a=True)
         if len(raw_argv) == 1:
             return 0
     if args.purge_runs_only and not args.purge_segments:
-        purge_runs_only(workspace_root=PROJECT_ROOT, db_path=args.db, refresh_env_buffers=True, vacuum=True)
+        purge_runs_only(workspace_root=ws_root, db_path=args.db, refresh_env_buffers=True, vacuum=True)
         if set(raw_argv) <= {"--purge-runs-only"}:
             return 0
     if args.purge_segments:
-        purge_segments_and_runs(workspace_root=PROJECT_ROOT, db_path=args.db, purge_runs=True, vacuum=True)
+        purge_segments_and_runs(workspace_root=ws_root, db_path=args.db, purge_runs=True, vacuum=True)
         if set(raw_argv) <= {"--purge-segments"}:
             return 0
     engine = CrossPlatformDAGEngine(
