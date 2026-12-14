@@ -4,7 +4,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
 # Dissection roughness, regime-stratified MCD screening, and Euler Characteristic Transform (ECT)
 # ==============================================================================
 
-compute_dissection_aware_roughness <- function(coe, solidity_vec = NULL, pct_asymmetry_vec = NULL) {
+compute_dissection_aware_roughness <- function(coe, solidity_vec = NULL, pct_asymmetry_vec = NULL, lobe_count_vec = NULL, sinus_vec = NULL) {
   coe <- as.matrix(coe)
   n_rows <- nrow(coe)
   if (n_rows == 0L || ncol(coe) == 0L) {
@@ -40,11 +40,14 @@ compute_dissection_aware_roughness <- function(coe, solidity_vec = NULL, pct_asy
   }
   sol[!is.finite(sol)] <- 1.0
 
+  llc <- if (!is.null(lobe_count_vec) && length(lobe_count_vec) == n_rows) suppressWarnings(as.numeric(lobe_count_vec)) else rep(NA_real_, n_rows)
+  sin_v <- if (!is.null(sinus_vec) && length(sinus_vec) == n_rows) suppressWarnings(as.numeric(sinus_vec)) else rep(NA_real_, n_rows)
+  is_deep_pinn <- (is.finite(llc) & llc >= 5.0) | (is.finite(sin_v) & sin_v >= 0.85)
   # Bilaterally symmetric deeply dissected leaves naturally carry finite energy in n >= 9;
-  # scale roughness ceiling smoothly up to 0.28 only when bilateral symmetry passes (pct_asymmetry <= 0.20)
+  # scale roughness ceiling up to 0.35 for multi-lobed pinnatisect blades when bilateral symmetry passes
   rough_ceil <- ifelse(
     sol < 0.72 & is.finite(pct_asym) & pct_asym <= 0.20,
-    pmin(0.28, 0.15 + 0.24 * (0.72 - sol)),
+    ifelse(is_deep_pinn, pmin(0.35, 0.20 + 0.35 * (0.72 - sol)), pmin(0.28, 0.15 + 0.24 * (0.72 - sol))),
     0.15
   )
   is_out <- if (n_rows >= 10L) (pct_asym > 0.22) | (harmonic_roughness > rough_ceil) else rep(FALSE, n_rows)
