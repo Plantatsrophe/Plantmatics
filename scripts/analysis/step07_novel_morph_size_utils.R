@@ -151,14 +151,14 @@ eval_block_balanced_novel_morph_r <- function(df, ref_idx, ent_rows, sister_taxo
   sp_means <- bun$sp_means; S_inv <- bun$S_inv; p <- bun$p; sp_cnt <- rp$sp_cnt
 
   morph_D <- NA_real_
-  if (nzchar(sister_taxon) && (sister_taxon %in% names(sp_means)) && isTRUE(as.integer(sp_cnt[[sister_taxon]]) >= 3L)) {
+  if (nzchar(sister_taxon) && (sister_taxon %in% names(sp_means)) && (sister_taxon %in% names(sp_cnt)) && isTRUE(as.integer(sp_cnt[[sister_taxon]]) >= 3L)) {
     dv <- ent_vec - sp_means[[sister_taxon]]
     morph_D <- round(sqrt(max(0.0, as.numeric(t(dv) %*% S_inv %*% dv)) / sqrt(p)), 3)
   }
 
   sym_inter <- FALSE; sym_pair <- ""
   sym_sp <- unique(trimws(unlist(strsplit(paste(sym_congeners, collapse = ";"), ";", fixed = TRUE))))
-  sym_sp <- sym_sp[nzchar(sym_sp) & (sym_sp %in% names(sp_means)) & vapply(sym_sp, function(s) isTRUE(as.integer(sp_cnt[[s]]) >= 3L), logical(1L))]
+  sym_sp <- sym_sp[vapply(sym_sp, function(s) nzchar(s) && (s %in% names(sp_means)) && (s %in% names(sp_cnt)) && isTRUE(as.integer(sp_cnt[[s]]) >= 3L), logical(1L))]
   if (length(sym_sp) >= 2L) {
     for (a in seq_len(length(sym_sp) - 1L)) for (b in seq(a + 1L, length(sym_sp))) {
       m1 <- sp_means[[sym_sp[a]]]; m2 <- sp_means[[sym_sp[b]]]
@@ -214,7 +214,7 @@ eval_secondary_organ_novel_morph_r <- function(df, ref_idx, ent_rows, sister_tax
   sp_r <- trimws(as.character(df$species_standardized[ref_idx]))
   sp_cnt <- table(sp_r)
   bun <- .build_morph_cov_bundle_r(Z, ref_idx, sp_r)
-  el_sp <- names(bun$sp_means)[vapply(names(bun$sp_means), function(s) isTRUE(as.integer(sp_cnt[[s]]) >= 3L), logical(1L))]
+  el_sp <- names(bun$sp_means)[vapply(names(bun$sp_means), function(s) (s %in% names(sp_cnt)) && isTRUE(as.integer(sp_cnt[[s]]) >= 3L), logical(1L))]
   if (length(el_sp) == 0L) return(fb)
   d2_by_sp <- vapply(el_sp, function(sn) {
     dv <- ent_vec - bun$sp_means[[sn]]
