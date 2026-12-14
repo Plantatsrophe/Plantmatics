@@ -174,7 +174,8 @@ nov_rows <- rbind(
   { u_r <- mk_nov("N_UNSEQ_INT", "ENT_UNSEQ_INT", 35.9, -79.0, TRUE, 0.50, "Packera aurea", 8.0, 15, "Felsic_Granitic_Gneiss", FALSE, NA_real_, FALSE, NA_real_, NA_real_, "", "", "Packera aurea"); u_r$PC1 <- 2.0; u_r$PC2 <- 1.5; u_r }
 )
 sym_pau <- ref_df[16L, , drop = FALSE]; sym_pau$catalogNumber <- "PAU_SYM_01"; sym_pau$decimalLatitude <- 35.901; sym_pau$decimalLongitude <- -79.001
-res <- evaluate_novel_entity_consensus(rbind(ref_df, sym_pau, nov_rows), user_q_csv = "")
+sym_rare <- sym_pau; sym_rare$catalogNumber <- "MEM_SYM_01"; sym_rare$species_standardized <- "Packera memmingeri"; sym_rare$PC1 <- NA_real_; sym_rare$PC2 <- NA_real_; sym_rare$PC3 <- NA_real_; sym_rare$solidity <- NA_real_; sym_rare$dissection_index <- NA_real_
+res <- evaluate_novel_entity_consensus(rbind(ref_df, sym_pau, sym_rare, nov_rows), user_q_csv = "")
 es <- res$entity_summary
 
 # 5b. Secondary-organ fallback (unsequenced single-stream cap vs corroborated) & Two-tier Stage 6B variety matching
