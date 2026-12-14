@@ -13,6 +13,7 @@ import pandas as pd
 from plantmatics.core.db.store.db_type_designations import format_type_designation_taxon_label, list_active_type_designations
 from plantmatics.pipeline.campaigns.step07_followup_gis_and_export import format_icn_slip_determination_label
 from plantmatics.pipeline.campaigns.step07_followup_sqlite_supplement import supplement_and_hydrate_tier_a_organs
+from plantmatics.pipeline.campaigns.step07_monograph_reassignment_utils import apply_wave_b1_ledger_evictions
 
 STAGE6B_TRIGGER_VERDICTS = frozenset({
     "Resurrect_as_Distinct_Species",
@@ -43,6 +44,7 @@ NON_TAPH_QUARANTINE_SUBTYPES = frozenset({
     "Misidentification_Exclude_Ambiguous",
     "Unsequenced_Intergrade_Quarantine",
     "Inbound_Reassignment_Rejected",
+    "Mixed_Herbarium_Mount_Quarantine",
 })
 
 _EC_HYDRATE_COLS: Tuple[str, ...] = (
@@ -413,10 +415,9 @@ def load_recruitment_search_corpus(
     master_df = pd.DataFrame()
     if novel_dir is not None and (Path(novel_dir) / "_inputs" / "master_with_novel.csv").is_file():
         master_df = _read_df(Path(novel_dir) / "_inputs" / "master_with_novel.csv")
+    tdir = Path(source_run_dir) / "data" / "tables"
+    tq, mf = _read_df(tdir / "triage_queue.csv"), _read_df(tdir / "morphometric_flags.csv")
     if master_df.empty:
-        tdir = Path(source_run_dir) / "data" / "tables"
-        tq = _read_df(tdir / "triage_queue.csv")
-        mf = _read_df(tdir / "morphometric_flags.csv")
         mc = _read_df(tdir / "multimodal_conflict_flags.csv")
         master_df = tq if not tq.empty else mf
         for aux in (mf, mc):
@@ -424,8 +425,16 @@ def load_recruitment_search_corpus(
                 continue
             add_cols = [c for c in aux.columns if c not in master_df.columns]
             if add_cols:
-                aux_ded = aux[["catalogNumber", *add_cols]].drop_duplicates(subset=["catalogNumber"])
-                master_df = master_df.merge(aux_ded, on="catalogNumber", how="left")
+                master_df = master_df.merge(aux[["catalogNumber", *add_cols]].drop_duplicates(subset=["catalogNumber"]), on="catalogNumber", how="left")
+    elif not master_df.empty and "catalogNumber" in master_df.columns:
+        pf_cols = ("pf_hgb_predicted_taxon", "pf_lda_predicted_taxon", "cda_predicted_taxon", "bf_prior_free_vs_given", "taxonomic_treatment_subtype")
+        for aux in (mf, tq):
+            if aux.empty or "catalogNumber" not in aux.columns:
+                continue
+            jk = ["catalogNumber", "plant_individual_id"] if ("plant_individual_id" in master_df.columns and "plant_individual_id" in aux.columns) else ["catalogNumber"]
+            need = [c for c in pf_cols if c in aux.columns and (c not in master_df.columns or master_df[c].isna().all())]
+            if need:
+                master_df = master_df.drop(columns=[c for c in need if c in master_df.columns]).merge(aux[[*jk, *need]].drop_duplicates(subset=jk), on=jk, how="left")
     eff_nov_dir = Path(novel_dir) if (novel_dir is not None and Path(novel_dir).is_dir()) else None
     if eff_nov_dir is None and parent_dir is not None:
         for nm in ("08_novel_taxa_evaluation", "01_novel_taxa_evaluation"):
@@ -474,4 +483,8 @@ def load_recruitment_search_corpus(
         master_df, db_path, target_parents=tgt_parents, anchor_catalogs=anc_cats, quarantine_cats=quar_cats,
     )
     master_df = hydrate_master_from_sqlite(master_df, db_path)
+    eff_parent_dir = parent_dir if (parent_dir is not None and Path(parent_dir).is_dir()) else (
+        Path(source_run_dir).parent.parent if Path(source_run_dir).parent.name == "00_genus_wide" else None
+    )
+    master_df = apply_wave_b1_ledger_evictions(master_df, eff_parent_dir)
     return master_df, comp_df, quar_df

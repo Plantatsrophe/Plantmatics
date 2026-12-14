@@ -244,7 +244,34 @@ r_sym$catalogNumber <- "SYM_Q1"; r_sym$exsiccatae_key <- "sym_q1_2024"; r_sym$sp
 r_sym$novel_entity_id <- "SYM_TEST"; r_sym$decimalLatitude <- 36.2; r_sym$decimalLongitude <- -82.2
 r_sym$PC1 <- -3.5; r_sym$PC2 <- 3.2; r_sym$open_set_novelty_p <- 0.02; r_sym$conformal_prediction_set <- "NONE"
 r_sym$geno_open_set_rejected <- TRUE; r_sym$coancestry_cluster <- "C_SYM"; r_sym$coalescent_gdi <- 0.30
-df_all <- rbind(df_ss, df_fl, r_sym)
+# Pillar 8 regression rows: sympatric rival congener + misIDed sheets + Mixed-Mount quarantine
+df_ob <- df_ss[seq_len(12L), , drop = FALSE]
+df_ob$catalogNumber <- sprintf("OB_FL_%02d", seq_len(12L)); df_ob$exsiccatae_key <- sprintf("ob_fl_%02d", seq_len(12L))
+df_ob$species_standardized <- "Packera obovata"; df_ob$stateProvince <- "Florida"; df_ob$county <- "Gadsden"
+df_ob$decimalLatitude <- 30.52 + rnorm(12L, 0, 0.02); df_ob$decimalLongitude <- -84.51 + rnorm(12L, 0, 0.02)
+df_ob$PC1 <- -4.2 + rnorm(12L, 0, 0.15); df_ob$PC2 <- 4.2 + rnorm(12L, 0, 0.15); df_ob$PC3 <- -3.5 + rnorm(12L, 0, 0.15)
+df_ob$blade_length_mm <- 40.5; df_ob$blade_width_mm <- 35.0; df_ob$aspect_ratio <- 0.65; df_ob$solidity <- 0.55; df_ob$basal_cordate_index <- -0.45
+df_ob$plant_height_cm <- 22.0; df_ob$stolon_bridge_score <- 0.05; df_ob$geno_predicted_taxon <- "Packera obovata"
+df_ss$pf_hgb_predicted_taxon <- "Packera aurea"; df_ss$pf_lda_predicted_taxon <- "Packera aurea"; df_ss$cda_predicted_taxon <- "Packera aurea"
+df_ss$bf_prior_free_vs_given <- 0.1; df_ss$taxonomic_treatment_subtype <- "Confirmed_Species"
+df_fl$pf_hgb_predicted_taxon <- "Packera aurea"; df_fl$pf_lda_predicted_taxon <- "Packera aurea"; df_fl$cda_predicted_taxon <- "Packera aurea"
+df_fl$bf_prior_free_vs_given <- 0.2; df_fl$taxonomic_treatment_subtype <- "Confirmed_Species"
+r_sym$pf_hgb_predicted_taxon <- "Packera aurea"; r_sym$pf_lda_predicted_taxon <- "Packera aurea"; r_sym$cda_predicted_taxon <- "Packera aurea"
+r_sym$bf_prior_free_vs_given <- 0.2; r_sym$taxonomic_treatment_subtype <- "Confirmed_Species"
+df_ob$pf_hgb_predicted_taxon <- "Packera obovata"; df_ob$pf_lda_predicted_taxon <- "Packera obovata"; df_ob$cda_predicted_taxon <- "Packera obovata"
+df_ob$bf_prior_free_vs_given <- 0.1; df_ob$taxonomic_treatment_subtype <- "Confirmed_Species"
+r_mis1 <- mk_fl("MIS_CDA_OB", "Packera aurea", 30.514, -84.524, "Gadsden", "mis_ob1_2022", 1L, TRUE, 62.0)
+r_mis1$pf_hgb_predicted_taxon <- "Packera obovata"; r_mis1$pf_lda_predicted_taxon <- "Packera obovata"; r_mis1$cda_predicted_taxon <- "Packera obovata"
+r_mis1$bf_prior_free_vs_given <- 85.0; r_mis1$taxonomic_treatment_subtype <- "Confirmed_Species"
+r_mis2 <- mk_fl("MIS_HIDDEN_OB", "Packera aurea", 30.5145, -84.5235, "Gadsden", "mis_ob2_2022", 1L, TRUE, 63.0)
+r_mis2$PC1 <- -4.1; r_mis2$PC2 <- 4.1; r_mis2$PC3 <- -3.4; r_mis2$aspect_ratio <- 0.66; r_mis2$solidity <- 0.56; r_mis2$basal_cordate_index <- -0.44
+r_mis2$plant_height_cm <- 23.0; r_mis2$stolon_bridge_score <- 0.06
+r_mis2$pf_hgb_predicted_taxon <- ""; r_mis2$pf_lda_predicted_taxon <- ""; r_mis2$cda_predicted_taxon <- ""; r_mis2$bf_prior_free_vs_given <- NA_real_
+r_mis2$taxonomic_treatment_subtype <- "Confirmed_Species"
+r_mix <- mk_fl("MIXED_MATCH_FL", "Packera aurea", 30.5138, -84.5241, "Gadsden", "mix_fl_2021", 1L, TRUE, 64.0)
+r_mix$pf_hgb_predicted_taxon <- "Packera aurea"; r_mix$pf_lda_predicted_taxon <- "Packera aurea"; r_mix$cda_predicted_taxon <- "Packera aurea"
+r_mix$bf_prior_free_vs_given <- 0.3; r_mix$taxonomic_treatment_subtype <- "Mixed_Herbarium_Mount_Quarantine"
+df_all <- rbind(df_ss, df_fl, r_sym, df_ob, r_mis1, r_mis2, r_mix)
 df_all$novel_entity_id[is.na(df_all$novel_entity_id)] <- ""
 
 hc_df <- rbind(
@@ -331,7 +358,8 @@ write_json(list(
   sym_codeme_n = as.integer(sym_sum$n_codeme_augmented_vouchers[1L]),
   q9_tiers = q9_by_cat,
   q9_stats = q9_stat,
-  q9_eoo = q9_eoo
+  q9_eoo = q9_eoo,
+  q9_reasons = stats::setNames(as.list(as.character(q9$review_reason)), as.character(q9$catalogNumber))
 ), out_json, auto_unbox = TRUE)
 """
 
@@ -365,6 +393,9 @@ class TestWarmRGabrielPriorityAndStage9ScalarCDA(unittest.TestCase):
         self.assertGreaterEqual(int(self.res["fl_codeme_n"]), 4)
         self.assertIn("NCU00445863", str(self.res["fl_codeme_cats"]))
         self.assertEqual(int(self.res["sym_codeme_n"]), 0)
+        self.assertNotIn("MIS_CDA_OB", str(self.res["fl_codeme_cats"]))
+        self.assertNotIn("MIS_HIDDEN_OB", str(self.res["fl_codeme_cats"]))
+        self.assertNotIn("MIXED_MATCH_FL", str(self.res["fl_codeme_cats"]))
 
     def test_stage9_scalar_cda_zahn_allopatric_county_and_exsiccatae_propagation(self) -> None:
         tiers = self.res["q9_tiers"]
@@ -378,6 +409,11 @@ class TestWarmRGabrielPriorityAndStage9ScalarCDA(unittest.TestCase):
         self.assertEqual(tiers.get("FLAS_82514"), "High_Confidence_Annotation_Reassign")
         self.assertEqual(tiers.get("NCU00445863"), "High_Confidence_Annotation_Reassign")
         self.assertTrue(bool(eoos.get("NCU00445863")))
+        self.assertNotIn("MIS_CDA_OB", tiers)
+        self.assertNotIn("MIS_HIDDEN_OB", tiers)
+        self.assertEqual(tiers.get("MIXED_MATCH_FL"), "Candidate_Paratype_Manual_Review")
+        self.assertIn("Mixed_Mount_Quarantine_Manual_Review", str(self.res["q9_reasons"].get("MIXED_MATCH_FL", "")))
+        self.assertFalse(bool(eoos.get("MIXED_MATCH_FL")))
 
 
 if __name__ == "__main__":

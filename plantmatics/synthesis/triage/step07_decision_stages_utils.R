@@ -267,14 +267,10 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     }
     edaph_contradicts_morph <- isTRUE(madj$eco_veto_misid) && !sec_organ_supports_alt && !exs_supports_alt
     morph_shield_i <- isTRUE(madj$open_set_novelty_locked) || isTRUE(madj$deme_shield_active)
-    gold_bf_reassign <- !morph_shield_i && (isTRUE(madj$pf_reassign_pass) || (ok_bas_m_i && !is_intra && !is_type_specimen_i && sym_in_95_i && !exs_supports_given && !geno_supports_given && !osr_gold_eco_lock && (
-      if (det_t == "Tier_1_Gold") (outside_self_morph_95 && !vestiture_supports_given && is.finite(sym_bf_i) && sym_bf_i >= 40.0 && any_non_outline_supports_alt && !edaph_contradicts_morph)
-      else if (det_t == "Tier_2_Silver") ((is_tier1_pure_i && is.finite(sym_bf_i) && sym_bf_i >= 15.0 && is.finite(sym_pp_i) && sym_pp_i >= 0.80 && !edaph_contradicts_morph) || (is.finite(sym_bf_i) && sym_bf_i >= 8.0 && is.finite(sym_pp_i) && sym_pp_i >= 0.72 && any_non_outline_supports_alt))
-      else ((is_tier1_pure_i && is.finite(sym_bf_i) && sym_bf_i >= 8.0 && is.finite(sym_pp_i) && sym_pp_i >= 0.72 && !edaph_contradicts_morph) || (is.finite(sym_bf_i) && sym_bf_i >= 7.5 && is.finite(sym_pp_i) && sym_pp_i >= 0.65 && any_non_outline_supports_alt)))))
-    if (gold_bf_reassign) is_taphonomic_plasticity <- FALSE
-    tier_authority_gate_ok <- if (morph_shield_i) FALSE else if (det_t == "Tier_1_Gold") (isTRUE(madj$pf_reassign_pass) || (outside_self_morph_95 && !exs_supports_given && !vestiture_supports_given && any_non_outline_supports_alt))
-      else if (det_t == "Tier_2_Silver") (outside_self_morph_95 || gold_bf_reassign) && !exs_supports_given && (if (!is_single_ramet_sheet) (any_non_outline_supports_alt || (is.finite(eff_cda_prob) && eff_cda_prob >= 0.88) || gold_bf_reassign) else if (any_non_outline_supports_given && edaph_contradicts_morph) any_non_outline_supports_alt else (any_non_outline_supports_alt || (is.finite(eff_cda_prob) && eff_cda_prob >= 0.80) || gold_bf_reassign))
-      else (outside_self_morph_95 || gold_bf_reassign) && !exs_supports_given
+    has_pf_engine_i <- (!is.null(mv$bf_pf_dv) && is.finite(mv$bf_pf_dv[i])) || (!is.null(mv$pf_hgb_tx_dv) && !is.na(mv$pf_hgb_tx_dv[i]) && nzchar(mv$pf_hgb_tx_dv[i]))
+    gold_bf_reassign <- !morph_shield_i && isTRUE(madj$pf_reassign_pass); if (gold_bf_reassign) is_taphonomic_plasticity <- FALSE
+    is_protected_auth_tier <- det_t %in% c("Tier_1_Gold", "Tier_1b_Author_Hypothesis")
+    tier_authority_gate_ok <- if (morph_shield_i) FALSE else if (is_protected_auth_tier) isTRUE(madj$pf_reassign_pass) else if (det_t == "Tier_2_Silver") ((outside_self_morph_95 || gold_bf_reassign) && !exs_supports_given && (gold_bf_reassign || (!has_pf_engine_i && (any_non_outline_supports_alt || (is.finite(eff_cda_prob) && eff_cda_prob >= 0.85))))) else ((outside_self_morph_95 || gold_bf_reassign) && !exs_supports_given)
     tier_auth_ok_v[k] <- tier_authority_gate_ok
 
     hyb_lbl_i <- paste(stats::na.omit(c(raw_sp, mv$verb_conc_dv[i])), collapse = " | ")
@@ -329,7 +325,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
       (exs_conflict_reassign && .is_valid_packera_taxon_step07(mv$exs_gold_tx_dv[i], bg_ctx$active_taxa) && (mv$exs_gold_tx_dv[i] != given_sp)) ||
         (geno_uncontradicted_reassign && !exs_supports_given && !is.na(geno_sp_i) && .is_valid_packera_taxon_step07(geno_sp_i, bg_ctx$active_taxa) && (geno_sp_i != given_sp))
     } else if (defer_hyb_formula_to_stage2 || glab_single_lobe_guard || (symm_hyb_block && !portal_lag_reassign && !(geno_uncontradicted_reassign && !exs_supports_given))) FALSE else {
-      isTRUE(madj$pf_reassign_pass) || (!morph_shield_i && !morph_concordant_self && ((!is_taphonomic_plasticity && !is_crypt && ((outside_self_morph_95 && tier_authority_gate_ok && (both_alt_agree || morph_edaph_alt_agree || eff_triple_conflict || single_morph_reassign || morph_corrupt_cand)) || gold_bf_reassign)) || (type_control_reassign && !exs_supports_given) || (congener_osr_reassign && !exs_supports_given))) || portal_lag_reassign || (geno_uncontradicted_reassign && !exs_supports_given)
+      type_ctrl_ok_i <- type_control_reassign && !exs_supports_given && (!has_pf_engine_i || (isTRUE(madj$both_clf_agree) && is.finite(madj$bf_pf) && (madj$bf_pf >= 10.0) && !is_protected_auth_tier))
+      legacy_no_pf_ok <- !has_pf_engine_i && !is_protected_auth_tier && !morph_shield_i && !morph_concordant_self && (
+        (!is_taphonomic_plasticity && !is_crypt && outside_self_morph_95 && tier_authority_gate_ok && (both_alt_agree || morph_edaph_alt_agree || eff_triple_conflict || single_morph_reassign || morph_corrupt_cand)) ||
+        (congener_osr_reassign && !exs_supports_given))
+      isTRUE(madj$pf_reassign_pass) || (!morph_shield_i && !morph_concordant_self && type_ctrl_ok_i) || legacy_no_pf_ok || portal_lag_reassign || (geno_uncontradicted_reassign && !exs_supports_given)
     }
 
     if (is_misid) {
@@ -373,13 +373,15 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
         else if (gold_bf_reassign && !is.na(sym_tx_i) && target_sp == sym_tx_i) sprintf("Stage 1 Reassign (Gold-Baseline Sympatric Bayes Factor): %s sits inside the 95%% Gold ellipsoid of sympatric %s (gold_d2=%.2f, sympatric_BF=%.1f, pairwise_p=%.2f); reassign to %s", given_sp, target_sp, sym_d2_i, sym_bf_i, sym_pp_i, target_sp)
         else if (type_control_reassign && !is.null(type_control_target_sp) && target_sp == type_control_target_sp) sprintf("Stage 1 Reassign (Type-Baseline Concordance): %s deviates from recorded type control (type_mahal_d2=%s, type_edaphic_z=%s) and matches %s nomenclatural type baseline across >=2 modalities; reassign to %s", given_sp, ifelse(is.finite(tm_d2_i), sprintf("%.2f", tm_d2_i), "NA"), ifelse(is.finite(te_z_i), sprintf("%.2f", te_z_i), "NA"), target_sp, target_sp)
         else sprintf("Stage 1 Reassign: %s contradicted across modalities (consensus_conflict=%.2f); reassign to %s", given_sp, mv$p_conf_dv[i], target_sp)
-      if (tier == "Tier_1_Gold" && !(geno_uncontradicted_reassign && geno_g1_direct && is.finite(geno_prob_i) && geno_prob_i >= 0.90)) {
-        set_k(k, "Audit_Only_Gold_Conflict", given_sp, "CRITICAL", "Audit_Gold_Determination_Conflict", paste0("[Gold Authority Lock] ", r_msg, rg_note, p_note), "Valid_Species_Concept", "Audit_Only_Gold_Conflict"); next
+      if (tier %in% c("Tier_1_Gold", "Tier_1b_Author_Hypothesis") && !(geno_uncontradicted_reassign && geno_g1_direct && is.finite(geno_prob_i) && geno_prob_i >= 0.90)) {
+        is_g_lk <- (tier == "Tier_1_Gold")
+        set_k(k, if (is_g_lk) "Audit_Only_Gold_Conflict" else "Audit_Only_Author_Conflict", given_sp, if (is_g_lk) "CRITICAL" else "HIGH", if (is_g_lk) "Audit_Gold_Determination_Conflict" else "Audit_Author_Determination_Conflict", paste0(if (is_g_lk) "[Gold Authority Lock] " else "[Author Authority Lock] ", r_msg, rg_note, p_note), "Valid_Species_Concept", if (is_g_lk) "Audit_Only_Gold_Conflict" else "Audit_Only_Author_Conflict"); next
       }
       set_k(k, "Misidentification_Severe", target_sp, if (tier == "Tier_1_Gold") "CRITICAL" else "HIGH", "Reassign_Determination", paste0(r_msg, rg_note, p_note), "Misidentification / Cryptic Species", "Misidentification_Reassign"); next
     }
-    if (!is_intra && isTRUE(madj$gold_audit_conflict)) {
-      set_k(k, "Audit_Only_Gold_Conflict", given_sp, "CRITICAL", "Audit_Gold_Determination_Conflict", madj$pf_reassign_reason, "Valid_Species_Concept", "Audit_Only_Gold_Conflict"); next
+    if (!is_intra && (isTRUE(madj$gold_audit_conflict) || isTRUE(madj$author_audit_conflict))) {
+      is_g_ac <- isTRUE(madj$gold_audit_conflict)
+      set_k(k, if (is_g_ac) "Audit_Only_Gold_Conflict" else "Audit_Only_Author_Conflict", given_sp, if (is_g_ac) "CRITICAL" else "HIGH", if (is_g_ac) "Audit_Gold_Determination_Conflict" else "Audit_Author_Determination_Conflict", madj$pf_reassign_reason, "Valid_Species_Concept", if (is_g_ac) "Audit_Only_Gold_Conflict" else "Audit_Only_Author_Conflict"); next
     }
     if (!is_intra && isTRUE(madj$ambiguous_exclude_pass) && !symm_hyb_block && !defer_hyb_formula_to_stage2) {
       set_k(k, "Misidentification_Ambiguous", sprintf("Packera sp. (Ambiguous; not %s)", given_sp), if (tier == "Tier_1_Gold") "CRITICAL" else "HIGH", "Exclude_Ambiguous_Misidentification", sprintf("Stage 1 Ambiguous Exclusion: Portal label %s refuted (P_pf=%.3f <= 0.05) inside sympatric congener union without unilateral single-target separation (BF_top=%s, blocks=%s); evicted from %s and held out of inbound routing", given_sp, madj$p_pf_g, ifelse(is.finite(madj$bf_pf), sprintf("%.1f", madj$bf_pf), "NA"), ifelse(isTRUE(madj$is_single_blk), "1/1", "multi"), given_sp), "Misidentification / Cryptic Species", "Misidentification_Exclude_Ambiguous"); next

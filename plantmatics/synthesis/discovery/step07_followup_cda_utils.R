@@ -19,8 +19,8 @@ if (!exists("compute_scale_free_spatial_eco_gate_r", mode = "function") && file.
     "circularity", "blade_length_mm", "blade_width_mm"
   ),
   Vestiture_Photometry = c(
-    "blade_cie_l_q85_sheet_delta", "vest_white_wool_frac", "vest_wool_whiteness_idx",
-    "cauline_cie_l_q85_sheet_delta", "basal_to_cauline_wool_delta", "vest_gabor_fine"
+    "coral_vestiture_score", "vest_white_wool_frac", "vest_wool_whiteness_idx",
+    "basal_to_cauline_wool_delta", "vest_gabor_fine"
   ),
   Vegetative_Habit = c("stolon_bridge_score", "root_spread_ar", "plant_height_cm", "petiole_length_mm", "plant_height_mm"),
   Capitulum_Corymb = c("log1p_capitulum_count", "corymb_flatness_ratio", "involucre_height_mm", "phyllary_tip_melanism_l", "corymb_span_mm"),
@@ -31,7 +31,7 @@ if (!exists("compute_scale_free_spatial_eco_gate_r", mode = "function") && file.
   "PC1", "PC2", "PC3", "PC4", "PC5",
   "blade_length_mm", "blade_width_mm", "aspect_ratio", "solidity", "circularity",
   "basal_cordate_index", "margin_serration_index", "petiole_to_blade_ratio",
-  "sinus_indentation_ratio", "lateral_lobe_count", "blade_cie_l_q85_sheet_delta",
+  "sinus_indentation_ratio", "lateral_lobe_count", "coral_vestiture_score",
   "vest_white_wool_frac", "vest_wool_whiteness_idx", "stolon_bridge_score",
   "root_spread_ar", "plant_height_cm", "log1p_capitulum_count",
   "involucre_height_mm", "corymb_flatness_ratio", "phyllary_tip_melanism_l"
@@ -110,9 +110,8 @@ if (!exists("compute_scale_free_spatial_eco_gate_r", mode = "function") && file.
     empty_fb$d2_best_rival[ok_g] <- pr_s$d2_best_rival
     empty_fb$q_core_vec[ok_g] <- qc_p
     empty_fb$q_rev_vec[ok_g] <- qr_p
-    if (!is.finite(empty_fb$q_core)) {
-      empty_fb$q_core <- qc_p; empty_fb$q_rev <- qr_p; empty_fb$feat_cols <- sel_s
-    }
+    if (is.finite(empty_fb$q_core)) next
+    empty_fb$q_core <- qc_p; empty_fb$q_rev <- qr_p; empty_fb$feat_cols <- sel_s
   }
   empty_fb
 }
@@ -146,12 +145,14 @@ isTRUE_vec <- function(x) { !is.na(x) & as.logical(x) }
     if (is.finite(d_rob)) { eff_v[cl] <- d_rob; cov0_v[cl] <- length(v0) / n0 }
   }
   if (length(eff_v) == 0L) return(character(0))
-  # For low-N anchors, prefer broadly measured foliar features (>=50% parent coverage) over sparse reproductive traits
+  # For low-N anchors, prefer broadly measured foliar morphology (>=50% parent coverage) before photometry
   if (is_low_n) {
     broad <- names(eff_v)[cov0_v >= 0.50]
     use_e <- if (length(broad) >= 2L) eff_v[broad] else eff_v
+    fol_nm <- intersect(c(.REC_MORPHO_BLOCKS$Basal_Outline_Topology, .REC_MORPHO_BLOCKS$Vegetative_Habit), names(use_e))
     ord_b <- sort(use_e, decreasing = TRUE)
-    return(names(ord_b)[seq_len(min(length(ord_b), 2L))])
+    pick_l <- if (length(fol_nm) >= 1L) unique(c(names(sort(use_e[fol_nm], decreasing = TRUE))[1L], names(ord_b))) else names(ord_b)
+    return(pick_l[seq_len(min(length(pick_l), 2L))])
   }
   ord <- sort(eff_v, decreasing = TRUE)
   # Round-robin across organ blocks: take #1 best trait per block (ranked by effect size) before any #2 trait
@@ -159,14 +160,12 @@ isTRUE_vec <- function(x) { !is.na(x) & as.logical(x) }
   for (blk_cols in .REC_MORPHO_BLOCKS) {
     bc <- intersect(blk_cols, names(eff_v))
     if (length(bc) == 0L) next
-    bs <- sort(eff_v[bc], decreasing = TRUE)
-    bs <- bs[bs >= min_d]
+    bs <- sort(eff_v[bc], decreasing = TRUE); bs <- bs[bs >= min_d]
     if (length(bs) >= 1L) blk_top1[names(bs)[1L]] <- bs[1L]
     if (length(bs) >= 2L) blk_top2[names(bs)[2L]] <- bs[2L]
   }
   chosen <- unique(c(names(sort(blk_top1, decreasing = TRUE)), names(sort(blk_top2, decreasing = TRUE))))
-  rem <- setdiff(names(ord[ord >= min_d]), chosen)
-  pick <- unique(c(chosen, rem))
+  pick <- unique(c(chosen, setdiff(names(ord[ord >= min_d]), chosen)))
   if (length(pick) < 2L) pick <- names(ord)
   pick[seq_len(min(length(pick), max_p))]
 }
@@ -386,4 +385,29 @@ score_stage6b_postverdict_determinations_r <- function(
     stateProvince = .rec_chr(df, c("stateProvince"), n)[hit_i],
     county = .rec_chr(df, c("county"), n)[hit_i], stringsAsFactors = FALSE
   )
+}
+
+.rec_hidden_congener_veto_r <- function(df, idx_anc, idx_par, cand_pool, rival_sp_idx_list) {
+  out <- rep(FALSE, length(cand_pool))
+  if (length(cand_pool) == 0L || length(rival_sp_idx_list) == 0L || length(idx_anc) == 0L || length(idx_par) < 4L) return(out)
+  cols <- intersect(c("PC1", "PC2", "PC3", "PC4", "PC5", "aspect_ratio", "solidity", "basal_cordate_index", "blade_length_mm", "blade_width_mm", "petiole_to_blade_ratio", "plant_height_cm", "stolon_bridge_score"), names(df))
+  if (length(cols) < 2L) return(out)
+  M <- sapply(cols, function(cl) suppressWarnings(as.numeric(df[[cl]])))
+  if (is.null(dim(M))) M <- matrix(M, nrow = nrow(df), dimnames = list(NULL, cols))
+  med_p <- apply(M[idx_par, , drop = FALSE], 2L, stats::median, na.rm = TRUE)
+  sc_p <- apply(M[idx_par, , drop = FALSE], 2L, function(v) { vf <- v[is.finite(v)]; if (length(vf) < 3L) NA_real_ else max(1.4826 * stats::mad(vf, constant = 1.0), stats::sd(vf), 1e-4) })
+  ok_c <- which(is.finite(med_p) & is.finite(sc_p) & sc_p > 1e-6)
+  if (length(ok_c) < 2L) return(out)
+  Z <- sweep(sweep(M[, ok_c, drop = FALSE], 2L, med_p[ok_c], "-"), 2L, sc_p[ok_c], "/")
+  mu_a <- apply(Z[idx_anc, , drop = FALSE], 2L, stats::median, na.rm = TRUE)
+  mu_r_list <- lapply(rival_sp_idx_list, function(rix) apply(Z[rix, , drop = FALSE], 2L, stats::median, na.rm = TRUE))
+  for (k in seq_along(cand_pool)) {
+    zv <- Z[cand_pool[k], ]; ok_a <- is.finite(zv) & is.finite(mu_a); if (sum(ok_a) < 2L) next
+    da <- mean((zv[ok_a] - mu_a[ok_a])^2); dp <- mean(zv[ok_a]^2)
+    for (mr in mu_r_list) {
+      ok_r <- ok_a & is.finite(mr)
+      if (sum(ok_r) >= 2L && mean((zv[ok_r] - mr[ok_r])^2) < 0.70 * min(da, dp)) { out[k] <- TRUE; break }
+    }
+  }
+  out
 }

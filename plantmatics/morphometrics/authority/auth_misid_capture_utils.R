@@ -150,7 +150,13 @@ compute_observed_subset_lodo_d2_r <- function(
       "log1p_capitulum_count", "involucre_height_mm", "corymb_span_mm",
       "corymb_flatness_ratio", "corymb_peduncle_spacing_mm"
     )),
-    vestiture_melanism = pick_one(c("phyllary_tip_melanism_l", "phyllary_tip_melanism_a"))
+    vestiture_melanism = pick_one(c(
+      "phyllary_tip_melanism_l", "phyllary_tip_melanism_a",
+      "coral_vestiture_score", "vest_white_wool_frac", "vest_wool_whiteness_idx",
+      "vest_glcm_dissim", "vest_glcm_contrast", "vest_lbp3_entropy",
+      "blade_cie_l_q85_sheet_delta", "basal_zone_cie_l_delta",
+      "axil_wool_gabor_aniso", "axil_wool_glcm_contrast"
+    ))
   )
 }
 
@@ -203,8 +209,13 @@ compute_organ_block_concordance_r <- function(df, active_idx, y_a, w_a, g_levels
       if (!is.na(ti) && ti != ki) {
         sh <- which(is.finite(Zb[i, ]) & is.finite(mu_k[ki, ]) & is.finite(mu_k[ti, ]))
         if (length(sh) >= 1L) {
-          msd_g <- mean((Zb[i, sh] - mu_k[ki, sh])^2)
-          msd_t <- mean((Zb[i, sh] - mu_k[ti, sh])^2)
+          diff_gt <- abs(mu_k[ti, sh] - mu_k[ki, sh])
+          diag_sh <- sh[is.finite(diff_gt) & (diff_gt >= 0.35)]
+          sh_u <- if (length(diag_sh) >= 1L) diag_sh else sh
+          w_sh <- if (length(diag_sh) >= 1L) pmin(diff_gt[match(sh_u, sh)]^2, 4.0) else rep(1.0, length(sh_u))
+          w_sh <- w_sh / max(sum(w_sh), 1e-12)
+          msd_g <- sum(w_sh * ((Zb[i, sh_u] - mu_k[ki, sh_u])^2))
+          msd_t <- sum(w_sh * ((Zb[i, sh_u] - mu_k[ti, sh_u])^2))
           if (is.finite(msd_g) && is.finite(msd_t) && ((msd_g - msd_t) > 0.25) && (msd_t < 0.85 * msd_g)) fav_b[i] <- TRUE
           if (is_nf && is.finite(msd_g) && is.finite(msd_t) && (msd_g <= 2.0) && ((msd_t - msd_g) > 0.25) && (msd_g < 0.85 * msd_t)) ret_g[i] <- TRUE
         }
@@ -268,6 +279,7 @@ compute_congener_core_capture_and_pf_bf_r <- function(df, cda_res, P_pf = NULL, 
   sym_pp <- if (!is.null(cda_res$sympatric_posterior_prob)) as.numeric(cda_res$sympatric_posterior_prob) else rep(NA_real_, n_all)
   sym_gd2 <- if (!is.null(cda_res$target_congener_gold_d2)) as.numeric(cda_res$target_congener_gold_d2) else rep(NA_real_, n_all)
   sym_cd2 <- if (!is.null(cda_res$target_congener_can_d2)) as.numeric(cda_res$target_congener_can_d2) else rep(NA_real_, n_all)
+  self_cd2 <- rep(NA_real_, n_all)
   d2g <- cda_res$D2_gold_mat; d2c <- cda_res$D2_can_mat
   self_d2 <- if (!is.null(cda_res$self_morph_mahal_d2)) as.numeric(cda_res$self_morph_mahal_d2) else rep(NA_real_, n_all)
   self_df <- if (!is.null(cda_res$self_morph_df)) as.integer(cda_res$self_morph_df) else rep(3L, n_all)
@@ -294,12 +306,15 @@ compute_congener_core_capture_and_pf_bf_r <- function(df, cda_res, P_pf = NULL, 
     ne_t <- if (!is.null(neff_g) && (g_levels[best_o] %in% names(neff_g))) as.numeric(neff_g[[g_levels[best_o]]]) else ne_s
     out_g75_full <- is.finite(self_d2[i]) && (self_d2[i] > .chew_hotelling_d2_cut_r(0.75, df_i, ne_s, TRUE))
     in_t80_full <- is.finite(sym_gd2[i]) && (sym_gd2[i] <= .chew_hotelling_d2_cut_r(0.80, df_i, ne_t, TRUE))
-    in_c80 <- !is.finite(sym_cd2[i]) || (sym_cd2[i] <= .chew_hotelling_d2_cut_r(0.80, k_can, ne_t, FALSE))
+    can_c80_t <- stats::qchisq(0.80, df = k_can) * (1.0 + 1.0 / max(4.0, ne_t))
+    can_c75_s <- stats::qchisq(0.75, df = k_can) * (1.0 + 1.0 / max(4.0, ne_s))
+    in_c80 <- !is.finite(sym_cd2[i]) || (sym_cd2[i] <= can_c80_t)
     self_cd2_i <- if (!is.null(d2c) && nrow(d2c) == n_all && ncol(d2c) == G) as.numeric(d2c[i, ki]) else NA_real_
-    out_g75_can <- is.finite(self_cd2_i) && (self_cd2_i > .chew_hotelling_d2_cut_r(0.75, k_can, ne_s, FALSE)) &&
-      is.finite(sym_cd2[i]) && (sym_cd2[i] <= .chew_hotelling_d2_cut_r(0.80, k_can, ne_t, FALSE)) &&
+    if (is.finite(self_cd2_i)) self_cd2[i] <- round(self_cd2_i, 4)
+    out_g75_can <- is.finite(self_cd2_i) && (self_cd2_i > can_c75_s) &&
+      is.finite(sym_cd2[i]) && (sym_cd2[i] <= can_c80_t) &&
       (!is.finite(sym_gd2[i]) || !is.finite(self_d2[i]) || (sym_gd2[i] < self_d2[i]))
-    if ((out_g75_full && in_t80_full && in_c80) || (out_g75_can && in_t80_full)) core_cap[i] <- 1L
+    if ((out_g75_full && in_t80_full && in_c80) || out_g75_can) core_cap[i] <- 1L
   }
   w_a_use <- if (!is.null(cda_res$authority_weight) && length(act_idx) > 0L) as.numeric(cda_res$authority_weight[act_idx]) else rep(1.0, length(act_idx))
   tgt_vec <- ifelse(!is.na(sym_tx) & nzchar(sym_tx), sym_tx, as.character(cda_res$predicted_taxon))
@@ -313,6 +328,8 @@ compute_congener_core_capture_and_pf_bf_r <- function(df, cda_res, P_pf = NULL, 
   cda_res$sympatric_bf_vs_given <- bf_pf
   cda_res$target_congener_gold_d2 <- sym_gd2
   cda_res$target_congener_can_d2 <- sym_cd2
+  cda_res$self_morph_can_d2 <- self_cd2
+  cda_res$num_canonical_axes <- as.integer(k_can)
   cda_res$n_observed_organ_blocks <- as.integer(ob$n_observed_organ_blocks)
   cda_res$n_concordant_organ_blocks <- as.integer(ob$n_concordant_organ_blocks)
   cda_res$retains_given_non_foliar <- as.logical(ob$retains_given_non_foliar)
@@ -363,7 +380,7 @@ enforce_native_gmm_cluster_floor_r <- function(
 attach_step04_misid_capture_cols_r <- function(df, cda_res) {
   n <- if (is.data.frame(df)) nrow(df) else 0L
   if (n == 0L || is.null(cda_res)) return(df)
-  num_cols <- c("self_morph_neff", "bf_prior_free_vs_given", "p_prior_free_given", "pf_hgb_posterior_prob", "pf_lda_posterior_prob")
+  num_cols <- c("self_morph_neff", "bf_prior_free_vs_given", "p_prior_free_given", "pf_hgb_posterior_prob", "pf_lda_posterior_prob", "self_morph_can_d2", "target_congener_can_d2")
   for (cn in num_cols) {
     if (!is.null(cda_res[[cn]]) && length(cda_res[[cn]]) == n) df[[cn]] <- as.numeric(cda_res[[cn]])
     else if (!(cn %in% names(df))) df[[cn]] <- rep(NA_real_, n)
@@ -372,6 +389,11 @@ attach_step04_misid_capture_cols_r <- function(df, cda_res) {
   for (cn in int_cols) {
     if (!is.null(cda_res[[cn]]) && length(cda_res[[cn]]) == n) df[[cn]] <- as.integer(cda_res[[cn]])
     else if (!(cn %in% names(df))) df[[cn]] <- rep(NA_integer_, n)
+  }
+  if (!is.null(cda_res$num_canonical_axes) && is.finite(cda_res$num_canonical_axes)) {
+    df$num_canonical_axes <- rep(as.integer(cda_res$num_canonical_axes), n)
+  } else if (!("num_canonical_axes" %in% names(df))) {
+    df$num_canonical_axes <- rep(NA_integer_, n)
   }
   chr_cols <- c("pf_hgb_predicted_taxon", "pf_lda_predicted_taxon")
   for (cn in chr_cols) {

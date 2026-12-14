@@ -94,7 +94,7 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     hybrid_zone_cohesion_pass <- mm_q$hybrid_zone_cohesion_pass; hybrid_parent_1 <- mm_q$hybrid_parent_1; hybrid_parent_2 <- mm_q$hybrid_parent_2
   }
   aw_sheet_vec <- resolve_step07_ecological_authority_weights(df, allow_bronze_prior = TRUE)
-  quar_skip_sub <- c("Mixed_Herbarium_Mount_Quarantine", "Unsequenced_Intergrade_Quarantine", "Misidentification_Exclude_Ambiguous", "Inbound_Reassignment_Rejected")
+  quar_skip_sub <- c("Mixed_Herbarium_Mount_Quarantine", "Unsequenced_Intergrade_Quarantine", "Misidentification_Exclude_Ambiguous", "Inbound_Reassignment_Rejected", "Audit_Only_Gold_Conflict", "Audit_Only_Author_Conflict")
   for (s_idx in mv$sheet_idx_list) {
     if (length(s_idx) < 2L || any(mv$is_type_dv[s_idx]) || any(status_calls[s_idx] %in% c("Confirmed_Type_Control", "Type_Synonymy_Candidate")) || any(treat_sub[s_idx] %in% quar_skip_sub)) next
     if (length(unique(treat_sub[s_idx])) <= 1L && length(unique(status_calls[s_idx])) <= 1L && length(unique(rec_taxa[s_idx])) <= 1L) next
@@ -103,7 +103,11 @@ if (grDevices::dev.cur() == 1L) grDevices::pdf(NULL)
     w_r <- pmax(0.25, aw_sheet_vec[s_idx]) * (1.0 + mv$orig_n_leaves_v[s_idx]) * (1.0 + 1.5 * as.numeric(is_basal_s)) * (1.0 + 0.5 * as.numeric(is_conf_s)) *
       ifelse(is.finite(mv$orig_cda_prob_v[s_idx]), pmax(0.35, mv$orig_cda_prob_v[s_idx]), 0.35)
     has_leaf_s <- mv$orig_has_obs_morph_v[s_idx] & (mv$orig_n_leaves_v[s_idx] >= 1L)
-    conf_leaf_s <- is_basal_s & is_conf_s & ((!is.na(mv$orig_cda_pred_v[s_idx]) & mv$orig_cda_pred_v[s_idx] == cl_ctx$sp_clean_vec[s_idx]) | (!is.na(mv$is_typ_morph_dv[s_idx]) & mv$is_typ_morph_dv[s_idx]))
+    pred_is_given_s <- !is.na(mv$orig_cda_pred_v[s_idx]) & (mv$orig_cda_pred_v[s_idx] == cl_ctx$sp_clean_vec[s_idx])
+    pred_is_na_s <- is.na(mv$orig_cda_pred_v[s_idx]) | !nzchar(trimws(mv$orig_cda_pred_v[s_idx]))
+    tm_conc_s <- if (!is.null(mv$tm_conc_dv)) mv$tm_conc_dv[s_idx] else rep(NA_real_, length(s_idx))
+    typ_conc_ok_s <- is.na(tm_conc_s) | (tm_conc_s >= 0.25)
+    conf_leaf_s <- is_basal_s & is_conf_s & (pred_is_given_s | (pred_is_na_s & !is.na(mv$is_typ_morph_dv[s_idx]) & mv$is_typ_morph_dv[s_idx] & typ_conc_ok_s))
     is_mixed_r <- function(r, ref_r) {
       if (treat_sub[r] == "Hybrid_Introgressant" || isTRUE(hybrid_zone_cohesion_pass[r])) return(TRUE)
       if (!cl_ctx$t1_pure_all[r] || !cl_ctx$t1_pure_all[ref_r]) return(FALSE)

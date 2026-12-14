@@ -55,6 +55,7 @@ REJECTED_LEDGER_STATUSES: Set[str] = {
     "Rejected_Cycle_or_OSR",
     "Rejected_Low_BF_or_Morph_Confirm",
     "Audit_Only_Gold_Conflict",
+    "Audit_Only_Author_Conflict",
     "Rejected",
     "Blocked",
     "Quarantined",

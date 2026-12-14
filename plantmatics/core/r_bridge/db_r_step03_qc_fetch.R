@@ -114,6 +114,22 @@ evaluate_step03_lm3_efa_qc <- function(df, allow_multi_component_ect = FALSE) {
     max_sia <- ifelse(is_verified_diss, 0.55, ifelse(!is.na(sol) & is.finite(sol) & (sol < 0.72), 0.36, 0.32))
     keep[!is.na(sia_abs) & is.finite(sia_abs) & (sia_abs >= max_sia)] <- FALSE
   }
+  if ("shape_id" %in% names(df)) {
+    sid_v <- trimws(as.character(df$shape_id))
+    is_res_diss <- !is.na(sid_v) & grepl("_dissected_leaf_[0-9]+$", sid_v, ignore.case = TRUE)
+    if (any(is_res_diss)) {
+      llc_v <- if ("lateral_lobe_count" %in% names(df)) suppressWarnings(as.integer(df$lateral_lobe_count)) else rep(NA_integer_, n)
+      am2_v <- if ("area_mm2" %in% names(df)) suppressWarnings(as.numeric(df$area_mm2)) else rep(NA_real_, n)
+      blm_v <- if ("blade_length_mm" %in% names(df)) suppressWarnings(as.numeric(df$blade_length_mm)) else rep(NA_real_, n)
+      bad_res <- is_res_diss & (
+        (!is.na(llc_v) & llc_v < 2L) |
+        (is.finite(am2_v) & am2_v > 4500.0) |
+        (is.finite(blm_v) & blm_v > 165.0) |
+        (is.finite(evf_vec) & evf_vec > 0.08 & (is.na(llc_v) | llc_v < 3L))
+      )
+      keep[bad_res] <- FALSE
+    }
+  }
   if (!isTRUE(allow_multi_component_ect)) {
     if (any(is_multi_cc)) keep[is_multi_cc] <- FALSE
     if (any(is_enc_void)) keep[is_enc_void] <- FALSE

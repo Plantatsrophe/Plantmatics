@@ -235,7 +235,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("tests/step07/test_step07_stage6_dynamic_diagnosability.py", 340),
     ("plantmatics/harvest/curation/step01_novel_entity_utils.py", 280), ("plantmatics/synthesis/discovery/step07_novel_entity_niche_utils.R", 340),
     ("plantmatics/synthesis/discovery/step07_novel_morph_size_utils.R", 405),
-    ("plantmatics/synthesis/discovery/step07_novel_historical_bridge.R", 450),
+    ("plantmatics/synthesis/discovery/step07_novel_historical_bridge.R", 490),
     ("plantmatics/synthesis/discovery/step07_novel_entity_consensus.R", 440), ("plantmatics/figures/synth_plates/step07_novel_taxa_figures.R", 320),
     ("plantmatics/pipeline/campaigns/evaluate_novel_taxa.py", 498),
     ("plantmatics/vision/morphology/step02_scale_stature_rescue.py", 380), ("plantmatics/morphometrics/gmm_cda/step04_size_subspace_utils.R", 340),
@@ -263,7 +263,7 @@ RAW_STRICT_LINE_CEILINGS: Tuple[Tuple[str, int], ...] = (
     ("plantmatics/synthesis/discovery/step07_fsus_key_bridge.R", 255), ("tests/step07/test_fsus_dichotomous_keys.py", 485),
     # MisID calibration, prior-free BF, and two-wave monograph reassignment modules
     ("plantmatics/morphometrics/gmm_cda/step04_prior_free_bf_utils.py", 220), ("plantmatics/morphometrics/authority/auth_misid_capture_utils.R", 420), ("plantmatics/synthesis/triage/step07_misid_adjudication_utils.R", 380),
-    ("plantmatics/pipeline/campaigns/step07_preflight_eviction_utils.py", 380), ("plantmatics/pipeline/campaigns/step07_monograph_reassignment_utils.py", 395),
+    ("plantmatics/pipeline/campaigns/step07_preflight_eviction_utils.py", 380), ("plantmatics/pipeline/campaigns/step07_monograph_reassignment_utils.py", 455),
     ("tests/step07/test_step07_misid_adjudication_and_ledger.py", 395),
     ("tests/_fixtures/_sqlite_test_fixtures.py", 120), ("tests/_fixtures/_audit_parallel_utils.py", 315),
     # Public genomics evidentiary firewall, BioSample voucher, Dryad alignment archive, RAD-ParaLoss homology, & sampling roadmap helpers

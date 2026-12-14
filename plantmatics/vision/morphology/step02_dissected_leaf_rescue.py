@@ -165,7 +165,9 @@ def _extract_voucher_dissected_leaf_candidates(fg: np.ndarray, sheet_hw: Tuple[i
         sol, ar, ext, circ = float(sm["solidity"]), float(sm["aspect_ratio"]), float(sm["extent"]), float(sm["circularity"])
         if sol < 0.08 or sol > 0.82 or (sol > 0.88 and ext > 0.80) or ar > 7.5 or (ar > 6.5 and llc < 2):
             continue
-        if llc >= 3 or (np.isfinite(sir) and sir >= 0.28 and llc >= 2) or (0.10 <= sol < 0.68 and circ < 0.45 and ar <= 5.5):
+        if llc < 2 or (llc < 3 and ((box[2] - box[0]) > int(0.55 * sh) or (box[3] - box[1]) > int(0.60 * sw))):
+            continue
+        if llc >= 3 or (np.isfinite(sir) and sir >= 0.28 and llc >= 2) or (0.10 <= sol < 0.68 and circ < 0.45 and ar <= 5.5 and llc >= 2):
             kept.append((up_m, box))
             kept_boxes.append(box)
             if len(kept) >= 4:
@@ -211,7 +213,11 @@ def _rescue_single_voucher_worker(task: Tuple[str, Any, Any, Any, int, bool, Dic
         efa_ok = 1 if (n_comp == 1 and evf <= 0.02) else 0
         q_reason = "PASS" if efa_ok == 1 else ";".join([r for r, c in (("MULTI_COMPONENT_PINNAE", n_comp > 1), ("ENCLOSED_INTERLOBE_VOID", evf > 0.02)) if c] or ["DISSECTED_LEAF_ECT_ONLY"])
         phot = compute_calibrated_blade_photometry(img_bgr, fg[by1:by2, bx1:bx2], mask_origin=(bx1, by1), paper_l_ref=paper_l, pixels_per_mm=ppm if is_cal else None) if img_bgr is not None else {}
-        if n_comp > 12 or (_sfloat(phot.get("blade_cie_l_sheet_delta")) is not None and float(phot["blade_cie_l_sheet_delta"]) > -8.0):
+        llc_v = int(sl.get("lateral_lobe_count") or 0)
+        area_mm2_chk = (float(sm["area_px"]) / (ppm * ppm)) if (is_cal and ppm) else 0.0
+        bl_mm_chk = (float(uh) / ppm) if (is_cal and ppm) else 0.0
+        bad_blob = (llc_v < 2) or (evf > 0.08 and llc_v < 3) or (is_cal and ppm and (area_mm2_chk > 4500.0 or bl_mm_chk > 165.0))
+        if bad_blob or n_comp > 12 or (_sfloat(phot.get("blade_cie_l_sheet_delta")) is not None and float(phot["blade_cie_l_sheet_delta"]) > -8.0):
             for fp_rm in (m_out, e_out, c_out): fp_rm.unlink(missing_ok=True)
             continue
         bl_px, bw_px, area_px = float(uh), float(uw), float(sm["area_px"])

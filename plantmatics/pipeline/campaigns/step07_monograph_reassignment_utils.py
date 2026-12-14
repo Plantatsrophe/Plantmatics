@@ -52,6 +52,7 @@ __all__ = [
     "resolve_triage_evictions",
     "inject_passive_reassigned_vouchers",
     "build_monograph_reassignment_ledger",
+    "apply_wave_b1_ledger_evictions",
     "execute_two_wave_phase_b",
     "compute_monograph_eviction_and_inbound_stats",
 ]
@@ -173,6 +174,8 @@ def build_monograph_reassignment_ledger(
             both_morph_confirm_orig = (cda_r == orig_sp and (not hgb_r or hgb_r == orig_sp))
             if det_raw == "Tier_1_Gold" and not g1_contra_gold:
                 status_i, ver_i = "Audit_Only_Gold_Conflict", "FALSE"
+            elif det_raw == "Tier_1b_Author_Hypothesis" and not g1_contra_gold:
+                status_i, ver_i = "Audit_Only_Author_Conflict", "FALSE"
             elif not g1_contra_gold and ((bf_v is not None and bf_v < 10.0) or both_morph_confirm_orig):
                 status_i, ver_i = "Rejected_Low_BF_or_Morph_Confirm", "FALSE"
             else:
@@ -208,7 +211,9 @@ def build_monograph_reassignment_ledger(
                 ent["determiner_tier_raw"] = _clean_str(m.get("determiner_tier"))
         if ent.get("determiner_tier_raw") == "Tier_1_Gold" and ent.get("ledger_status") == "Active_Reassigned":
             ent["local_osr_verified"], ent["ledger_status"] = "FALSE", "Audit_Only_Gold_Conflict"
-        if cu in blocked_cats and ent.get("ledger_status") not in {"Audit_Only_Gold_Conflict", "Rejected_Low_BF_or_Morph_Confirm"}:
+        elif ent.get("determiner_tier_raw") == "Tier_1b_Author_Hypothesis" and ent.get("ledger_status") == "Active_Reassigned":
+            ent["local_osr_verified"], ent["ledger_status"] = "FALSE", "Audit_Only_Author_Conflict"
+        if cu in blocked_cats and ent.get("ledger_status") not in {"Audit_Only_Gold_Conflict", "Audit_Only_Author_Conflict", "Rejected_Low_BF_or_Morph_Confirm"}:
             ent["local_osr_verified"], ent["ledger_status"] = "FALSE", "Rejected_Cycle_or_OSR"
         elif (cu, ent.get("recommended_determination", "")) in verified_pairs and ent.get("ledger_status") not in REJECTED_LEDGER_STATUSES:
             ent["local_osr_verified"], ent["ledger_status"] = "TRUE", "Verified_Inbound"
@@ -219,6 +224,61 @@ def build_monograph_reassignment_ledger(
     final_rows.sort(key=lambda r: (r["recommended_determination"], r["original_portal_taxon"], r["catalogNumber"]))
     atomic_write_csv_rows(ledger_csv, LEDGER_COLUMNS, final_rows)
     return ledger_csv, final_rows
+
+
+def apply_wave_b1_ledger_evictions(df: Any, parent_dir: Optional[Path]) -> Any:
+    """Propagate post-Wave-B1 ledger reassignments and complex-triage quarantines into a master dataframe."""
+    if df is None or getattr(df, "empty", True) or "catalogNumber" not in df.columns or parent_dir is None:
+        return df
+    p_dir = Path(parent_dir)
+    ledger_p = p_dir / "00_genus_wide" / "monograph_reassignment_ledger.csv"
+    reass_map: Dict[str, Tuple[str, str]] = {}
+    if ledger_p.is_file() and ledger_p.stat().st_size > 4:
+        with open(ledger_p, "r", encoding="utf-8", newline="") as fh:
+            for row in csv.DictReader(fh):
+                st = _clean_str(row.get("ledger_status"))
+                cu = _clean_str(row.get("catalogNumber")).upper()
+                orig = standardize_packera_taxon(_clean_str(row.get("original_portal_taxon"))) or _clean_str(row.get("original_portal_taxon"))
+                rec = standardize_packera_taxon(_clean_str(row.get("recommended_determination"))) or _clean_str(row.get("recommended_determination"))
+                if cu and rec and st not in REJECTED_LEDGER_STATUSES and rec != orig:
+                    reass_map[cu] = (orig, rec)
+    quar_map: Dict[str, str] = {}
+    for tqp in sorted(p_dir.glob("*/02_complex_triage/data/tables/triage_queue.csv")):
+        if not tqp.is_file() or tqp.stat().st_size <= 4:
+            continue
+        with open(tqp, "r", encoding="utf-8", newline="") as fh:
+            for row in csv.DictReader(fh):
+                sub = _clean_str(row.get("taxonomic_treatment_subtype"))
+                cu = _clean_str(row.get("catalogNumber")).upper()
+                if cu and sub in {"Misidentification_Exclude_Ambiguous", "Mixed_Herbarium_Mount_Quarantine"}:
+                    quar_map[cu] = sub
+    if not reass_map and not quar_map:
+        return df
+    out = df.copy()
+    cat_u = out["catalogNumber"].fillna("").astype(str).str.strip().str.upper()
+    sp_s = out["species_standardized"].fillna("").astype(str).str.strip() if "species_standardized" in out.columns else None
+    cs_s = out["concept_synonymy_status"].fillna("").astype(str).str.strip() if "concept_synonymy_status" in out.columns else None
+    is_nov = (cs_s == "Putative_Novel_Query") if cs_s is not None else False
+    if sp_s is not None:
+        is_nov = is_nov | (sp_s == "Packera sp. nov.")
+    if "taxonomic_treatment_subtype" not in out.columns:
+        out["taxonomic_treatment_subtype"] = "Confirmed_Species"
+    if reass_map:
+        hit_r = cat_u.isin(reass_map) & (~is_nov)
+        if bool(hit_r.any()):
+            recs_r = cat_u.map(lambda k: reass_map[k][1] if k in reass_map else "")
+            origs_r = cat_u.map(lambda k: reass_map[k][0] if k in reass_map else "")
+            stale_m = hit_r & ((sp_s == origs_r) if sp_s is not None else True)
+            if bool(stale_m.any()):
+                out.loc[stale_m, "species_standardized"] = recs_r[stale_m]
+                out.loc[stale_m, "taxonomic_treatment_subtype"] = "Misidentification_Reassign"
+                if "recommended_determination" in out.columns:
+                    out.loc[stale_m, "recommended_determination"] = recs_r[stale_m]
+    if quar_map:
+        hit_q = cat_u.isin(quar_map) & (~is_nov) & (~cat_u.isin(reass_map))
+        if bool(hit_q.any()):
+            out.loc[hit_q, "taxonomic_treatment_subtype"] = cat_u[hit_q].map(quar_map)
+    return out
 
 
 def execute_two_wave_phase_b(
