@@ -16,6 +16,7 @@ from plantmatics.packaging_tools.bundle_packager import detect_host_platform
 from plantmatics.packaging_tools.resumable_downloader import (
     AirGappedNetworkError,
     ChecksumMismatchError,
+    build_verified_ssl_context,
     compute_file_sha256,
     download_asset_resumable,
     is_airgapped_mode,
@@ -43,10 +44,11 @@ def _atomic_write_json(path: Path, payload: Dict[str, Any]) -> None:
 def _fetch_json_url(url: str, timeout_s: float = 8.0) -> Dict[str, Any]:
     req = urllib.request.Request(url, headers={"User-Agent": f"Plantmatics-Updater/{PLANTMATICS_VERSION}"})
     is_loopback = url.startswith("http://127.0.0.1") or url.startswith("http://localhost")
+    https_handler = urllib.request.HTTPSHandler(context=build_verified_ssl_context())
     opener = (
-        urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        urllib.request.build_opener(urllib.request.ProxyHandler({}), https_handler)
         if is_loopback
-        else urllib.request.build_opener()
+        else urllib.request.build_opener(https_handler)
     )
     with opener.open(req, timeout=timeout_s) as resp:
         return json.loads(resp.read().decode("utf-8"))

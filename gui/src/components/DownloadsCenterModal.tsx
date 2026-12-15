@@ -161,7 +161,7 @@ export function DownloadsCenterModal(props: DownloadsCenterModalProps) {
                       onClick={() => void props.onStartDownload(asset)}
                     >
                       {asset.status === "paused" ? <Play size={13} /> : <Download size={13} />}
-                      {asset.status === "paused" ? "Resume" : "Download"}
+                      {asset.status === "paused" ? (asset.error_message ? "Retry" : "Resume") : "Download"}
                     </button>
                   )}
                 </div>
@@ -178,6 +178,14 @@ export function DownloadsCenterModal(props: DownloadsCenterModalProps) {
                     {Math.round(asset.pct)}%
                   </span>
                 </div>
+                {asset.error_message && asset.status !== "installed" && (
+                  <div
+                    data-testid={`download-error-${asset.asset_id}`}
+                    style={{ marginTop: 6, fontSize: 11.5, color: "#FF6B57", wordBreak: "break-word" }}
+                  >
+                    {asset.error_message}
+                  </div>
+                )}
               </div>
             );
           })}

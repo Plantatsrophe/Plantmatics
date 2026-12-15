@@ -68,6 +68,49 @@ pub fn apply_runtime_env(cmd: &mut Command, runtime_root: &Path) {
         cmd.env("PROJ_DATA", &proj_dir);
         cmd.env("PROJ_LIB", &proj_dir);
     }
+
+    // Relocated conda-pack OpenSSL binaries retain the CI runner's compiled-in OPENSSLDIR;
+    // point TLS libraries (Python ssl/urllib/requests/httpx, curl, R) at the bundled CA store
+    // unless the host explicitly provides an existing SSL_CERT_FILE (e.g., corporate proxy CA).
+    let host_ca_ok = std::env::var_os("SSL_CERT_FILE")
+        .map(PathBuf::from)
+        .map(|p| p.is_file())
+        .unwrap_or(false);
+    if !host_ca_ok {
+        let ca_candidates: Vec<PathBuf> = if cfg!(windows) {
+            vec![
+                runtime_root.join("Library").join("ssl").join("cacert.pem"),
+                runtime_root.join("Library").join("ssl").join("cert.pem"),
+                runtime_root.join("ssl").join("cacert.pem"),
+                runtime_root.join("Lib").join("site-packages").join("certifi").join("cacert.pem"),
+            ]
+        } else {
+            vec![
+                runtime_root.join("ssl").join("cacert.pem"),
+                runtime_root.join("ssl").join("cert.pem"),
+                runtime_root.join("lib").join("python3.12").join("site-packages").join("certifi").join("cacert.pem"),
+            ]
+        };
+        if let Some(ca_file) = ca_candidates.into_iter().find(|p| p.is_file()) {
+            cmd.env("SSL_CERT_FILE", &ca_file);
+            cmd.env("REQUESTS_CA_BUNDLE", &ca_file);
+            cmd.env("CURL_CA_BUNDLE", &ca_file);
+        }
+    }
+    let host_ca_dir_ok = std::env::var_os("SSL_CERT_DIR")
+        .map(PathBuf::from)
+        .map(|p| p.is_dir())
+        .unwrap_or(false);
+    if !host_ca_dir_ok {
+        let certs_dir = if cfg!(windows) {
+            runtime_root.join("Library").join("ssl").join("certs")
+        } else {
+            runtime_root.join("ssl").join("certs")
+        };
+        if certs_dir.is_dir() {
+            cmd.env("SSL_CERT_DIR", &certs_dir);
+        }
+    }
 }
 
 fn extract_tar_gz(archive_path: &Path, dest_dir: &Path) -> Result<(), String> {

@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import ssl
 import sys
 import threading
 import time
@@ -120,6 +121,35 @@ def resolve_offline_asset_file(
     return None
 
 
+def build_verified_ssl_context() -> ssl.SSLContext:
+    """Build a verified TLS context that works cleanly inside relocated conda-pack runtimes."""
+    env_ca = str(os.environ.get("SSL_CERT_FILE") or "").strip()
+    if env_ca and Path(env_ca).is_file():
+        return ssl.create_default_context(cafile=env_ca)
+    paths = ssl.get_default_verify_paths()
+    if paths.cafile and Path(paths.cafile).is_file():
+        return ssl.create_default_context(cafile=paths.cafile)
+    candidates: List[Path] = []
+    for prefix_raw in (os.environ.get("CONDA_PREFIX"), sys.prefix):
+        if prefix_raw:
+            p = Path(prefix_raw)
+            candidates.extend([
+                p / "ssl" / "cacert.pem",
+                p / "ssl" / "cert.pem",
+                p / "Library" / "ssl" / "cacert.pem",
+                p / "Library" / "ssl" / "cert.pem",
+            ])
+    try:
+        import certifi  # type: ignore
+        candidates.append(Path(certifi.where()))
+    except Exception:
+        pass
+    for ca in candidates:
+        if ca.is_file():
+            return ssl.create_default_context(cafile=str(ca))
+    return ssl.create_default_context()
+
+
 def _parse_total_bytes(headers: Any, start_offset: int, status_code: int) -> int:
     content_range = str(headers.get("Content-Range") or "").strip()
     if status_code == 206 and "/" in content_range:
@@ -175,10 +205,11 @@ def download_asset_resumable(
                 headers["Range"] = f"bytes={existing}-"
             req = urllib.request.Request(url, headers=headers)
             is_loopback = url.startswith("http://127.0.0.1") or url.startswith("http://localhost")
+            https_handler = urllib.request.HTTPSHandler(context=build_verified_ssl_context())
             opener = (
-                urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                urllib.request.build_opener(urllib.request.ProxyHandler({}), https_handler)
                 if is_loopback
-                else urllib.request.build_opener()
+                else urllib.request.build_opener(https_handler)
             )
             try:
                 resp = opener.open(req, timeout=timeout_s)

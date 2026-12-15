@@ -9,12 +9,48 @@ import logging
 import os
 from pathlib import Path
 import shutil
+import ssl
 import subprocess
 import sys
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
+
+
+def _ensure_relocated_ca_bundle() -> None:
+    """Ensure SSL_CERT_FILE / REQUESTS_CA_BUNDLE / CURL_CA_BUNDLE point to a valid CA store in relocated runtimes."""
+    existing = str(os.environ.get("SSL_CERT_FILE") or "").strip()
+    if existing and Path(existing).is_file():
+        return
+    default_ca = ssl.get_default_verify_paths().cafile
+    if default_ca and Path(default_ca).is_file():
+        return
+    candidates: list[Path] = []
+    prefix = str(os.environ.get("CONDA_PREFIX") or "").strip() or str(Path(sys.prefix))
+    if prefix:
+        p = Path(prefix)
+        candidates.extend([
+            p / "ssl" / "cacert.pem",
+            p / "ssl" / "cert.pem",
+            p / "Library" / "ssl" / "cacert.pem",
+            p / "Library" / "ssl" / "cert.pem",
+        ])
+    try:
+        import certifi  # type: ignore
+        candidates.append(Path(certifi.where()))
+    except Exception:
+        pass
+    for ca in candidates:
+        if ca.is_file():
+            ca_str = str(ca)
+            os.environ["SSL_CERT_FILE"] = ca_str
+            os.environ.setdefault("REQUESTS_CA_BUNDLE", ca_str)
+            os.environ.setdefault("CURL_CA_BUNDLE", ca_str)
+            return
+
+
+_ensure_relocated_ca_bundle()
 
 # Canonical Momocs GitHub remediation command referenced by check-env diagnostics
 MOMOCS_GITHUB_REMEDIATION = 'Rscript -e \'remotes::install_github("MomX/Momocs")\''

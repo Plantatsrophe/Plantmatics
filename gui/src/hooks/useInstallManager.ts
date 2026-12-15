@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "../api/client";
+import type { ToastKind } from "../components/ActionFeedbackPopup";
 import type { AppUpdateStatus, DownloadAsset, InstallStatusResponse } from "../types/plantmatics";
 
 const WIZARD_DONE_KEY = "plantmatics_wizard_done_v2";
 
-export function useInstallManager(showToast: (msg: string) => void) {
+export function useInstallManager(showToast: (msg: string, undoableOrKind?: boolean | ToastKind) => void) {
   const [installStatus, setInstallStatus] = useState<InstallStatusResponse | null>(null);
   const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
+  const seenErrorsRef = useRef<Record<string, string>>({});
 
   const refreshInstallStatus = useCallback(async (checkFirstLaunch = false) => {
     const [status, upd] = await Promise.all([
@@ -39,14 +41,27 @@ export function useInstallManager(showToast: (msg: string) => void) {
     return () => window.clearInterval(id);
   }, [isBusy]);
 
+  useEffect(() => {
+    for (const a of assets) {
+      const msg = (a.error_message || "").trim();
+      if (msg && seenErrorsRef.current[a.asset_id] !== msg) {
+        seenErrorsRef.current[a.asset_id] = msg;
+        showToast(`Download failed for ${a.title}: ${msg}`, "error");
+      } else if (!msg && seenErrorsRef.current[a.asset_id]) {
+        delete seenErrorsRef.current[a.asset_id];
+      }
+    }
+  }, [assets, showToast]);
+
   const startDownloadAsset = useCallback(
     async (asset: { asset_id: string; title?: string; category?: string; total_mb?: number }) => {
       try {
+        delete seenErrorsRef.current[asset.asset_id];
+        showToast(`Downloading ${asset.title || asset.asset_id}...`, "info");
         await apiClient.startDownload(asset);
         await refreshInstallStatus(false);
-        showToast(`Downloading ${asset.title || asset.asset_id}...`);
       } catch (err) {
-        showToast(`Download failed: ${err instanceof Error ? err.message : String(err)}`);
+        showToast(`Download failed: ${err instanceof Error ? err.message : String(err)}`, "error");
       }
     },
     [refreshInstallStatus, showToast],
@@ -57,9 +72,9 @@ export function useInstallManager(showToast: (msg: string) => void) {
       try {
         await apiClient.pauseDownload(assetId);
         await refreshInstallStatus(false);
-        showToast(`Paused download for ${assetId}.`);
+        showToast(`Paused download for ${assetId}.`, "info");
       } catch (err) {
-        showToast(`Failed to pause download: ${err instanceof Error ? err.message : String(err)}`);
+        showToast(`Failed to pause download: ${err instanceof Error ? err.message : String(err)}`, "error");
       }
     },
     [refreshInstallStatus, showToast],
@@ -68,15 +83,17 @@ export function useInstallManager(showToast: (msg: string) => void) {
   const startInstallBatch = useCallback(
     async (profile: "full" | "custom" | "core", assetIds?: string[]) => {
       try {
+        seenErrorsRef.current = {};
         const next = await apiClient.startInstallBatch({ profile, asset_ids: assetIds });
         setInstallStatus(next);
         showToast(
           profile === "full"
-            ? "Installing all Vision Models and Data Packs..."
-            : `Installing ${profile} package selection...`,
+            ? "Downloading all Vision Models and Data Packs..."
+            : `Downloading ${profile} package selection...`,
+          "info",
         );
       } catch (err) {
-        showToast(`Install batch failed: ${err instanceof Error ? err.message : String(err)}`);
+        showToast(`Install batch failed: ${err instanceof Error ? err.message : String(err)}`, "error");
       }
     },
     [showToast],

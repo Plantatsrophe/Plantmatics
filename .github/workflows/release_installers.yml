@@ -3,7 +3,9 @@ name: Plantmatics Dual-Flavor Release Matrix
 on:
   push:
     tags:
-      - "v*"
+      - "v[0-9]*.[0-9]*.[0-9]*"
+      - "!*-weights"
+      - "!*-data"
   workflow_dispatch:
     inputs:
       release_version:
@@ -464,9 +466,89 @@ jobs:
               --armor --detach-sign release_out/SHA256SUMS.txt
           fi
 
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          tag = os.environ["REL_TAG"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          base = f"https://github.com/{repo}/releases/download/{tag}"
+          out_dir = Path("release_out")
+          files = {p.name: p.stat().st_size for p in sorted(out_dir.iterdir()) if p.is_file()}
+
+          def link(match_fn, label):
+              for name, sz in files.items():
+                  if match_fn(name):
+                      mb = sz / (1024 * 1024)
+                      return f"- **{label}:** [{name}]({base}/{name}) ({mb:,.0f} MB)"
+              return None
+
+          sections = [
+              (
+                  "Windows (x86_64)",
+                  [
+                      link(lambda n: n.endswith(".exe"), "Windows x64 Installer (`.exe`, Recommended)"),
+                      link(lambda n: n.endswith(".msi"), "Windows x64 MSI Installer (`.msi`)"),
+                  ],
+                  "*First launch (unsigned public beta):* if SmartScreen appears, click **More info → Run anyway**.",
+              ),
+              (
+                  "macOS",
+                  [
+                      link(lambda n: n.endswith("_aarch64.dmg"), "Apple Silicon — M1 / M2 / M3 / M4 (`.dmg`)"),
+                      link(lambda n: n.endswith("_x86_64.dmg"), "Intel x86_64 (`.dmg`)"),
+                  ],
+                  "*First launch (unsigned public beta):* drag **Plantmatics Studio** to **Applications**, then **Right-click → Open** (or **System Settings → Privacy & Security → Open Anyway**).",
+              ),
+              (
+                  "Linux (x86_64 / Intel & AMD)",
+                  [
+                      link(lambda n: n.endswith("_amd64.deb"), "Debian / Ubuntu (`.deb`)"),
+                      link(lambda n: n.endswith("_amd64.AppImage"), "Universal (`.AppImage`)"),
+                      link(lambda n: n.endswith(".x86_64.rpm"), "Fedora / RHEL (`.rpm`)"),
+                  ],
+                  None,
+              ),
+              (
+                  "Linux (ARM64 / aarch64)",
+                  [
+                      link(lambda n: n.endswith("_arm64.deb"), "Debian / Ubuntu (`.deb`)"),
+                      link(lambda n: n.endswith("_aarch64.AppImage"), "Universal (`.AppImage`)"),
+                  ],
+                  None,
+              ),
+          ]
+
+          lines = [
+              f"## Download Plantmatics Studio {tag}",
+              "",
+              "All desktop installers embed the self-contained Python 3.12 + R 4.5 + GDAL + `Momocs` + `terra` runtime (no separate Python or R setup required). Vision models download on demand inside the first-launch Install Wizard.",
+              "",
+          ]
+          for heading, bullets, note in sections:
+              present = [b for b in bullets if b]
+              if not present:
+                  continue
+              lines.append(f"### {heading}")
+              lines.extend(present)
+              if note:
+                  lines.append(f"- {note}")
+              lines.append("")
+
+          lines.extend([
+              "### Checksums & Metadata",
+              f"- **SHA-256 Checksums:** [SHA256SUMS.txt]({base}/SHA256SUMS.txt)",
+              f"- **Updater Feed:** [latest.json]({base}/latest.json)",
+              "- Portable app-only tarballs (`plantmatics-*-core.tar.gz`) are available in the **Assets** drawer below.",
+              "",
+          ])
+          Path("release_notes.md").write_text("\n".join(lines), encoding="utf-8")
+          PY
+
       - name: Publish GitHub Release with cross-OS installers
         uses: softprops/action-gh-release@v2
         with:
           files: release_out/*
+          body_path: release_notes.md
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true

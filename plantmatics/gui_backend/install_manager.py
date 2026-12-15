@@ -216,6 +216,7 @@ def _run_batch_queue(asset_ids: Sequence[str]) -> None:
                     _QUEUED_IDS.discard(aid)
                     continue
                 item["status"] = "downloading"
+                item["error_message"] = ""
             t = threading.Thread(target=_advance_download_worker, args=(aid,), daemon=True)
             t.start()
             active_threads.append(t)
@@ -319,6 +320,7 @@ def start_single_download(
             raise AirGappedNetworkError(f"Asset '{asset_id}' is missing and PLANTMATICS_AIRGAPPED=1 is active.")
         if item["status"] != "downloading":
             item["status"] = "downloading"
+            item["error_message"] = ""
             ev = _PAUSE_EVENTS.get(asset_id)
             if ev is not None:
                 ev.clear()
@@ -361,6 +363,8 @@ def start_install_batch(
             raise AirGappedNetworkError(
                 f"Cannot download {len(pending)} missing asset(s) while PLANTMATICS_AIRGAPPED=1 is active."
             )
+        for aid in pending:
+            _CATALOG[aid]["error_message"] = ""
         _QUEUED_IDS.update(pending)
     if pending:
         threading.Thread(target=_run_batch_queue, args=(pending,), daemon=True).start()

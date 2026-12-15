@@ -56,6 +56,13 @@ export function InstallWizardModal(props: InstallWizardModalProps) {
   );
   const targetPct = targetTotalMb > 0 ? Math.min(100, Math.round((targetDoneMb / targetTotalMb) * 100)) : 100;
   const allTargetsInstalled = targetAssets.length > 0 && targetAssets.every((a) => a.status === "installed");
+  const failedTargets = useMemo(
+    () => targetAssets.filter((a) => a.status !== "installed" && Boolean(a.error_message)),
+    [targetAssets],
+  );
+  const stillDownloading =
+    (props.status?.active_downloads || 0) > 0 ||
+    targetAssets.some((a) => a.status === "downloading" || a.status === "verifying");
 
   useEffect(() => {
     if (phase === "installing" && allTargetsInstalled) {
@@ -280,14 +287,29 @@ export function InstallWizardModal(props: InstallWizardModalProps) {
                 <div key={a.asset_id} className="panel-card" style={{ background: "var(--bg-canvas)", boxShadow: "none", padding: 12 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
                     <span style={{ fontWeight: 600, fontSize: 12.5 }}>{a.title}</span>
-                    <span className="mono-num" style={{ fontSize: 11.5, color: a.status === "installed" ? "var(--stream-pass)" : "var(--text-muted)" }}>
+                    <span
+                      className="mono-num"
+                      style={{
+                        fontSize: 11.5,
+                        color:
+                          a.status === "installed"
+                            ? "var(--stream-pass)"
+                            : a.error_message
+                              ? "#FF6B57"
+                              : "var(--text-muted)",
+                      }}
+                    >
                       {a.status === "installed"
                         ? "✓ Verified"
                         : a.status === "verifying"
                           ? "Verifying SHA-256..."
                           : a.status === "downloading"
                             ? `${Math.round(a.pct)}% • ${a.speed_mbps.toFixed(1)} MB/s`
-                            : "Queued"}
+                            : a.error_message
+                              ? "Failed"
+                              : a.status === "paused"
+                                ? "Paused"
+                                : "Queued"}
                     </span>
                   </div>
                   <div className="progress-track" style={{ height: 6 }}>
@@ -296,13 +318,41 @@ export function InstallWizardModal(props: InstallWizardModalProps) {
                       style={{ width: `${a.pct}%` }}
                     />
                   </div>
+                  {a.error_message && a.status !== "installed" && (
+                    <div style={{ marginTop: 6, fontSize: 11, color: "#FF6B57", wordBreak: "break-word" }}>
+                      {a.error_message}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
 
-            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            {!stillDownloading && failedTargets.length > 0 && (
+              <div
+                className="panel-card"
+                data-testid="wizard-failed-banner"
+                style={{ background: "rgba(255, 107, 87, 0.1)", borderColor: "#FF6B57", boxShadow: "none", padding: 12, fontSize: 12 }}
+              >
+                <strong style={{ color: "#FF6B57" }}>
+                  {failedTargets.length} package{failedTargets.length === 1 ? "" : "s"} could not be downloaded.
+                </strong>{" "}
+                Check your connection or retry the failed packages below.
+              </div>
+            )}
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              {!stillDownloading && failedTargets.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  data-testid="wizard-retry-failed-btn"
+                  onClick={() => void props.onStartBatch("custom", failedTargets.map((a) => a.asset_id))}
+                >
+                  <Download size={14} /> Retry Failed ({failedTargets.length})
+                </button>
+              )}
               <button type="button" className="btn btn-ghost" onClick={props.onClose}>
-                Continue in Background
+                {!stillDownloading && failedTargets.length > 0 ? "Continue Anyway" : "Continue in Background"}
               </button>
             </div>
           </div>

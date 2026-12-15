@@ -33,6 +33,7 @@ export interface DownloadAsset {
   status: "available" | "downloading" | "verifying" | "paused" | "installed";
   sha256_verified: boolean;
   core_required?: boolean;
+  error_message?: string;
 }
 
 export interface InstallStatusResponse {
