@@ -8,151 +8,151 @@
       "label": "Fast Core Installer",
       "target_size_mb": 450,
       "includes_embedded_models": false,
-      "description": "Lightweight signed desktop installer with bundled Python 3.12 + R 4.5 + GDAL runtime, 3 offline real-voucher tutorials, and the first-launch resumable Vision Model & Data Pack Install Wizard."
+      "description": "Lightweight desktop installer with bundled Python 3.12 + R 4.5 + GDAL runtime, 3 offline real-voucher tutorials, and the first-launch resumable Vision Model & Data Pack Install Wizard."
     },
     "offline": {
       "label": "Complete Air-Gapped Offline Bundle",
       "target_size_mb": 2500,
       "includes_embedded_models": true,
-      "description": "Complete self-contained installer pre-packing all 8 SHA-256 verified ONNX vision models, bauplan sidecars, and global reference data packs for air-gapped herbarium or field laptops."
+      "description": "Complete self-contained installer pre-packing all 8 SHA-256 verified ONNX vision models and bauplan sidecars for air-gapped herbarium or field laptops."
     }
   },
   "assets": [
     {
       "asset_id": "lm3_yolo26x_core",
-      "title": "LeafMachine3 Whole-Sheet Detector (YOLO26x ONNX)",
+      "title": "LeafMachine3 Leaf Segmenter (YOLO26x Seg 1024 ONNX)",
       "category": "Core Vision Models",
-      "description": "Detects mounted organs, labels, rulers, and plant individuals across full herbarium sheets.",
+      "description": "Detects and segments mounted leaves and laminar organs across full herbarium sheets.",
       "version": "1.0.0",
-      "total_mb": 240.7,
+      "total_mb": 240.1,
       "core_required": true,
       "included_in_flavors": ["offline"],
       "local_probe": "models/lm3/lm3_leaf_segmenter__yolo26x_seg_1024.onnx",
-      "sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0",
+      "sha256": "7b8398e8a28594c636db3e9c1d591674cd7e5cc5bb8bd0dd432161b85086205c",
       "download_urls": [
-        "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/lm3_leaf_segmenter__yolo26x_seg_1024.onnx",
-        "https://zenodo.org/records/plantmatics-v2/files/lm3_leaf_segmenter__yolo26x_seg_1024.onnx"
+        "https://huggingface.co/phyloforfun/lm3_leaf_segmenter__yolo26x_seg_1024/resolve/66eae346cee62ec1dfda2ba4a4a327325509e633/onnx/model.onnx",
+        "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/lm3_leaf_segmenter__yolo26x_seg_1024.onnx"
       ],
       "license": "MIT"
     },
     {
       "asset_id": "lm3_unetpp_v9",
-      "title": "UNet++ v9 High-Precision Leaf & Organ Segmenter",
+      "title": "LeafMachine3 Specimen Segmenter (UNet++ EffB7 + DINOv3 ONNX)",
       "category": "Core Vision Models",
-      "description": "Generates pixel-accurate blade, frond, and organ contours for Fourier EFA and ECT.",
+      "description": "Generates pixel-accurate blade, frond, and whole-specimen contours for Fourier EFA and ECT.",
       "version": "1.0.0",
-      "total_mb": 118.4,
+      "total_mb": 253.6,
       "core_required": true,
       "included_in_flavors": ["offline"],
-      "local_probe": "models/lm3/lm3_unetpp_v9.onnx",
-      "sha256": "b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef012",
+      "local_probe": "models/lm3/lm3_specimen_segmenter__unetpp_effb7_1024_dinov3_vith16plus_2048_selftrain.onnx",
+      "sha256": "119d4e0e650d7ece9c55460686bbfbc2461c8aa4df4b8996f54692a98eff3b42",
       "download_urls": [
-        "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/lm3_unetpp_v9.onnx",
-        "https://zenodo.org/records/plantmatics-v2/files/lm3_unetpp_v9.onnx"
+        "https://huggingface.co/phyloforfun/lm3_specimen_segmenter__unetpp_effb7_1024_dinov3_vith16plus_2048_selftrain/resolve/e98803c53bcdd539d3ce02c39124bf986d542b20/onnx/model.onnx",
+        "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/lm3_specimen_segmenter__unetpp_effb7_1024_dinov3_vith16plus_2048_selftrain.onnx"
       ],
       "license": "MIT"
     },
     {
       "asset_id": "lm3_ruler_scale_solver",
-      "title": "Automated Herbarium Ruler & Scale Calibration Model",
+      "title": "LeafMachine3 Automated Herbarium Ruler Classifier (DINOv3 ONNX)",
       "category": "Core Vision Models",
-      "description": "Calibrates pixels-per-millimeter automatically from mounted metric bars and institutional stamps.",
+      "description": "Identifies ruler classes and calibrates pixels-per-millimeter automatically from mounted metric bars.",
       "version": "1.0.0",
-      "total_mb": 44.8,
+      "total_mb": 85.7,
       "core_required": true,
       "included_in_flavors": ["offline"],
-      "local_probe": "models/lm3/lm3_ruler_solver.onnx",
-      "sha256": "c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef01234",
+      "local_probe": "models/lm3/lm3_ruler_classifier__dinov3_vits16_tile_four_896_mlp.onnx",
+      "sha256": "3b5fef358b8180e31079fe1ed76c18c68de3e1f350bfaf877f4cdf49d823b5fb",
       "download_urls": [
-        "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/lm3_ruler_solver.onnx",
-        "https://zenodo.org/records/plantmatics-v2/files/lm3_ruler_solver.onnx"
+        "https://huggingface.co/phyloforfun/lm3_ruler_classifier__dinov3_vits16_tile_four_896_mlp/resolve/9647d4bc7deeb47a13f817515fb9ab68d0efa347/onnx/model.onnx",
+        "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/lm3_ruler_classifier__dinov3_vits16_tile_four_896_mlp.onnx"
+      ],
+      "license": "MIT"
+    },
+    {
+      "asset_id": "lm3_plant_detector_pack",
+      "title": "LeafMachine3 Whole-Sheet Plant & Organ Detector (YOLO26x Det 1280)",
+      "category": "Extended Vision Models",
+      "description": "Localizes whole plant individuals, flowers, fruits, stems, and roots on full herbarium sheets.",
+      "version": "1.0.0",
+      "total_mb": 213.5,
+      "core_required": false,
+      "included_in_flavors": ["offline"],
+      "local_probe": "models/lm3/lm3_plant_detector__yolo26x_det_1280.onnx",
+      "sha256": "9f7d251cd650debbca7db59a1dbf87377386ab200256baa6f5d78f1a41a80966",
+      "download_urls": [
+        "https://huggingface.co/phyloforfun/lm3_plant_detector__yolo26x_det_1280/resolve/86fcde82e671ca025a9d3d8be09ebe861599851b/onnx/model.onnx",
+        "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/lm3_plant_detector__yolo26x_det_1280.onnx"
+      ],
+      "license": "MIT"
+    },
+    {
+      "asset_id": "lm3_landmark_pose_pack",
+      "title": "LeafMachine3 Canonical Leaf Landmark Pose Detector (YOLO26x Pose)",
+      "category": "Extended Vision Models",
+      "description": "Extracts homologous apex, base, petiole, and blade width landmarks for geometric morphometrics.",
+      "version": "1.0.0",
+      "total_mb": 226.2,
+      "core_required": false,
+      "included_in_flavors": ["offline"],
+      "local_probe": "models/lm3/lm3_landmark_detector__yolo26x_pose_640_canonical.onnx",
+      "sha256": "2e840e0869110acdb48d8e0ce733dec72bf5ec4c4f5bf5d07c916075c2a8b227",
+      "download_urls": [
+        "https://huggingface.co/phyloforfun/lm3_landmark_detector__yolo26x_pose_640_canonical/resolve/f90f952717cf4190f64d19dffc7f3410eafe4dcd/onnx/model.onnx",
+        "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/lm3_landmark_detector__yolo26x_pose_640_canonical.onnx"
+      ],
+      "license": "MIT"
+    },
+    {
+      "asset_id": "lm3_archival_detector_pack",
+      "title": "LeafMachine3 Archival Component Detector (Labels, Barcodes, Rulers)",
+      "category": "Extended Vision Models",
+      "description": "Detects herbarium labels, barcodes, color charts, institutional stamps, and rulers on sheets.",
+      "version": "1.0.0",
+      "total_mb": 213.8,
+      "core_required": false,
+      "included_in_flavors": ["offline"],
+      "local_probe": "models/lm3/lm3_archival_detector__yolo26x_det_1280.onnx",
+      "sha256": "9f31338f0d7b08f615b402987442b06e8039bafbf31f571f50d6ff73f8e22cf5",
+      "download_urls": [
+        "https://huggingface.co/phyloforfun/lm3_archival_detector__yolo26x_det_1280/resolve/cf178fe1d4474d03447144aed06165637c6e8813/onnx/model.onnx",
+        "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/lm3_archival_detector__yolo26x_det_1280.onnx"
       ],
       "license": "MIT"
     },
     {
       "asset_id": "sidecar_repro_vestiture_pack",
-      "title": "Multi-Clade Reproductive & Vestiture Sidecar Pack",
+      "title": "Foliar Vestiture & Indumentum Sidecar (ConvNeXt ONNX)",
       "category": "Bauplan Sidecars",
-      "description": "Scores flowers, capitula, sori, cones, and foliar trichome density across all 8 vascular bauplans.",
+      "description": "Scores foliar pubescence and arachnoid tomentum density directly from herbarium sheet crops.",
       "version": "1.0.0",
-      "total_mb": 64.2,
+      "total_mb": 109.7,
       "core_required": false,
       "included_in_flavors": ["offline"],
-      "local_probe": "models/sidecars/repro_vestiture_v2.onnx",
-      "sha256": "d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0123456",
+      "local_probe": "models/packera_vestiture/leaf_vestiture_convnext.onnx",
+      "sha256": "700e4368bbaac8ca9d5670b0f9f92d3a1b9d125b2d3f58a031adabc17446a8ae",
       "download_urls": [
-        "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/repro_vestiture_v2.onnx",
-        "https://zenodo.org/records/plantmatics-v2/files/repro_vestiture_v2.onnx"
+        "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/leaf_vestiture_convnext.onnx",
+        "https://zenodo.org/records/plantmatics-v2/files/leaf_vestiture_convnext.onnx"
       ],
       "license": "MIT"
-    },
-    {
-      "asset_id": "sidecar_roots_micro_pack",
-      "title": "Underground Habit & Dissecting-Scope Micro-Organ Pack",
-      "category": "Bauplan Sidecars",
-      "description": "Extracts rhizomes, stolons, taproots, cupules, perigynia, and sori from sheet and scope imagery.",
-      "version": "1.0.0",
-      "total_mb": 58.6,
-      "core_required": false,
-      "included_in_flavors": ["offline"],
-      "local_probe": "models/sidecars/roots_micro_v2.onnx",
-      "sha256": "e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef012345678",
-      "download_urls": [
-        "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/roots_micro_v2.onnx",
-        "https://zenodo.org/records/plantmatics-v2/files/roots_micro_v2.onnx"
-      ],
-      "license": "MIT"
-    },
-    {
-      "asset_id": "taxonomic_backbones_pack",
-      "title": "Universal Taxonomic Backbones (WCVP, World Ferns, Tropicos)",
-      "category": "Reference Data Packs",
-      "description": "Offline synonymy, basionym links, and native TDWG distributions across Tracheophyta.",
-      "version": "1.0.0",
-      "total_mb": 72.4,
-      "core_required": false,
-      "included_in_flavors": ["offline"],
-      "local_probe": "data/taxonomy/universal_backbone_v2.json",
-      "sha256": "f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0123456789a",
-      "download_urls": [
-        "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-data/universal_backbone_v2.json",
-        "https://zenodo.org/records/plantmatics-v2/files/universal_backbone_v2.json"
-      ],
-      "license": "CC-BY-4.0"
     },
     {
       "asset_id": "global_tdwg_climate_index",
-      "title": "Global TDWG Biomes, STAC COG & SoilGrids Depth Index",
-      "category": "Reference Data Packs",
-      "description": "Cloud-optimized geospatial tile catalog for CHELSA climate, FABDEM elevation, and 0 to 200 cm soils.",
+      "title": "Underground Habit & Rhizome Sidecar (ConvNeXt ONNX)",
+      "category": "Bauplan Sidecars",
+      "description": "Scores fibrous roots, stolons, rhizomes, and taproots from whole-sheet and basal specimen crops.",
       "version": "1.0.0",
-      "total_mb": 42.5,
+      "total_mb": 109.7,
       "core_required": false,
       "included_in_flavors": ["offline"],
-      "local_probe": "data/environmental/global_stac_index_v2.json",
-      "sha256": "0718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0123456789ab1",
+      "local_probe": "models/packera_roots/roots_habit_convnext.onnx",
+      "sha256": "59782c4322d17c3732aeb6f07321658bfb8734a6c9e995afcc47746c1d2fba19",
       "download_urls": [
-        "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-data/global_stac_index_v2.json",
-        "https://zenodo.org/records/plantmatics-v2/files/global_stac_index_v2.json"
+        "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/roots_habit_convnext.onnx",
+        "https://zenodo.org/records/plantmatics-v2/files/roots_habit_convnext.onnx"
       ],
-      "license": "CC-BY-4.0"
-    },
-    {
-      "asset_id": "iucn_conservation_ecoregions",
-      "title": "Global Equal-Area Basemaps & Ecoregion Polygons",
-      "category": "Reference Data Packs",
-      "description": "Offline publication cartography layers and conservation boundary masks for 300-DPI plates.",
-      "version": "1.0.0",
-      "total_mb": 40.9,
-      "core_required": false,
-      "included_in_flavors": ["offline"],
-      "local_probe": "data/environmental/global_ecoregions_v2.gpkg",
-      "sha256": "18293a4b5c6d7e8f90123456789abcdef0123456789abcdef0123456789ab1c2",
-      "download_urls": [
-        "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-data/global_ecoregions_v2.gpkg",
-        "https://zenodo.org/records/plantmatics-v2/files/global_ecoregions_v2.gpkg"
-      ],
-      "license": "CC-BY-4.0"
+      "license": "MIT"
     }
   ],
   "regional_data_packs": [
@@ -164,7 +164,7 @@
       "layers": ["SOLUS100_100m", "USGS_SGMC_Lithology", "USGS_3DEP_30m", "USFWS_NWI_Wetlands", "EPA_Level_IV"],
       "description": "Full offline continental US edaphic, lithologic, wetland, and 30 m terrain archive for intensive monographs.",
       "download_urls": [
-        "https://zenodo.org/records/plantmatics-v2/files/plantmatics_conus_pack_v2.tar.zst"
+        "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-data/plantmatics_conus_pack_v2.tar.zst"
       ],
       "license": "CC0-1.0"
     },
@@ -176,7 +176,7 @@
       "layers": ["CHELSA_v2.1_Neotropics", "SoilGrids_2.0_0_200cm", "FABDEM_30m_Andes", "GLiM_Lithology"],
       "description": "Pre-tiled Andean, Amazonian, and Mesoamerican climate, deep-root soil, and bare-earth elevation layers.",
       "download_urls": [
-        "https://zenodo.org/records/plantmatics-v2/files/plantmatics_neotropics_pack_v2.tar.zst"
+        "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-data/plantmatics_neotropics_pack_v2.tar.zst"
       ],
       "license": "CC-BY-4.0"
     },
@@ -188,7 +188,7 @@
       "layers": ["CHELSA_v2.1_Australasia", "SoilGrids_2.0_0_200cm", "FABDEM_30m_AusNZ", "TDWG_Australasia"],
       "description": "Southern Hemisphere climate, deep-root woody soil, and austral phenology baseline grids.",
       "download_urls": [
-        "https://zenodo.org/records/plantmatics-v2/files/plantmatics_australasia_pack_v2.tar.zst"
+        "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-data/plantmatics_australasia_pack_v2.tar.zst"
       ],
       "license": "CC-BY-4.0"
     }

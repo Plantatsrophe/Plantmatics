@@ -1,10 +1,17 @@
+mod embedded_runtime;
+
+use embedded_runtime::{apply_runtime_env, prepare_bundled_archives, runtime_python_path};
 use serde::{Deserialize, Serialize};
+use std::fs;
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager, State};
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BackendConfig {
@@ -13,6 +20,8 @@ pub struct BackendConfig {
     pub api_token: Option<String>,
     pub app_flavor: String,
     pub embedded_runtime: bool,
+    pub startup_phase: String,
+    pub startup_error: Option<String>,
 }
 
 struct BackendState {
@@ -51,6 +60,8 @@ fn set_remote_ssh_backend(
         api_token,
         app_flavor: guard.app_flavor.clone(),
         embedded_runtime: guard.embedded_runtime,
+        startup_phase: "ready".to_string(),
+        startup_error: None,
     };
     *guard = updated.clone();
     Ok(updated)
@@ -86,11 +97,7 @@ fn find_dev_workspace_root() -> Option<PathBuf> {
 
 fn resolve_embedded_paths(resource_dir: Option<&Path>) -> (String, String, Option<PathBuf>, bool) {
     if let Some(res_dir) = resource_dir {
-        let py_rel = if cfg!(windows) {
-            res_dir.join("runtime").join("python.exe")
-        } else {
-            res_dir.join("runtime").join("bin").join("python")
-        };
+        let py_rel = runtime_python_path(&res_dir.join("runtime"));
         let main_rel = res_dir.join("app").join("main.py");
         let offline_dir = res_dir.join("offline_assets");
         let opt_offline = if offline_dir.is_dir() { Some(offline_dir) } else { None };
@@ -124,13 +131,16 @@ fn resolve_fallback_python_and_main() -> (String, String) {
         };
         let py = if venv_py.is_file() {
             venv_py.to_string_lossy().to_string()
+        } else if cfg!(windows) {
+            "python".to_string()
         } else {
             "python3".to_string()
         };
         return (py, ws.join("main.py").to_string_lossy().to_string());
     }
     (
-        std::env::var("PLANTMATICS_PYTHON").unwrap_or_else(|_| "python3".to_string()),
+        std::env::var("PLANTMATICS_PYTHON")
+            .unwrap_or_else(|_| if cfg!(windows) { "python".to_string() } else { "python3".to_string() }),
         std::env::var("PLANTMATICS_MAIN_PY").unwrap_or_else(|_| "../main.py".to_string()),
     )
 }
@@ -143,26 +153,48 @@ fn try_spawn_local_backend(
     port: u16,
     py_exe: &str,
     main_script: &str,
+    runtime_root: Option<&Path>,
+    res_dir: Option<&Path>,
     offline_dir: Option<&Path>,
     app_flavor: &str,
     app_data_dir: Option<&Path>,
-) -> Option<Child> {
+) -> Result<Option<Child>, String> {
     if port_is_listening(port) {
-        return None;
+        return Ok(None);
     }
     let mut cmd = Command::new(py_exe);
     cmd.args(["-u", main_script, "serve-gui", "--host", "127.0.0.1", "--port", &port.to_string()]);
+    if let Some(script_parent) = Path::new(main_script).parent() {
+        if script_parent.is_dir() {
+            cmd.current_dir(script_parent);
+        }
+    }
+    if let Some(rt) = runtime_root {
+        apply_runtime_env(&mut cmd, rt);
+    }
     if let Some(data_dir) = app_data_dir {
-        let _ = std::fs::create_dir_all(data_dir);
+        let _ = fs::create_dir_all(data_dir);
         cmd.env("PLANTMATICS_WORKSPACE_ROOT", data_dir);
+        cmd.env("PLANTMATICS_ASSET_DEST_DIR", data_dir);
         cmd.args(["--db", &data_dir.join("plantmatics.sqlite").to_string_lossy()]);
+    }
+    if let Some(r_dir) = res_dir {
+        let tut_dir = r_dir.join("tutorial_assets");
+        if tut_dir.is_dir() {
+            cmd.env("PLANTMATICS_TUTORIAL_ASSETS_DIR", &tut_dir);
+        }
     }
     cmd.env("PLANTMATICS_APP_FLAVOR", app_flavor);
     if let Some(off) = offline_dir {
         cmd.env("PLANTMATICS_OFFLINE_BUNDLE_DIR", off);
     }
-    let child = cmd.spawn().ok()?;
-    Some(child)
+    #[cfg(windows)]
+    cmd.creation_flags(embedded_runtime::CREATE_NO_WINDOW);
+
+    let child = cmd
+        .spawn()
+        .map_err(|e| format!("Failed to spawn Python backend ({py_exe} {main_script}): {e}"))?;
+    Ok(Some(child))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -179,15 +211,27 @@ pub fn run() {
         .setup(move |app| {
             let res_dir = app.path().resource_dir().ok();
             let data_dir = app.path().app_data_dir().ok();
-            let (py_exe, main_script, offline_dir, embedded) = resolve_embedded_paths(res_dir.as_deref());
-            let flavor = if offline_dir.is_some() { "offline" } else { "core" }.to_string();
+            let app_version = app.package_info().version.to_string();
+            let (fallback_py, fallback_main, fallback_offline, direct_embedded) =
+                resolve_embedded_paths(res_dir.as_deref());
+            let has_bundled_rt = res_dir
+                .as_ref()
+                .map(|r| r.join("runtime_bundle.tar.gz").is_file())
+                .unwrap_or(false);
+            let flavor = if fallback_offline.is_some() { "offline" } else { "core" }.to_string();
             let sidecar_slot: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(None));
             let initial = BackendConfig {
                 base_url: format!("http://127.0.0.1:{}", port),
                 mode: "local_desktop".to_string(),
                 api_token: std::env::var("PLANTMATICS_API_TOKEN").ok(),
                 app_flavor: flavor.clone(),
-                embedded_runtime: embedded,
+                embedded_runtime: direct_embedded || has_bundled_rt,
+                startup_phase: if has_bundled_rt {
+                    "Preparing embedded Plantmatics runtime...".to_string()
+                } else {
+                    "Starting local compute backend...".to_string()
+                },
+                startup_error: None,
             };
             app.manage(BackendState {
                 config: Mutex::new(initial),
@@ -197,25 +241,88 @@ pub fn run() {
             if autostart {
                 let app_handle = app.handle().clone();
                 std::thread::spawn(move || {
-                    let spawned = try_spawn_local_backend(
+                    let update_phase = |phase: &str, err: Option<String>| {
+                        if let Some(st) = app_handle.try_state::<BackendState>() {
+                            if let Ok(mut g) = st.config.lock() {
+                                g.startup_phase = phase.to_string();
+                                g.startup_error = err.clone();
+                            }
+                        }
+                        let _ = app_handle.emit("backend-startup-status", phase.to_string());
+                    };
+
+                    let mut eff_py = fallback_py;
+                    let mut eff_main = fallback_main;
+                    let mut eff_rt_root: Option<PathBuf> = if direct_embedded {
+                        res_dir.as_ref().map(|r| r.join("runtime"))
+                    } else {
+                        None
+                    };
+
+                    if !direct_embedded {
+                        if let (Some(r_dir), Some(d_dir)) = (res_dir.as_deref(), data_dir.as_deref()) {
+                            match prepare_bundled_archives(r_dir, d_dir, &app_version, &|msg| {
+                                update_phase(msg, None);
+                            }) {
+                                Ok(Some((rt_opt, app_opt))) => {
+                                    if let Some(rt_dir) = rt_opt {
+                                        let cand_py = runtime_python_path(&rt_dir);
+                                        if cand_py.is_file() {
+                                            eff_py = cand_py.to_string_lossy().to_string();
+                                            eff_rt_root = Some(rt_dir);
+                                        }
+                                    }
+                                    if let Some(app_dir) = app_opt {
+                                        let cand_main = app_dir.join("main.py");
+                                        if cand_main.is_file() {
+                                            eff_main = cand_main.to_string_lossy().to_string();
+                                        }
+                                    }
+                                }
+                                Ok(None) => {}
+                                Err(err_msg) => {
+                                    update_phase("error", Some(err_msg));
+                                    return;
+                                }
+                            }
+                        }
+                    }
+
+                    update_phase("Starting Plantmatics compute backend...", None);
+                    match try_spawn_local_backend(
                         port,
-                        &py_exe,
-                        &main_script,
-                        offline_dir.as_deref(),
+                        &eff_py,
+                        &eff_main,
+                        eff_rt_root.as_deref(),
+                        res_dir.as_deref(),
+                        fallback_offline.as_deref(),
                         &flavor,
                         data_dir.as_deref(),
-                    );
-                    if let Ok(mut guard) = sidecar_slot.lock() {
-                        *guard = spawned;
+                    ) {
+                        Ok(spawned) => {
+                            if let Ok(mut guard) = sidecar_slot.lock() {
+                                *guard = spawned;
+                            }
+                        }
+                        Err(err_msg) => {
+                            update_phase("error", Some(err_msg));
+                            return;
+                        }
                     }
-                    let deadline = Instant::now() + Duration::from_secs(10);
+
+                    let deadline = Instant::now() + Duration::from_secs(120);
                     while Instant::now() < deadline {
                         if port_is_listening(port) {
+                            update_phase("ready", None);
                             let _ = app_handle.emit("backend-ready", port);
-                            break;
+                            return;
                         }
-                        std::thread::sleep(Duration::from_millis(80));
+                        std::thread::sleep(Duration::from_millis(120));
                     }
+                    update_phase(
+                        "error",
+                        Some(format!("Local backend did not respond on port {port} within 120s.")),
+                    );
                 });
             }
             Ok(())

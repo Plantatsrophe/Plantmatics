@@ -10,11 +10,14 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 from typing import Any, Dict, List, Optional, Sequence
 
-from plantmatics.core.config.version import PLANTMATICS_VERSION, parse_semver
-
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from plantmatics.core.config.version import PLANTMATICS_VERSION, parse_semver
 
 TAURI_PLATFORM_ALIASES: Dict[str, List[str]] = {
     "windows-x86_64": ["windows-x86_64"],
@@ -28,7 +31,7 @@ TAURI_PLATFORM_ALIASES: Dict[str, List[str]] = {
 def _atomic_write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.parent / f"{path.name}.{os.getpid()}.tmp"
-    tmp.write_text(text, encoding="utf-8")
+    tmp.write_text(text, encoding="utf-8", newline="\n")
     os.replace(tmp, path)
 
 

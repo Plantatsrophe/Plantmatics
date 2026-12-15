@@ -9,15 +9,19 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import sys
 import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence
 import urllib.error
 import urllib.request
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 from plantmatics.core.config.config import resolve_max_workers
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MANIFEST_PATH = PROJECT_ROOT / "packaging" / "manifests" / "plantmatics_assets_v2.json"
 MAX_HTTP_WORKERS = 4
 
@@ -102,6 +106,13 @@ def resolve_offline_asset_file(
                             f"expected {expected}, got {actual}."
                         )
                 return cand
+
+    for env_key in ("PLANTMATICS_ASSET_DEST_DIR", "PLANTMATICS_WORKSPACE_ROOT"):
+        env_root = str(os.environ.get(env_key, "")).strip()
+        if env_root:
+            ws_cand = Path(env_root) / rel_probe
+            if ws_cand.is_file():
+                return ws_cand
 
     local_cand = root / rel_probe
     if local_cand.is_file():

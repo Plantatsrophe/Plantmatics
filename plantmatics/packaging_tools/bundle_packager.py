@@ -12,8 +12,13 @@ from pathlib import Path
 import platform
 import shutil
 import subprocess
+import sys
 import tarfile
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from plantmatics.core.config.config import resolve_max_workers
 from plantmatics.core.config.version import PLANTMATICS_VERSION
@@ -23,7 +28,6 @@ from plantmatics.packaging_tools.resumable_downloader import (
     load_asset_manifest,
 )
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SUPPORTED_PLATFORMS = ("linux-x86_64", "linux-aarch64", "macos-arm64", "macos-x86_64", "windows-x86_64")
 SUPPORTED_FLAVORS = ("core", "offline")
 BUNDLED_BIO_TOOLCHAIN = ("mafft", "iqtree2", "astral-pro3", "Dsuite", "bpp", "minimap2", "samtools", "bcftools")
@@ -43,7 +47,7 @@ def detect_host_platform() -> str:
 def _atomic_write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.parent / f"{path.name}.{os.getpid()}.tmp"
-    tmp.write_text(text, encoding="utf-8")
+    tmp.write_text(text, encoding="utf-8", newline="\n")
     os.replace(tmp, path)
 
 
@@ -80,6 +84,12 @@ def _copy_app_tree(project_root: Path, stage_app_dir: Path) -> List[str]:
             shutil.rmtree(tut_dst)
         shutil.copytree(tut_src, tut_dst)
         copied.append("resources/tutorial_assets")
+        tut_manifest = tut_src / "tutorials_real_manifest.json"
+        if tut_manifest.is_file():
+            _atomic_copy_file(
+                tut_manifest,
+                stage_app_dir / "gui" / "public" / "tutorial_assets" / "tutorials_real_manifest.json",
+            )
     return copied
 
 
@@ -151,19 +161,46 @@ def _stage_offline_assets(
     return bundle_manifest
 
 
-def build_tauri_flavor_override(flavor: str, version: str, *, offline_resources_rel: Optional[str] = None) -> Dict[str, Any]:
+def _tauri_relative_resource_path(target_path: Path, project_root: Path) -> str:
+    tauri_dir = (project_root / "gui" / "src-tauri").resolve()
+    resolved = target_path.resolve()
+    try:
+        return os.path.relpath(resolved, tauri_dir).replace("\\", "/")
+    except ValueError:
+        return resolved.as_posix()
+
+
+def build_tauri_flavor_override(
+    flavor: str,
+    version: str,
+    *,
+    offline_resources_rel: Optional[str] = None,
+    app_bundle_rel: Optional[str] = None,
+    runtime_bundle_rel: Optional[str] = None,
+    create_updater_artifacts: Optional[bool] = None,
+) -> Dict[str, Any]:
     """Generate a flavor-specific Tauri v2 configuration override JSON."""
     is_offline = flavor == "offline"
+    if create_updater_artifacts is None:
+        create_updater_artifacts = bool(str(os.environ.get("TAURI_SIGNING_PRIVATE_KEY", "")).strip())
+    updater_pubkey = str(
+        os.environ.get("TAURI_UPDATER_PUBKEY", "")
+    ).strip() or "PLANTMATICS_TAURI_UPDATER_PUBKEY_PLACEHOLDER"
     resources: Dict[str, str] = {"../public/tutorial_assets": "tutorial_assets"}
+    if app_bundle_rel:
+        resources[app_bundle_rel] = "app_bundle.tar.gz"
+    if runtime_bundle_rel:
+        resources[runtime_bundle_rel] = "runtime_bundle.tar.gz"
     if is_offline and offline_resources_rel:
         resources[offline_resources_rel] = "offline_assets"
+    mac_signing_id = str(os.environ.get("APPLE_SIGNING_IDENTITY", "")).strip() or "-"
     return {
         "$schema": "https://schema.tauri.app/config/2",
         "productName": "Plantmatics Studio Offline" if is_offline else "Plantmatics Studio",
         "version": version,
         "bundle": {
             "active": True,
-            "createUpdaterArtifacts": True,
+            "createUpdaterArtifacts": bool(create_updater_artifacts),
             "resources": resources,
             "windows": {
                 "timestampUrl": "http://timestamp.digicert.com",
@@ -173,15 +210,16 @@ def build_tauri_flavor_override(flavor: str, version: str, *, offline_resources_
                 "hardenedRuntime": True,
                 "minimumSystemVersion": "14.0",
                 "entitlements": "../../packaging/macos/entitlements.plist",
+                "signingIdentity": mac_signing_id,
             },
         },
         "plugins": {
             "updater": {
-                "active": not is_offline,
+                "active": bool(create_updater_artifacts and not is_offline),
                 "endpoints": [
                     "https://github.com/Plantatsrophe/Plantmatics/releases/latest/download/latest.json"
                 ],
-                "pubkey": "PLANTMATICS_TAURI_UPDATER_PUBKEY_PLACEHOLDER",
+                "pubkey": updater_pubkey,
             }
         },
     }
@@ -246,8 +284,10 @@ def package_installer_bundle(
     version: str = PLANTMATICS_VERSION,
     manifest_path: Optional[Path] = None,
     assets_source_dir: Optional[Path] = None,
+    runtime_archive_path: Optional[Path] = None,
     project_root: Optional[Path] = None,
     build_deb: bool = False,
+    create_updater_artifacts: Optional[bool] = None,
     max_workers: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Assemble a Core or Air-Gapped Offline bundle, Tauri flavor config, SBOM, archive, and SHA256SUMS."""
@@ -279,10 +319,34 @@ def package_installer_bundle(
             max_workers=max_workers,
         )
 
+    tauri_stage_dir = out_dir / ".tauri_stage"
+    tauri_stage_dir.mkdir(parents=True, exist_ok=True)
+    app_bundle_path = tauri_stage_dir / f"{bundle_slug}_app_bundle.tar.gz"
+    app_bundle_tmp = tauri_stage_dir / f"{app_bundle_path.name}.{os.getpid()}.tmp"
+    with tarfile.open(app_bundle_tmp, "w:gz") as tf:
+        for child in sorted(stage_app.iterdir()):
+            tf.add(child, arcname=child.name)
+    os.replace(app_bundle_tmp, app_bundle_path)
+
+    runtime_rel: Optional[str] = None
+    if runtime_archive_path is not None:
+        rt_p = Path(runtime_archive_path)
+        if not rt_p.is_file():
+            raise FileNotFoundError(f"Requested runtime archive does not exist: {rt_p}")
+        runtime_rel = _tauri_relative_resource_path(rt_p, root)
+
+    offline_rel: Optional[str] = None
+    if flavor == "offline":
+        off_dir = stage_dir / "resources" / "offline_assets"
+        offline_rel = _tauri_relative_resource_path(off_dir, root)
+
     flavor_conf = build_tauri_flavor_override(
         flavor,
         version,
-        offline_resources_rel="../../dist/offline_assets" if flavor == "offline" else None,
+        offline_resources_rel=offline_rel,
+        app_bundle_rel=_tauri_relative_resource_path(app_bundle_path, root),
+        runtime_bundle_rel=runtime_rel,
+        create_updater_artifacts=create_updater_artifacts,
     )
     _atomic_write_text(stage_dir / f"tauri.flavor.{flavor}.conf.json", json.dumps(flavor_conf, indent=2) + "\n")
 
@@ -361,6 +425,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", default=PLANTMATICS_VERSION)
     parser.add_argument("--output-dir", type=Path, default=PROJECT_ROOT / "dist" / "installers")
     parser.add_argument("--assets-source-dir", type=Path, default=None)
+    parser.add_argument("--runtime-archive", type=Path, default=None)
+    parser.add_argument("--sign-updater", action="store_true", default=False)
     parser.add_argument("--build-deb", action="store_true")
     parser.add_argument("-j", "--threads", type=int, default=None)
     return parser
@@ -374,6 +440,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         output_dir=args.output_dir,
         version=args.version,
         assets_source_dir=args.assets_source_dir,
+        runtime_archive_path=args.runtime_archive,
+        create_updater_artifacts=True if args.sign_updater else None,
         build_deb=args.build_deb,
         max_workers=args.threads,
     )

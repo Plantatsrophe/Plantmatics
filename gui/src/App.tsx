@@ -116,40 +116,39 @@ export function App() {
     return res;
   }, []);
 
-  useEffect(() => {
-    let mounted = true;
-    async function boot() {
+  const hydrateFullStudio = useCallback(async (isActive: () => boolean) => {
+    await apiClient.syncNativeBackendConfig();
+    await apiClient.health();
+    if (!isActive()) return;
+    setBackendHealthy(true);
+    const [bp, rc, tu, hb, , defTut] = await Promise.all([
+      apiClient.listBauplans(), apiClient.listRecipes(), apiClient.listTutorials(), apiClient.listPluginHub(),
+      refreshInstallStatus(true), apiClient.getTutorial("packera_flatrock"), refreshProjects(), refreshHistory(),
+    ]);
+    if (!isActive()) return;
+    setBauplans(bp.bauplans);
+    setRecipes(rc.recipes);
+    setTutorials(tu.tutorials);
+    setHubPlugins(hb.plugins);
+    if (activeStudy?.study_id) {
       try {
-        await apiClient.syncNativeBackendConfig();
-        await apiClient.health();
-        if (!mounted) return;
-        setBackendHealthy(true);
-        const [bp, rc, tu, hb, , defTut] = await Promise.all([
-          apiClient.listBauplans(), apiClient.listRecipes(), apiClient.listTutorials(), apiClient.listPluginHub(),
-          refreshInstallStatus(true), apiClient.getTutorial("packera_flatrock"), refreshProjects(), refreshHistory(),
-        ]);
-        if (!mounted) return;
-        setBauplans(bp.bauplans);
-        setRecipes(rc.recipes);
-        setTutorials(tu.tutorials);
-        setHubPlugins(hb.plugins);
-        if (activeStudy?.study_id) {
-          try {
-            await hydrateLiveStudy(activeStudy.study_id);
-            return;
-          } catch {
-            setSession((p) => ({ ...p, activeStudy: null }));
-          }
-        }
-        setVouchers(defTut.vouchers);
-        setSelectedCatalog(defTut.vouchers[0]?.catalogNumber || "");
+        await hydrateLiveStudy(activeStudy.study_id);
+        return;
       } catch {
-        if (mounted) setBackendHealthy(false);
+        setSession((p) => ({ ...p, activeStudy: null }));
       }
     }
-    void boot();
-    return () => { mounted = false; };
+    setVouchers(defTut.vouchers);
+    setSelectedCatalog(defTut.vouchers[0]?.catalogNumber || "");
   }, [refreshInstallStatus, refreshProjects, refreshHistory, hydrateLiveStudy]);
+
+  useEffect(() => {
+    let mounted = true;
+    void hydrateFullStudio(() => mounted).catch(() => {
+      if (mounted) setBackendHealthy(false);
+    });
+    return () => { mounted = false; };
+  }, [hydrateFullStudio]);
 
   useEffect(() => {
     if (backendHealthy) return;
@@ -158,20 +157,15 @@ export function App() {
     let active = true;
     const probe = () => {
       if (!active) return;
-      void apiClient.health().then(() => {
-        if (!active) return;
-        setBackendHealthy(true);
-        void refreshProjects();
-        void refreshInstallStatus(false);
-      }).catch(() => {
+      void hydrateFullStudio(() => active).catch(() => {
         if (!active) return;
         attempts += 1;
-        timer = window.setTimeout(probe, attempts < 8 ? 600 : 3500);
+        timer = window.setTimeout(probe, attempts < 15 ? 800 : 2500);
       });
     };
-    timer = window.setTimeout(probe, 500);
+    timer = window.setTimeout(probe, 600);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [backendHealthy, refreshProjects, refreshInstallStatus]);
+  }, [backendHealthy, hydrateFullStudio]);
 
   const openSettingsAt = useCallback((settingsTab: SettingsTabId) => {
     setModals((m) => ({ ...m, settings: true, settingsTab }));

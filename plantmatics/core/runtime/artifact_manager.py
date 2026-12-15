@@ -117,28 +117,32 @@ def download_file_with_progress(
 
 _CANONICAL_LM3_HF_URLS: Dict[str, tuple[str, str]] = {
     "lm3_archival_detector__yolo26x_det_1280": (
-        "https://huggingface.co/phyloforfun/lm3_archival_detector__yolo26x_det_1280/resolve/a3c09585cb952b6388006684f9e2db460224739a/onnx/model.onnx",
-        "f87c866941b4cb9e6bf1d3ff801b49d9d5eb222bc48a40da6f49fd371333bf49",
+        "https://huggingface.co/phyloforfun/lm3_archival_detector__yolo26x_det_1280/resolve/cf178fe1d4474d03447144aed06165637c6e8813/onnx/model.onnx",
+        "9f31338f0d7b08f615b402987442b06e8039bafbf31f571f50d6ff73f8e22cf5",
     ),
     "lm3_plant_detector__yolo26x_det_1280": (
         "https://huggingface.co/phyloforfun/lm3_plant_detector__yolo26x_det_1280/resolve/86fcde82e671ca025a9d3d8be09ebe861599851b/onnx/model.onnx",
         "9f7d251cd650debbca7db59a1dbf87377386ab200256baa6f5d78f1a41a80966",
     ),
     "lm3_landmark_detector__yolo26x_pose_640_canonical": (
-        "https://huggingface.co/phyloforfun/lm3_landmark_detector__yolo26x_pose_640_canonical/resolve/736d2c8ce354111171a23961dd77239941a30899/onnx/model.onnx",
+        "https://huggingface.co/phyloforfun/lm3_landmark_detector__yolo26x_pose_640_canonical/resolve/f90f952717cf4190f64d19dffc7f3410eafe4dcd/onnx/model.onnx",
         "2e840e0869110acdb48d8e0ce733dec72bf5ec4c4f5bf5d07c916075c2a8b227",
     ),
     "lm3_landmark_detector__yolo26x_pose_640": (
-        "https://huggingface.co/phyloforfun/lm3_landmark_detector__yolo26x_pose_640_canonical/resolve/736d2c8ce354111171a23961dd77239941a30899/onnx/model.onnx",
+        "https://huggingface.co/phyloforfun/lm3_landmark_detector__yolo26x_pose_640_canonical/resolve/f90f952717cf4190f64d19dffc7f3410eafe4dcd/onnx/model.onnx",
         "2e840e0869110acdb48d8e0ce733dec72bf5ec4c4f5bf5d07c916075c2a8b227",
     ),
     "lm3_leaf_segmenter__yolo26x_seg_1024": (
-        "https://huggingface.co/phyloforfun/lm3_leaf_segmenter__yolo26x_seg_1024/resolve/b2a612c3e889146e7563666c094e2c0268df4f8f/onnx/model.onnx",
+        "https://huggingface.co/phyloforfun/lm3_leaf_segmenter__yolo26x_seg_1024/resolve/66eae346cee62ec1dfda2ba4a4a327325509e633/onnx/model.onnx",
         "7b8398e8a28594c636db3e9c1d591674cd7e5cc5bb8bd0dd432161b85086205c",
     ),
     "lm3_specimen_segmenter__unetpp_effb7_1024_dinov3_vith16plus_2048_selftrain": (
         "https://huggingface.co/phyloforfun/lm3_specimen_segmenter__unetpp_effb7_1024_dinov3_vith16plus_2048_selftrain/resolve/e98803c53bcdd539d3ce02c39124bf986d542b20/onnx/model.onnx",
         "119d4e0e650d7ece9c55460686bbfbc2461c8aa4df4b8996f54692a98eff3b42",
+    ),
+    "lm3_ruler_classifier__dinov3_vits16_tile_four_896_mlp": (
+        "https://huggingface.co/phyloforfun/lm3_ruler_classifier__dinov3_vits16_tile_four_896_mlp/resolve/9647d4bc7deeb47a13f817515fb9ab68d0efa347/onnx/model.onnx",
+        "3b5fef358b8180e31079fe1ed76c18c68de3e1f350bfaf877f4cdf49d823b5fb",
     ),
 }
 

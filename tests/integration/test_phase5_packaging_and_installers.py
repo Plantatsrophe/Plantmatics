@@ -10,6 +10,7 @@ from pathlib import Path
 import plistlib
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import threading
 import tomllib
@@ -199,13 +200,17 @@ class TestPhase5PackagingAndInstallers(unittest.TestCase):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(f"PLANTMATICS_VERIFIED_ASSET_{idx}_{spec['asset_id']}".encode("utf-8") * 64)
 
-            # Flavor A (Core): excludes embedded ONNX models, builds .tar.gz + real .deb
+            # Flavor A (Core): excludes embedded ONNX models, embeds runtime + app tarballs in Tauri config, builds .tar.gz + real .deb
+            dummy_rt = tmp_p / "runtime-env.tar.gz"
+            dummy_rt.write_bytes(b"PLANTMATICS_DUMMY_CONDA_PACK_ARCHIVE")
             core_rec = package_installer_bundle(
                 flavor="core",
                 target_platform="linux-x86_64",
                 output_dir=tmp_p / "dist_core",
                 version="1.0.0",
                 assets_source_dir=None,
+                runtime_archive_path=dummy_rt,
+                create_updater_artifacts=False,
                 build_deb=True,
                 max_workers=2,
             )
@@ -214,6 +219,18 @@ class TestPhase5PackagingAndInstallers(unittest.TestCase):
             self.assertTrue(Path(core_rec["archive_path"]).is_file())
             self.assertTrue(Path(core_rec["sums_file"]).is_file())
             self.assertTrue(Path(core_rec["updater_manifest"]).is_file())
+            tauri_override = json.loads(
+                (Path(core_rec["stage_dir"]) / "tauri.flavor.core.conf.json").read_text(encoding="utf-8")
+            )
+            self.assertFalse(tauri_override["bundle"]["createUpdaterArtifacts"])
+            res_vals = set(tauri_override["bundle"]["resources"].values())
+            self.assertTrue({"tutorial_assets", "app_bundle.tar.gz", "runtime_bundle.tar.gz"}.issubset(res_vals))
+            app_tar_candidates = list((tmp_p / "dist_core" / ".tauri_stage").glob("*_app_bundle.tar.gz"))
+            self.assertEqual(len(app_tar_candidates), 1)
+            with tarfile.open(app_tar_candidates[0], "r:gz") as tf:
+                names = set(tf.getnames())
+                self.assertIn("main.py", names)
+                self.assertIn("gui/public/tutorial_assets/tutorials_real_manifest.json", names)
             if shutil.which("dpkg-deb"):
                 debs = [Path(p) for p in core_rec["deliverables"] if str(p).endswith(".deb")]
                 self.assertEqual(len(debs), 1)
@@ -257,7 +274,7 @@ class TestPhase5PackagingAndInstallers(unittest.TestCase):
                 flavor="core",
                 airgapped=True,
                 offline_bundle_dir=None,
-                app_root=PROJECT_ROOT,
+                app_root=Path(core_rec["stage_dir"]) / "app",
             )
             self.assertTrue(smoke_core["passed"])
             self.assertTrue(smoke_core["checks"].get("airgap_egress_blocked", False))
@@ -275,8 +292,12 @@ class TestPhase5PackagingAndInstallers(unittest.TestCase):
             set(pixi["workspace"]["platforms"]),
             {"linux-64", "linux-aarch64", "osx-arm64", "osx-64", "win-64"},
         )
+        all_pixi_deps = {
+            **pixi["dependencies"],
+            **pixi.get("target", {}).get("unix", {}).get("dependencies", {}),
+        }
         for dep in ("python", "r-base", "gdal", "proj", "geos", "fastapi", "r-sf", "r-terra", "r-mclust", "r-ragg"):
-            self.assertIn(dep, pixi["dependencies"])
+            self.assertIn(dep, all_pixi_deps)
         self.assertTrue({"cuda", "directml", "cpu"}.issubset(set(pixi["feature"].keys())))
 
         recipe = yaml.safe_load((PROJECT_ROOT / "packaging" / "rattler" / "recipe.yaml").read_text(encoding="utf-8"))
@@ -329,7 +350,10 @@ class TestPhase5PackagingAndInstallers(unittest.TestCase):
             (PROJECT_ROOT / ".github" / "workflows" / "release_installers.yml").read_text(encoding="utf-8")
         )
         rel_jobs = rel_wf["jobs"]
-        self.assertEqual(set(rel_jobs["build-installers"]["strategy"]["matrix"]["flavor"]), {"core", "offline"})
+        flavor_opts = rel_wf[True]["workflow_dispatch"]["inputs"]["flavors"]["options"]
+        self.assertTrue({"core", "offline", "both"}.issubset(set(flavor_opts)))
+        self.assertIn("plan-matrix", rel_jobs)
+        self.assertIn("build-installers", rel_jobs)
         self.assertIn("cold-boot-clean-vm-smoke", rel_jobs)
         self.assertIn("build-hpc-containers", rel_jobs)
         self.assertIn("cold-boot-clean-vm-smoke", rel_jobs["publish-release"]["needs"])

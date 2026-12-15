@@ -1,4 +1,4 @@
-name: Plantmatics Dual-Flavor Signed Release Matrix
+name: Plantmatics Dual-Flavor Release Matrix
 
 on:
   push:
@@ -7,71 +7,161 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: Semantic version without leading v (e.g. 1.0.0)
+        description: Semantic version without leading v (e.g. 1.0.0-beta.1 or 1.0.0)
         required: true
-        default: "1.0.0"
+        default: "1.0.0-beta.1"
       flavors:
         description: Installer flavors to build
         type: choice
         options:
-          - both
           - core
           - offline
-        default: both
+          - both
+        default: core
+      build_hpc_containers:
+        description: Also build Docker (GHCR) and Apptainer (.sif) HPC images
+        type: boolean
+        default: false
 
 permissions:
   contents: write
   packages: write
 
 jobs:
+  plan-matrix:
+    name: Resolve Release Version & Flavor Matrix
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      flavors: ${{ steps.plan.outputs.flavors }}
+      smoke_matrix: ${{ steps.plan.outputs.smoke_matrix }}
+    steps:
+      - id: plan
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VER: ${{ inputs.release_version }}
+          INPUT_FLAVORS: ${{ inputs.flavors }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          RAW="${INPUT_VER:-$REF_NAME}"
+          VER="${RAW#v}"
+          VER="${VER#V}"
+          if ! echo "$VER" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+'; then
+            VER="1.0.0"
+          fi
+          FLAVOR_CHOICE="core"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_FLAVORS" ]; then
+            FLAVOR_CHOICE="$INPUT_FLAVORS"
+          fi
+          case "$FLAVOR_CHOICE" in
+            both)
+              FLAVORS='["core","offline"]'
+              SMOKE='[{"os":"windows-latest","platform":"windows-x86_64","flavor":"core"},{"os":"macos-14","platform":"macos-arm64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"offline"}]'
+              ;;
+            offline)
+              FLAVORS='["offline"]'
+              SMOKE='[{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"offline"}]'
+              ;;
+            *)
+              FLAVORS='["core"]'
+              SMOKE='[{"os":"windows-latest","platform":"windows-x86_64","flavor":"core"},{"os":"macos-14","platform":"macos-arm64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"core"}]'
+              ;;
+          esac
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "flavors=$FLAVORS" >> "$GITHUB_OUTPUT"
+          echo "smoke_matrix=$SMOKE" >> "$GITHUB_OUTPUT"
+
   build-installers:
-    name: Build ${{ matrix.platform }} (${{ matrix.flavor }})
-    runs-on: ${{ matrix.os }}
+    name: Build ${{ matrix.target.platform }} (${{ matrix.flavor }})
+    needs: [plan-matrix]
+    runs-on: ${{ matrix.target.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-14, macos-13, ubuntu-24.04, ubuntu-24.04-arm]
-        flavor: [core, offline]
-        include:
+        flavor: ${{ fromJson(needs.plan-matrix.outputs.flavors) }}
+        target:
           - os: windows-latest
             platform: windows-x86_64
-            tauri_targets: msi,nsis
+            tauri_targets: nsis,msi
           - os: macos-14
             platform: macos-arm64
             tauri_targets: dmg
-          - os: macos-13
+          - os: macos-15-intel
             platform: macos-x86_64
             tauri_targets: dmg
           - os: ubuntu-24.04
             platform: linux-x86_64
-            tauri_targets: appimage,deb,rpm
+            tauri_targets: deb,appimage,rpm
           - os: ubuntu-24.04-arm
             platform: linux-aarch64
-            tauri_targets: appimage,deb
+            tauri_targets: deb,appimage
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Provision pixi relocatable runtime
+      - name: Provision pixi relocatable runtime & pack tooling
         uses: prefix-dev/setup-pixi@v0.8.8
         with:
           pixi-version: latest
-          environments: default
+          environments: >-
+            default
+            pack
           cache: true
+
+      - name: Install precompiled CRAN terra binary on Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          pixi run Rscript -e 'if (!requireNamespace("terra", quietly=TRUE)) install.packages("terra", repos="https://cloud.r-project.org", type="binary")'
 
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
 
       - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./gui/src-tauri -> target"
 
       - name: Install Linux GTK and WebKit build dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libayatana-appindicator3-dev librsvg2-dev patchelf rpm
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            rpm \
+            xdg-utils \
+            libfuse2t64
 
-      - name: Download verified ONNX weights and global data packs for Flavor B offline bundle
+      - name: Install GUI frontend npm dependencies
+        working-directory: gui
+        run: npm ci
+
+      - name: Pack relocatable Python 3.12 + R 4.5 + GDAL runtime archive
+        shell: bash
+        run: |
+          mkdir -p dist/runtime
+          pixi run -e pack conda-pack \
+            -p .pixi/envs/default \
+            -o dist/runtime/runtime-env.tar.gz \
+            --ignore-missing-files \
+            --n-threads -1
+          ls -lh dist/runtime/runtime-env.tar.gz
+
+      - name: Download verified ONNX weights for Flavor B offline bundle
         if: matrix.flavor == 'offline'
         shell: bash
         run: |
@@ -79,27 +169,41 @@ jobs:
             --profile full \
             --dest-dir dist/offline_assets
 
-      - name: Stage dual-flavor bundle, Tauri override config, SBOM, and SHA256SUMS
+      - name: Stage bundle, embedded runtime Tauri override config, SBOM, and SHA256SUMS
         shell: bash
         env:
-          REL_VER: ${{ inputs.release_version || github.ref_name }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
-          VER="${REL_VER#v}"
           EXTRA_ARGS=""
           if [ "${{ matrix.flavor }}" = "offline" ]; then
             EXTRA_ARGS="--assets-source-dir dist/offline_assets"
           fi
-          if [ "${{ runner.os }}" = "Linux" ]; then
-            EXTRA_ARGS="$EXTRA_ARGS --build-deb"
-          fi
           pixi run python plantmatics/packaging_tools/bundle_packager.py \
             --flavor "${{ matrix.flavor }}" \
-            --platform "${{ matrix.platform }}" \
-            --version "$VER" \
+            --platform "${{ matrix.target.platform }}" \
+            --version "${{ needs.plan-matrix.outputs.version }}" \
+            --runtime-archive dist/runtime/runtime-env.tar.gz \
             --output-dir dist/installers \
             $EXTRA_ARGS
 
-      - name: Build and code-sign Tauri v2 desktop installers
+      - name: Resolve Tauri bundle targets
+        id: bundles
+        shell: bash
+        env:
+          RAW_TARGETS: ${{ matrix.target.tauri_targets }}
+          REL_VER: ${{ needs.plan-matrix.outputs.version }}
+          RUNNER_OS_NAME: ${{ runner.os }}
+        run: |
+          TARGETS="$RAW_TARGETS"
+          # WiX MSI rejects SemVer prerelease suffixes (-alpha/-beta/-rc); use NSIS (.exe) for Windows prereleases
+          if [ "$RUNNER_OS_NAME" = "Windows" ] && echo "$REL_VER" | grep -q '-'; then
+            TARGETS="nsis"
+          fi
+          echo "targets=$TARGETS" >> "$GITHUB_OUTPUT"
+
+      - name: Build native Tauri v2 desktop installers
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -107,27 +211,27 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: "1"
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # macOS Apple Developer ID + Hardened Runtime Notarization
+          # Optional macOS Apple Developer ID + Hardened Runtime Notarization (ad-hoc signed if unset)
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          # Windows Authenticode / SignPath OSS timestamping
+          # Optional Windows Authenticode signing (unsigned beta if unset)
           WINDOWS_CERTIFICATE: ${{ secrets.WIN_CSC_LINK }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         with:
           projectPath: gui
-          args: --bundles ${{ matrix.tauri_targets }} --config ../dist/installers/plantmatics-${{ inputs.release_version || '1.0.0' }}-${{ matrix.platform }}-${{ matrix.flavor }}/tauri.flavor.${{ matrix.flavor }}.conf.json
+          args: --bundles ${{ steps.bundles.outputs.targets }} --config ../dist/installers/plantmatics-${{ needs.plan-matrix.outputs.version }}-${{ matrix.target.platform }}-${{ matrix.flavor }}/tauri.flavor.${{ matrix.flavor }}.conf.json
 
-      - name: Upload built installer artifacts for clean-VM smoke verification
+      - name: Upload built installer artifacts for smoke verification and release publishing
         uses: actions/upload-artifact@v4
         with:
-          name: installer-${{ matrix.platform }}-${{ matrix.flavor }}
+          name: installer-${{ matrix.target.platform }}-${{ matrix.flavor }}
+          if-no-files-found: error
           path: |
-            dist/installers/*.tar.gz
-            dist/installers/*.deb
+            dist/installers/plantmatics-*.tar.gz
             dist/installers/SHA256SUMS-*.txt
             dist/installers/latest-*.json
             dist/installers/packaging_receipt-*.json
@@ -135,26 +239,16 @@ jobs:
 
   cold-boot-clean-vm-smoke:
     name: Clean-VM Cold-Boot Smoke (${{ matrix.os }} / ${{ matrix.flavor }})
-    needs: [build-installers]
+    needs: [plan-matrix, build-installers]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-latest
-            platform: windows-x86_64
-            flavor: offline
-          - os: macos-14
-            platform: macos-arm64
-            flavor: offline
-          - os: ubuntu-24.04
-            platform: linux-x86_64
-            flavor: offline
-          - os: ubuntu-24.04
-            platform: linux-x86_64
-            flavor: core
+        include: ${{ fromJson(needs.plan-matrix.outputs.smoke_matrix) }}
 
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           name: installer-${{ matrix.platform }}-${{ matrix.flavor }}
@@ -164,32 +258,60 @@ jobs:
         with:
           pixi-version: latest
           environments: default
+          cache: true
 
       - name: Verify SHA256SUMS and execute air-gapped cold-boot smoke test
         shell: bash
         run: |
-          cd smoke_artifacts
-          if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum -c SHA256SUMS-*.txt
-          else
-            shasum -a 256 -c SHA256SUMS-*.txt
-          fi
-          mkdir -p unpacked
-          tar -xzf plantmatics-*.tar.gz -C unpacked
-          BUNDLE_DIR="$(find unpacked -maxdepth 1 -mindepth 1 -type d | head -n 1)"
-          OFFLINE_FLAG=""
-          if [ "${{ matrix.flavor }}" = "offline" ]; then
-            OFFLINE_FLAG="--offline-bundle-dir $BUNDLE_DIR/resources/offline_assets"
-          fi
-          pixi run python "$BUNDLE_DIR/app/plantmatics/packaging_tools/cold_boot_smoke.py" \
-            --flavor "${{ matrix.flavor }}" \
-            --airgapped \
-            --app-root "$BUNDLE_DIR/app" \
-            $OFFLINE_FLAG \
-            --report-json cold_boot_report.json
+          pixi run python - <<'PY'
+          import hashlib, subprocess, sys, tarfile
+          from pathlib import Path
+
+          root = Path("smoke_artifacts")
+          sums_files = sorted(root.glob("SHA256SUMS-*.txt"))
+          assert sums_files, "No SHA256SUMS file found in smoke_artifacts"
+          for sf in sums_files:
+              for line in sf.read_text(encoding="utf-8").splitlines():
+                  line = line.strip()
+                  if not line:
+                      continue
+                  expected, fname = line.split(None, 1)
+                  target = root / fname.strip()
+                  assert target.is_file(), f"Missing file listed in checksum: {target}"
+                  h = hashlib.sha256()
+                  with target.open("rb") as fh:
+                      for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                          h.update(chunk)
+                  actual = h.hexdigest().lower()
+                  assert actual == expected.lower(), f"SHA-256 mismatch for {fname}: {actual} != {expected}"
+
+          archives = sorted(root.glob("plantmatics-*.tar.gz"))
+          assert archives, "No staged plantmatics-*.tar.gz found"
+          unpacked = root / "unpacked"
+          unpacked.mkdir(parents=True, exist_ok=True)
+          with tarfile.open(archives[0], "r:gz") as tf:
+              tf.extractall(unpacked)
+          bundle_dirs = sorted(p for p in unpacked.iterdir() if p.is_dir())
+          assert bundle_dirs, "Unpacked bundle directory not found"
+          bundle_dir = bundle_dirs[0]
+
+          flavor = "${{ matrix.flavor }}"
+          cmd = [
+              sys.executable,
+              str(bundle_dir / "app" / "plantmatics" / "packaging_tools" / "cold_boot_smoke.py"),
+              "--flavor", flavor,
+              "--airgapped",
+              "--app-root", str(bundle_dir / "app"),
+              "--report-json", str(root / "cold_boot_report.json"),
+          ]
+          if flavor == "offline":
+              cmd.extend(["--offline-bundle-dir", str(bundle_dir / "resources" / "offline_assets")])
+          subprocess.run(cmd, check=True)
+          PY
 
   build-hpc-containers:
     name: Build Docker (GHCR) & Apptainer (.sif) HPC Images
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_hpc_containers == true }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -229,9 +351,14 @@ jobs:
           path: dist/containers/*
 
   publish-release:
-    name: Sign Checksums & Publish Signed GitHub Release
-    needs: [cold-boot-clean-vm-smoke, build-hpc-containers]
-    if: startsWith(github.ref, 'refs/tags/')
+    name: Assemble Checksums & Publish GitHub Release
+    needs: [plan-matrix, build-installers, cold-boot-clean-vm-smoke, build-hpc-containers]
+    if: >-
+      always() &&
+      needs.build-installers.result == 'success' &&
+      needs.cold-boot-clean-vm-smoke.result == 'success' &&
+      (needs.build-hpc-containers.result == 'success' || needs.build-hpc-containers.result == 'skipped') &&
+      startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -240,33 +367,42 @@ jobs:
         with:
           path: release_assets
 
-      - name: Aggregate SHA256SUMS, merge unified updater latest.json, and GPG-sign Linux manifest
+      - name: Collect installers, normalize filenames, generate SHA256SUMS, and merge latest.json
         env:
           GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
           REL_TAG: ${{ github.ref_name }}
+          REL_VER: ${{ needs.plan-matrix.outputs.version }}
         run: |
           mkdir -p release_out
-          find release_assets -type f \( -name "*.tar.gz" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" -o -name "*.dmg" -o -name "*.msi" -o -name "*.exe" -o -name "*.sif" \) -exec cp {} release_out/ \;
+          while IFS= read -r -d '' f; do
+            base="$(basename "$f")"
+            clean="${base// /.}"
+            cp "$f" "release_out/$clean"
+          done < <(find release_assets -type f \( -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" -o -name "*.dmg" -o -name "*.msi" -o -name "*.exe" -o -name "*.sif" -o -name "*.sig" -o -name "plantmatics-*.tar.gz" \) -print0)
+
+          ls -lh release_out
           (cd release_out && sha256sum * > SHA256SUMS.txt)
-          VER="${REL_TAG#v}"
+
           CHAN="stable"
-          if echo "$VER" | grep -Eq '(alpha|beta|rc)'; then CHAN="beta"; fi
+          if echo "$REL_VER" | grep -Eq '(alpha|beta|rc)'; then CHAN="beta"; fi
           python3 plantmatics/packaging_tools/release_publisher.py merge-feed \
-            --version "$VER" \
+            --version "$REL_VER" \
             --channel "$CHAN" \
-            --notes "Plantmatics $REL_TAG signed release." \
+            --notes "Plantmatics $REL_TAG desktop installer release." \
             --input-dir release_assets \
             --output release_out/latest.json
           if [ "$CHAN" = "beta" ]; then cp release_out/latest.json release_out/latest-beta.json; fi
+
           if [ -n "$GPG_PRIVATE_KEY" ]; then
             printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
             gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" \
               --armor --detach-sign release_out/SHA256SUMS.txt
           fi
 
-      - name: Publish GitHub Release with dual-flavor installers and HPC image
+      - name: Publish GitHub Release with cross-OS installers
         uses: softprops/action-gh-release@v2
         with:
           files: release_out/*
+          prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true

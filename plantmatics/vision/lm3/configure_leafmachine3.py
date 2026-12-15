@@ -144,6 +144,12 @@ def resolve_lm3_models_dir(
                 if sec_dict.get("lm3_root"):
                     raw_candidates.append(Path(sec_dict["lm3_root"]) / "models")
 
+    import os as _os
+    for env_key in ("PLANTMATICS_ASSET_DEST_DIR", "PLANTMATICS_WORKSPACE_ROOT"):
+        env_root = str(_os.environ.get(env_key, "")).strip()
+        if env_root:
+            raw_candidates.extend([Path(env_root) / "models" / "lm3", Path(env_root) / "models"])
+
     raw_candidates.extend([
         root / "models" / "lm3",
         root / "LeafMachine3" / "models",

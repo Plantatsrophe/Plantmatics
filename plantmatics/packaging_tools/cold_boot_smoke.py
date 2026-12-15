@@ -57,12 +57,27 @@ def _scrubbed_cold_boot_env(
     python_exe: Path,
 ) -> Dict[str, str]:
     """Construct a clean-VM environment scrubbed of host Conda/Homebrew/user-site variables."""
+    if os.name == "nt":
+        py_root = python_exe.parent
+        sys_root = os.environ.get("SYSTEMROOT", r"C:\Windows")
+        path_parts = [
+            str(py_root),
+            str(py_root / "Library" / "mingw-w64" / "bin"),
+            str(py_root / "Library" / "usr" / "bin"),
+            str(py_root / "Library" / "bin"),
+            str(py_root / "Scripts"),
+            str(Path(sys_root) / "System32"),
+            sys_root,
+        ]
+    else:
+        path_parts = [str(python_exe.parent), "/usr/bin", "/bin"]
+
     env: Dict[str, str] = {
         "HOME": str(home_dir),
         "USERPROFILE": str(home_dir),
         "TMPDIR": str(home_dir),
         "TEMP": str(home_dir),
-        "PATH": os.pathsep.join([str(python_exe.parent), "/usr/bin", "/bin"]),
+        "PATH": os.pathsep.join(path_parts),
         "NO_PROXY": "127.0.0.1,localhost",
         "no_proxy": "127.0.0.1,localhost",
         "PYTHONNOUSERSITE": "1",
@@ -70,7 +85,7 @@ def _scrubbed_cold_boot_env(
         "PLANTMATICS_AIRGAPPED": "1" if airgapped else "0",
     }
     if os.name == "nt":
-        for win_key in ("SYSTEMROOT", "WINDIR", "COMSPEC"):
+        for win_key in ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT"):
             if win_key in os.environ:
                 env[win_key] = os.environ[win_key]
     if offline_bundle_dir is not None:

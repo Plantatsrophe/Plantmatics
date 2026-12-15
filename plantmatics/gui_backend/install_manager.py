@@ -79,18 +79,47 @@ def reload_catalog_from_environment(
     return get_install_status()
 
 
-def _advance_real_http_worker(asset_id: str, mirror_base: str) -> None:
+def _default_asset_dest_root() -> Path:
+    for env_key in ("PLANTMATICS_ASSET_DEST_DIR", "PLANTMATICS_WORKSPACE_ROOT"):
+        raw = str(os.environ.get(env_key, "")).strip()
+        if raw:
+            return Path(raw)
+    return PROJECT_ROOT
+
+
+def _is_preview_download_mode() -> bool:
+    if str(os.environ.get("PLANTMATICS_ASSET_MIRROR_URL", "")).strip():
+        return False
+    for env_key in ("PLANTMATICS_PREVIEW_DOWNLOADS", "PLANTMATICS_FAST_AUDIT", "PLANTMATICS_DEMO_MODE"):
+        if str(os.environ.get(env_key, "")).strip().lower() in {"1", "true", "yes"}:
+            return True
+    return False
+
+
+def _advance_real_http_worker(asset_id: str, mirror_base: str = "") -> None:
     with _INSTALL_LOCK:
         item = _CATALOG.get(asset_id)
         if not item or item["status"] != "downloading":
             return
         rel = str(item.get("local_probe") or f"models/{asset_id}.bin")
-        dest_root = Path(os.environ.get("PLANTMATICS_ASSET_DEST_DIR", str(PROJECT_ROOT)))
+        dest_root = _default_asset_dest_root()
         dest = dest_root / rel
-        urls = [f"{mirror_base.rstrip('/')}/{Path(rel).name}"] + list(item.get("download_urls") or [])
+        urls = list(item.get("download_urls") or [])
+        if mirror_base:
+            urls = [f"{mirror_base.rstrip('/')}/{Path(rel).name}"] + urls
         expected_sha = str(item.get("sha256") or "").strip() or None
         pause_ev = _PAUSE_EVENTS.setdefault(asset_id, threading.Event())
         pause_ev.clear()
+
+    if not urls:
+        with _INSTALL_LOCK:
+            cur = _CATALOG.get(asset_id)
+            if cur and cur["status"] == "downloading":
+                cur["status"] = "paused"
+                cur["speed_mbps"] = 0.0
+                cur["error_message"] = f"No download URLs configured for '{asset_id}'."
+            _QUEUED_IDS.discard(asset_id)
+        return
 
     def _on_progress(done_b: int, total_b: int, mbps: float) -> None:
         with _INSTALL_LOCK:
@@ -116,33 +145,35 @@ def _advance_real_http_worker(asset_id: str, mirror_base: str) -> None:
             if cur:
                 cur["status"] = res["status"]
                 cur["speed_mbps"] = 0.0
+                cur["error_message"] = ""
                 if res["status"] == "installed":
                     cur["downloaded_mb"] = cur["total_mb"]
                     cur["pct"] = 100.0
                     cur["sha256_verified"] = True
                     cur["resolved_path"] = res["dest_path"]
             _QUEUED_IDS.discard(asset_id)
-    except Exception:
+    except Exception as exc:
         with _INSTALL_LOCK:
             cur = _CATALOG.get(asset_id)
             if cur and cur["status"] == "downloading":
                 cur["status"] = "paused"
                 cur["speed_mbps"] = 0.0
+                cur["error_message"] = str(exc)
             _QUEUED_IDS.discard(asset_id)
 
 
 def _advance_download_worker(asset_id: str) -> None:
-    """Chunked resumable download worker (real HTTP Range when mirror is set, preview progression otherwise)."""
+    """Chunked resumable download worker (real HTTP Range by default; preview progression only in test/demo mode)."""
     mirror_base = str(os.environ.get("PLANTMATICS_ASSET_MIRROR_URL", "")).strip()
-    if mirror_base:
-        _advance_real_http_worker(asset_id, mirror_base)
-        return
     if is_airgapped_mode():
         with _INSTALL_LOCK:
             item = _CATALOG.get(asset_id)
             if item and item["status"] == "downloading":
                 item["status"] = "paused"
             _QUEUED_IDS.discard(asset_id)
+        return
+    if not _is_preview_download_mode():
+        _advance_real_http_worker(asset_id, mirror_base)
         return
     while True:
         with _INSTALL_LOCK:
@@ -204,6 +235,7 @@ def _public_asset_dict(item: Dict[str, Any]) -> Dict[str, Any]:
         "status": item["status"],
         "sha256_verified": item["sha256_verified"],
         "core_required": item["core_required"],
+        "error_message": str(item.get("error_message") or ""),
     }
 
 
