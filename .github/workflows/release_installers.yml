@@ -57,7 +57,7 @@ jobs:
           case "$FLAVOR_CHOICE" in
             both)
               FLAVORS='["core","offline"]'
-              SMOKE='[{"os":"windows-latest","platform":"windows-x86_64","flavor":"core"},{"os":"macos-15","platform":"macos-arm64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"offline"}]'
+              SMOKE='[{"os":"windows-latest","platform":"windows-x86_64","flavor":"core"},{"os":"macos-latest","platform":"macos-arm64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"offline"}]'
               ;;
             offline)
               FLAVORS='["offline"]'
@@ -65,7 +65,7 @@ jobs:
               ;;
             *)
               FLAVORS='["core"]'
-              SMOKE='[{"os":"windows-latest","platform":"windows-x86_64","flavor":"core"},{"os":"macos-15","platform":"macos-arm64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"core"}]'
+              SMOKE='[{"os":"windows-latest","platform":"windows-x86_64","flavor":"core"},{"os":"macos-latest","platform":"macos-arm64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"core"}]'
               ;;
           esac
           echo "version=$VER" >> "$GITHUB_OUTPUT"
@@ -84,7 +84,7 @@ jobs:
           - os: windows-latest
             platform: windows-x86_64
             tauri_targets: nsis,msi
-          - os: macos-15
+          - os: macos-latest
             platform: macos-arm64
             tauri_targets: app
           - os: macos-15-intel
@@ -219,26 +219,37 @@ jobs:
           echo "targets=$TARGETS" >> "$GITHUB_OUTPUT"
 
       - name: Build native Tauri v2 desktop installers
-        uses: tauri-apps/tauri-action@v0
+        working-directory: gui
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NO_STRIP: "true"
           APPIMAGE_EXTRACT_AND_RUN: "1"
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # Optional macOS Apple Developer ID + Hardened Runtime Notarization (ad-hoc signed if unset)
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          # Optional Windows Authenticode signing (unsigned beta if unset)
-          WINDOWS_CERTIFICATE: ${{ secrets.WIN_CSC_LINK }}
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-        with:
-          projectPath: gui
-          args: --bundles ${{ steps.bundles.outputs.targets }} --config ../dist/installers/plantmatics-${{ needs.plan-matrix.outputs.version }}-${{ matrix.target.platform }}-${{ matrix.flavor }}/tauri.flavor.${{ matrix.flavor }}.conf.json
+          _TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          _TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Optional macOS Apple Developer ID + Hardened Runtime Notarization (exported only when non-empty)
+          _APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          _APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          _APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          _APPLE_ID: ${{ secrets.APPLE_ID }}
+          _APPLE_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          _APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # Optional Windows Authenticode signing (exported only when non-empty)
+          _WINDOWS_CERTIFICATE: ${{ secrets.WIN_CSC_LINK }}
+          _WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          if [ -n "$_TAURI_SIGNING_PRIVATE_KEY" ]; then export TAURI_SIGNING_PRIVATE_KEY="$_TAURI_SIGNING_PRIVATE_KEY"; fi
+          if [ -n "$_TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ]; then export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$_TAURI_SIGNING_PRIVATE_KEY_PASSWORD"; fi
+          if [ -n "$_APPLE_CERTIFICATE" ]; then export APPLE_CERTIFICATE="$_APPLE_CERTIFICATE"; fi
+          if [ -n "$_APPLE_CERTIFICATE_PASSWORD" ]; then export APPLE_CERTIFICATE_PASSWORD="$_APPLE_CERTIFICATE_PASSWORD"; fi
+          if [ -n "$_APPLE_SIGNING_IDENTITY" ]; then export APPLE_SIGNING_IDENTITY="$_APPLE_SIGNING_IDENTITY"; fi
+          if [ -n "$_APPLE_ID" ]; then export APPLE_ID="$_APPLE_ID"; fi
+          if [ -n "$_APPLE_PASSWORD" ]; then export APPLE_PASSWORD="$_APPLE_PASSWORD"; fi
+          if [ -n "$_APPLE_TEAM_ID" ]; then export APPLE_TEAM_ID="$_APPLE_TEAM_ID"; fi
+          if [ -n "$_WINDOWS_CERTIFICATE" ]; then export WINDOWS_CERTIFICATE="$_WINDOWS_CERTIFICATE"; fi
+          if [ -n "$_WINDOWS_CERTIFICATE_PASSWORD" ]; then export WINDOWS_CERTIFICATE_PASSWORD="$_WINDOWS_CERTIFICATE_PASSWORD"; fi
+          npx tauri build \
+            --bundles "${{ steps.bundles.outputs.targets }}" \
+            --config "../dist/installers/plantmatics-${{ needs.plan-matrix.outputs.version }}-${{ matrix.target.platform }}-${{ matrix.flavor }}/tauri.flavor.${{ matrix.flavor }}.conf.json"
 
       - name: Package macOS .dmg disk image (drag-to-Applications)
         if: runner.os == 'macOS'
