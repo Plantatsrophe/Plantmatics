@@ -59,7 +59,7 @@ jobs:
           case "$FLAVOR_CHOICE" in
             both)
               FLAVORS='["core","offline"]'
-              SMOKE='[{"os":"windows-latest","platform":"windows-x86_64","flavor":"core"},{"os":"macos-latest","platform":"macos-arm64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"offline"}]'
+              SMOKE='[{"os":"windows-latest","platform":"windows-x86_64","flavor":"core"},{"os":"macos-15-intel","platform":"macos-x86_64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"offline"}]'
               ;;
             offline)
               FLAVORS='["offline"]'
@@ -67,7 +67,7 @@ jobs:
               ;;
             *)
               FLAVORS='["core"]'
-              SMOKE='[{"os":"windows-latest","platform":"windows-x86_64","flavor":"core"},{"os":"macos-latest","platform":"macos-arm64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"core"}]'
+              SMOKE='[{"os":"windows-latest","platform":"windows-x86_64","flavor":"core"},{"os":"macos-15-intel","platform":"macos-x86_64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"core"}]'
               ;;
           esac
           echo "version=$VER" >> "$GITHUB_OUTPUT"
