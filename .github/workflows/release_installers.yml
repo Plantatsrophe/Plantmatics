@@ -323,15 +323,15 @@ jobs:
           from pathlib import Path
 
           root = Path("smoke_artifacts")
-          sums_files = sorted(root.glob("SHA256SUMS-*.txt"))
-          assert sums_files, "No SHA256SUMS file found in smoke_artifacts"
+          sums_files = sorted(root.rglob("SHA256SUMS-*.txt"))
+          assert sums_files, f"No SHA256SUMS file found under {root}"
           for sf in sums_files:
               for line in sf.read_text(encoding="utf-8").splitlines():
                   line = line.strip()
                   if not line:
                       continue
                   expected, fname = line.split(None, 1)
-                  target = root / fname.strip()
+                  target = sf.parent / fname.strip()
                   assert target.is_file(), f"Missing file listed in checksum: {target}"
                   h = hashlib.sha256()
                   with target.open("rb") as fh:
@@ -340,8 +340,8 @@ jobs:
                   actual = h.hexdigest().lower()
                   assert actual == expected.lower(), f"SHA-256 mismatch for {fname}: {actual} != {expected}"
 
-          archives = sorted(root.glob("plantmatics-*.tar.gz"))
-          assert archives, "No staged plantmatics-*.tar.gz found"
+          archives = sorted(root.rglob("plantmatics-*.tar.gz"))
+          assert archives, f"No staged plantmatics-*.tar.gz found under {root}"
           unpacked = root / "unpacked"
           unpacked.mkdir(parents=True, exist_ok=True)
           with tarfile.open(archives[0], "r:gz") as tf:
