@@ -330,7 +330,7 @@ jobs:
           import hashlib, subprocess, sys, tarfile
           from pathlib import Path
 
-          root = Path("smoke_artifacts")
+          root = Path("smoke_artifacts").resolve()
           sums_files = sorted(root.rglob("SHA256SUMS-*.txt"))
           assert sums_files, f"No SHA256SUMS file found under {root}"
           for sf in sums_files:
@@ -441,9 +441,10 @@ jobs:
           while IFS= read -r -d '' f; do
             base="$(basename "$f")"
             clean="${base// /.}"
-            cp "$f" "release_out/$clean"
+            mv "$f" "release_out/$clean"
           done < <(find release_assets -type f \( -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" -o -name "*.dmg" -o -name "*.msi" -o -name "*.exe" -o -name "*.sif" -o -name "*.sig" -o -name "plantmatics-*.tar.gz" \) -print0)
 
+          df -h .
           ls -lh release_out
           (cd release_out && sha256sum * > SHA256SUMS.txt)
 

@@ -103,8 +103,9 @@ def run_cold_boot_smoke(
     startup_timeout_s: float = 20.0,
 ) -> Dict[str, Any]:
     """Launch a fresh cold-boot FastAPI server in a scrubbed environment and verify all core contracts."""
-    root = Path(app_root) if app_root is not None else PROJECT_ROOT
-    py = Path(python_exe) if python_exe is not None else Path(sys.executable)
+    root = Path(app_root).resolve() if app_root is not None else PROJECT_ROOT.resolve()
+    py = Path(os.path.abspath(python_exe)) if python_exe is not None else Path(os.path.abspath(sys.executable))
+    resolved_offline = Path(offline_bundle_dir).resolve() if offline_bundle_dir is not None else None
     port = _find_free_loopback_port()
     base_url = f"http://127.0.0.1:{port}"
     checks: Dict[str, Any] = {}
@@ -116,7 +117,7 @@ def run_cold_boot_smoke(
             home_dir=tmp_p,
             flavor=flavor,
             airgapped=airgapped,
-            offline_bundle_dir=offline_bundle_dir,
+            offline_bundle_dir=resolved_offline,
             python_exe=py,
         )
         cmd = [
