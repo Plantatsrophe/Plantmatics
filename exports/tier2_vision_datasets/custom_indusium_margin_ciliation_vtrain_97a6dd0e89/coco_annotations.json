@@ -1,0 +1,216 @@
+{
+  "info": {
+    "description": "Plantmatics Tier 2 Export: Indusium Margin Ciliation",
+    "bauplan_id": "lycophyte_monilophyte_frond",
+    "template_id": "coral_ordinal",
+    "column_slug": "custom_indusium_margin_ciliation"
+  },
+  "categories": [
+    {
+      "id": 1,
+      "name": "Glabrous"
+    },
+    {
+      "id": 2,
+      "name": "Sparse"
+    },
+    {
+      "id": 3,
+      "name": "Moderate"
+    },
+    {
+      "id": 4,
+      "name": "Dense Tomentose"
+    }
+  ],
+  "images": [
+    {
+      "id": 1,
+      "file_name": "NCU1001.jpg",
+      "catalogNumber": "NCU1001",
+      "institutionCode": "NCU",
+      "species": "Taxon alpha",
+      "split": "val",
+      "pixels_per_mm": 11.4,
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "id": 2,
+      "file_name": "NCU1002.jpg",
+      "catalogNumber": "NCU1002",
+      "institutionCode": "NCU",
+      "species": "Taxon beta",
+      "split": "val",
+      "pixels_per_mm": 11.75,
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "id": 3,
+      "file_name": "NCU1003.jpg",
+      "catalogNumber": "NCU1003",
+      "institutionCode": "NCU",
+      "species": "Taxon gamma",
+      "split": "train",
+      "pixels_per_mm": 12.1,
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "id": 4,
+      "file_name": "NCU1004.jpg",
+      "catalogNumber": "NCU1004",
+      "institutionCode": "NCU",
+      "species": "Taxon alpha",
+      "split": "train",
+      "pixels_per_mm": 12.45,
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "id": 5,
+      "file_name": "NY1005.jpg",
+      "catalogNumber": "NY1005",
+      "institutionCode": "NY",
+      "species": "Taxon beta",
+      "split": "train",
+      "pixels_per_mm": 11.4,
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "id": 6,
+      "file_name": "NY1006.jpg",
+      "catalogNumber": "NY1006",
+      "institutionCode": "NY",
+      "species": "Taxon gamma",
+      "split": "train",
+      "pixels_per_mm": 11.75,
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "id": 7,
+      "file_name": "NY1007.jpg",
+      "catalogNumber": "NY1007",
+      "institutionCode": "NY",
+      "species": "Taxon alpha",
+      "split": "train",
+      "pixels_per_mm": 12.1,
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "id": 8,
+      "file_name": "NY1008.jpg",
+      "catalogNumber": "NY1008",
+      "institutionCode": "NY",
+      "species": "Taxon beta",
+      "split": "train",
+      "pixels_per_mm": 12.45,
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "id": 9,
+      "file_name": "MEL1009.jpg",
+      "catalogNumber": "MEL1009",
+      "institutionCode": "MEL",
+      "species": "Taxon gamma",
+      "split": "train",
+      "pixels_per_mm": 11.4,
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "id": 10,
+      "file_name": "MEL1010.jpg",
+      "catalogNumber": "MEL1010",
+      "institutionCode": "MEL",
+      "species": "Taxon alpha",
+      "split": "train",
+      "pixels_per_mm": 11.75,
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "id": 11,
+      "file_name": "MEL1011.jpg",
+      "catalogNumber": "MEL1011",
+      "institutionCode": "MEL",
+      "species": "Taxon beta",
+      "split": "val",
+      "pixels_per_mm": 12.1,
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "id": 12,
+      "file_name": "MEL1012.jpg",
+      "catalogNumber": "MEL1012",
+      "institutionCode": "MEL",
+      "species": "Taxon gamma",
+      "split": "val",
+      "pixels_per_mm": 12.45,
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "id": 13,
+      "file_name": "K1013.jpg",
+      "catalogNumber": "K1013",
+      "institutionCode": "K",
+      "species": "Taxon alpha",
+      "split": "train",
+      "pixels_per_mm": 11.4,
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "id": 14,
+      "file_name": "K1014.jpg",
+      "catalogNumber": "K1014",
+      "institutionCode": "K",
+      "species": "Taxon beta",
+      "split": "train",
+      "pixels_per_mm": 11.75,
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "id": 15,
+      "file_name": "K1015.jpg",
+      "catalogNumber": "K1015",
+      "institutionCode": "K",
+      "species": "Taxon gamma",
+      "split": "train",
+      "pixels_per_mm": 12.1,
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "id": 16,
+      "file_name": "K1016.jpg",
+      "catalogNumber": "K1016",
+      "institutionCode": "K",
+      "species": "Taxon alpha",
+      "split": "train",
+      "pixels_per_mm": 12.45,
+      "width": 1024,
+      "height": 1024
+    },
+    {
+      "id": 17,
+      "file_name": "298080.jpg",
+      "catalogNumber": "298080",
+      "institutionCode": "UF",
+      "species": "Asplenium platyneuron",
+      "split": "train",
+      "pixels_per_mm": 24.0,
+      "width": 1024,
+      "height": 1024
+    }
+  ],
+  "annotations": []
+}

@@ -1,0 +1,5 @@
+path: /home/brandon/Plantmatics-v2/exports/tier2_vision_datasets/custom_indusium_margin_ciliation_vtrain_97a6dd0e89
+train: images/train
+val: images/val
+nc: 4
+names: ["Glabrous", "Sparse", "Moderate", "Dense Tomentose"]
