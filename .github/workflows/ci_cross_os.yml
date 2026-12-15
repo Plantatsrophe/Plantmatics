@@ -20,7 +20,7 @@ jobs:
         include:
           - os: ubuntu-24.04
             platform: linux-x86_64
-          - os: macos-14
+          - os: macos-15
             platform: macos-arm64
           - os: windows-latest
             platform: windows-x86_64
@@ -39,6 +39,14 @@ jobs:
         shell: bash
         run: |
           pixi run python -m unittest tests/integration/test_phase5_packaging_and_installers.py tests/integration/test_phase5_updater_and_release_push.py -v
+
+      - name: Install required GitHub R packages (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          pixi run Rscript -e 'options(repos=c(CRAN="https://cloud.r-project.org")); if (!requireNamespace("Momocs", quietly=TRUE)) remotes::install_github("MomX/Momocs", upgrade="never", build_vignettes=FALSE)'
 
       - name: Run cross-OS fast audit (Linux)
         if: runner.os == 'Linux'

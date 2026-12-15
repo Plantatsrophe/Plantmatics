@@ -57,7 +57,7 @@ jobs:
           case "$FLAVOR_CHOICE" in
             both)
               FLAVORS='["core","offline"]'
-              SMOKE='[{"os":"windows-latest","platform":"windows-x86_64","flavor":"core"},{"os":"macos-14","platform":"macos-arm64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"offline"}]'
+              SMOKE='[{"os":"windows-latest","platform":"windows-x86_64","flavor":"core"},{"os":"macos-15","platform":"macos-arm64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"offline"}]'
               ;;
             offline)
               FLAVORS='["offline"]'
@@ -65,7 +65,7 @@ jobs:
               ;;
             *)
               FLAVORS='["core"]'
-              SMOKE='[{"os":"windows-latest","platform":"windows-x86_64","flavor":"core"},{"os":"macos-14","platform":"macos-arm64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"core"}]'
+              SMOKE='[{"os":"windows-latest","platform":"windows-x86_64","flavor":"core"},{"os":"macos-15","platform":"macos-arm64","flavor":"core"},{"os":"ubuntu-24.04","platform":"linux-x86_64","flavor":"core"}]'
               ;;
           esac
           echo "version=$VER" >> "$GITHUB_OUTPUT"
@@ -84,7 +84,7 @@ jobs:
           - os: windows-latest
             platform: windows-x86_64
             tauri_targets: nsis,msi
-          - os: macos-14
+          - os: macos-15
             platform: macos-arm64
             tauri_targets: dmg
           - os: macos-15-intel
@@ -114,6 +114,13 @@ jobs:
         shell: bash
         run: |
           pixi run Rscript -e 'if (!requireNamespace("terra", quietly=TRUE)) install.packages("terra", repos="https://cloud.r-project.org", type="binary")'
+
+      - name: Pre-install required Momocs R morphometrics package into embedded runtime
+        shell: bash
+        env:
+          GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          pixi run Rscript -e 'options(repos=c(CRAN="https://cloud.r-project.org")); if (!requireNamespace("Momocs", quietly=TRUE)) remotes::install_github("MomX/Momocs", upgrade="never", build_vignettes=FALSE)'
 
       - uses: actions/setup-node@v4
         with:
@@ -158,6 +165,14 @@ jobs:
             -p .pixi/envs/default \
             -o dist/runtime/runtime-env.tar.gz \
             --ignore-missing-files \
+            --compress-level 6 \
+            --exclude '*.a' \
+            --exclude '*.pyc' \
+            --exclude '*.pyo' \
+            --exclude 'share/doc/*' \
+            --exclude 'share/man/*' \
+            --exclude 'share/gtk-doc/*' \
+            --exclude 'lib/R/doc/*' \
             --n-threads -1
           ls -lh dist/runtime/runtime-env.tar.gz
 
@@ -235,7 +250,13 @@ jobs:
             dist/installers/SHA256SUMS-*.txt
             dist/installers/latest-*.json
             dist/installers/packaging_receipt-*.json
-            gui/src-tauri/target/release/bundle/**
+            gui/src-tauri/target/release/bundle/nsis/*.exe
+            gui/src-tauri/target/release/bundle/msi/*.msi
+            gui/src-tauri/target/release/bundle/dmg/*.dmg
+            gui/src-tauri/target/release/bundle/deb/*.deb
+            gui/src-tauri/target/release/bundle/rpm/*.rpm
+            gui/src-tauri/target/release/bundle/appimage/*.AppImage
+            gui/src-tauri/target/release/bundle/**/*.sig
 
   cold-boot-clean-vm-smoke:
     name: Clean-VM Cold-Boot Smoke (${{ matrix.os }} / ${{ matrix.flavor }})
