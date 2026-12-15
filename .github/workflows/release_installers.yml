@@ -270,7 +270,15 @@ jobs:
           cp -R "$APP_PATH" "$DMG_STAGE/"
           ln -s /Applications "$DMG_STAGE/Applications"
           DMG_OUT="$DMG_DIR/${APP_NAME}_${REL_VER}_${ARCH_TAG}.dmg"
-          hdiutil create -volname "$APP_NAME" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_OUT"
+          for attempt in 1 2 3 4 5; do
+            if hdiutil create -volname "$APP_NAME" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_OUT"; then
+              break
+            fi
+            echo "hdiutil create attempt $attempt failed (transient Resource busy); retrying in 5s..."
+            rm -f "$DMG_OUT"
+            sleep 5
+          done
+          test -f "$DMG_OUT"
           rm -rf "$DMG_STAGE"
           ls -lh "$DMG_OUT"
 
