@@ -86,10 +86,10 @@ jobs:
             tauri_targets: nsis,msi
           - os: macos-15
             platform: macos-arm64
-            tauri_targets: dmg
+            tauri_targets: app
           - os: macos-15-intel
             platform: macos-x86_64
-            tauri_targets: dmg
+            tauri_targets: app
           - os: ubuntu-24.04
             platform: linux-x86_64
             tauri_targets: deb,appimage,rpm
@@ -239,6 +239,29 @@ jobs:
         with:
           projectPath: gui
           args: --bundles ${{ steps.bundles.outputs.targets }} --config ../dist/installers/plantmatics-${{ needs.plan-matrix.outputs.version }}-${{ matrix.target.platform }}-${{ matrix.flavor }}/tauri.flavor.${{ matrix.flavor }}.conf.json
+
+      - name: Package macOS .dmg disk image (drag-to-Applications)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          REL_VER: ${{ needs.plan-matrix.outputs.version }}
+          PLAT: ${{ matrix.target.platform }}
+        run: |
+          APP_PATH="$(find gui/src-tauri/target/release/bundle/macos -maxdepth 1 -name '*.app' -print -quit)"
+          test -n "$APP_PATH"
+          APP_NAME="$(basename "$APP_PATH" .app)"
+          ARCH_TAG="aarch64"
+          if [ "$PLAT" = "macos-x86_64" ]; then ARCH_TAG="x86_64"; fi
+          DMG_DIR="gui/src-tauri/target/release/bundle/dmg"
+          DMG_STAGE="$DMG_DIR/.dmg_stage"
+          rm -rf "$DMG_STAGE"
+          mkdir -p "$DMG_STAGE"
+          cp -R "$APP_PATH" "$DMG_STAGE/"
+          ln -s /Applications "$DMG_STAGE/Applications"
+          DMG_OUT="$DMG_DIR/${APP_NAME}_${REL_VER}_${ARCH_TAG}.dmg"
+          hdiutil create -volname "$APP_NAME" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_OUT"
+          rm -rf "$DMG_STAGE"
+          ls -lh "$DMG_OUT"
 
       - name: Upload built installer artifacts for smoke verification and release publishing
         uses: actions/upload-artifact@v4

@@ -193,7 +193,17 @@ def build_tauri_flavor_override(
         resources[runtime_bundle_rel] = "runtime_bundle.tar.gz"
     if is_offline and offline_resources_rel:
         resources[offline_resources_rel] = "offline_assets"
-    mac_signing_id = str(os.environ.get("APPLE_SIGNING_IDENTITY", "")).strip() or "-"
+    mac_signing_id_env = str(os.environ.get("APPLE_SIGNING_IDENTITY", "")).strip()
+    has_apple_signing = bool(mac_signing_id_env)
+    mac_cfg: Dict[str, Any] = {
+        "hardenedRuntime": has_apple_signing,
+        "minimumSystemVersion": "14.0",
+        "signingIdentity": mac_signing_id_env or "-",
+    }
+    if has_apple_signing:
+        mac_cfg["entitlements"] = "../../packaging/macos/entitlements.plist"
+    else:
+        mac_cfg["entitlements"] = None
     return {
         "$schema": "https://schema.tauri.app/config/2",
         "productName": "Plantmatics Studio Offline" if is_offline else "Plantmatics Studio",
@@ -206,12 +216,7 @@ def build_tauri_flavor_override(
                 "timestampUrl": "http://timestamp.digicert.com",
                 "digestAlgorithm": "sha256",
             },
-            "macOS": {
-                "hardenedRuntime": True,
-                "minimumSystemVersion": "14.0",
-                "entitlements": "../../packaging/macos/entitlements.plist",
-                "signingIdentity": mac_signing_id,
-            },
+            "macOS": mac_cfg,
         },
         "plugins": {
             "updater": {
