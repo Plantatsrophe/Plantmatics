@@ -33,6 +33,7 @@ export interface DownloadAsset {
   status: "available" | "downloading" | "verifying" | "paused" | "installed";
   sha256_verified: boolean;
   core_required?: boolean;
+  enabled?: boolean;
   error_message?: string;
 }
 
@@ -40,6 +41,7 @@ export interface InstallStatusResponse {
   default_profile: "full" | "custom" | "core";
   app_flavor?: "core" | "offline";
   airgapped_mode?: boolean;
+  auto_download_models?: boolean;
   setup_completed: boolean;
   all_installed: boolean;
   installed_count: number;

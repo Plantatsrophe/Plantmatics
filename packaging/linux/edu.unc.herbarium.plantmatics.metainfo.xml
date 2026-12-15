@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>edu.unc.herbarium.plantmatics</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Plantmatics Studio</name>
+  <summary>Integrative vascular-plant morphometrics, ecology, phylogenomics, and monograph studio</summary>
+  <description>
+    <p>
+      Plantmatics Studio is an integrative vascular-plant systematics desktop application
+      uniting whole-sheet and dissecting-scope computer vision morphometrics, edaphic and
+      climatic niche modeling, phylogenomics, vouchered curation, and publication-ready
+      monograph export.
+    </p>
+    <p>
+      Ships with a self-contained embedded Python 3.12, R 4.5, GDAL, Momocs, and terra
+      scientific runtime plus on-demand SHA-256 verified ONNX vision models.
+    </p>
+  </description>
+  <launchable type="desktop-id">Plantmatics Studio.desktop</launchable>
+  <url type="homepage">https://github.com/Plantatsrophe/Plantmatics</url>
+  <url type="bugtracker">https://github.com/Plantatsrophe/Plantmatics/issues</url>
+  <developer id="edu.unc.herbarium">
+    <name>Brandon Fuller, UNC-Chapel Hill Herbarium (NCU)</name>
+  </developer>
+  <categories>
+    <category>Science</category>
+    <category>Education</category>
+  </categories>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="1.0.2" date="2026-12-15">
+      <description>
+        <p>Auto-downloading first-launch vision models, per-model enable/disable toggles, startup update notifications with self-applying app updates, and Linux AppStream integration.</p>
+      </description>
+    </release>
+  </releases>
+</component>

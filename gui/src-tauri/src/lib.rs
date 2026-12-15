@@ -1,6 +1,8 @@
 mod embedded_runtime;
 
-use embedded_runtime::{apply_runtime_env, prepare_bundled_archives, runtime_python_path};
+use embedded_runtime::{
+    apply_runtime_env, prepare_bundled_archives, resolve_or_apply_app_override, runtime_python_path,
+};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::net::TcpStream;
@@ -65,6 +67,17 @@ fn set_remote_ssh_backend(
     };
     *guard = updated.clone();
     Ok(updated)
+}
+
+#[tauri::command]
+fn restart_application(app: tauri::AppHandle, state: State<'_, BackendState>) {
+    if let Ok(mut guard) = state.sidecar.lock() {
+        if let Some(mut proc_h) = guard.take() {
+            let _ = proc_h.kill();
+            let _ = proc_h.wait();
+        }
+    }
+    app.restart();
 }
 
 fn find_dev_workspace_root() -> Option<PathBuf> {
@@ -285,6 +298,14 @@ pub fn run() {
                                     return;
                                 }
                             }
+                            if let Ok(Some(override_app)) = resolve_or_apply_app_override(d_dir, &app_version, &|msg| {
+                                update_phase(msg, None);
+                            }) {
+                                let cand_main = override_app.join("main.py");
+                                if cand_main.is_file() {
+                                    eff_main = cand_main.to_string_lossy().to_string();
+                                }
+                            }
                         }
                     }
 
@@ -327,7 +348,12 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_backend_config, set_window_theme, set_remote_ssh_backend])
+        .invoke_handler(tauri::generate_handler![
+            get_backend_config,
+            set_window_theme,
+            set_remote_ssh_backend,
+            restart_application
+        ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {
                 if let Some(state) = window.try_state::<BackendState>() {

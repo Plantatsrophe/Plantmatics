@@ -65,7 +65,7 @@ interface SettingsModalProps {
   onOpenInstallWizard: () => void;
   onConnectionTested: (ok: boolean) => void;
   onComputeSaved?: () => void;
-  onToast: (msg: string) => void;
+  onToast: (msg: string, kind?: "success" | "error" | "info") => void;
 }
 
 const EVO_MODES = [

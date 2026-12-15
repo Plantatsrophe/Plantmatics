@@ -1,6 +1,6 @@
-import { DownloadCloud, Search, Settings } from "lucide-react";
+import { ArrowDownCircle, DownloadCloud, Search, Settings } from "lucide-react";
 import { tr } from "../i18n/translations";
-import type { DownloadAsset, LocaleCode, PipelineProgressState, WorkspaceId } from "../types/plantmatics";
+import type { AppUpdateStatus, DownloadAsset, LocaleCode, PipelineProgressState, WorkspaceId } from "../types/plantmatics";
 
 interface TopCommandBarProps {
   workspace: WorkspaceId;
@@ -11,11 +11,13 @@ interface TopCommandBarProps {
   activeStudyName?: string;
   backendHealthy: boolean;
   updateAvailable: boolean;
+  updateStatus?: AppUpdateStatus | null;
   downloads: DownloadAsset[];
   pipelineProgress: PipelineProgressState;
   onOpenPalette: () => void;
   onOpenDownloads: () => void;
   onOpenSettings: () => void;
+  onOpenUpdates?: () => void;
 }
 
 export function TopCommandBar(props: TopCommandBarProps) {
@@ -83,6 +85,21 @@ export function TopCommandBar(props: TopCommandBarProps) {
       </button>
 
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        {(props.updateAvailable || props.updateStatus?.state === "ready_to_restart") && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            data-testid="update-available-pill"
+            aria-label={`Plantmatics update v${props.updateStatus?.latest_version || ""} available`}
+            onClick={props.onOpenUpdates || props.onOpenSettings}
+            style={{ padding: "5px 11px", gap: 6, fontSize: 12 }}
+          >
+            <ArrowDownCircle size={14} />
+            {props.updateStatus?.pending_restart
+              ? `Restart for v${props.updateStatus.latest_version}`
+              : `Update v${props.updateStatus?.latest_version || ""}`}
+          </button>
+        )}
         <button
           type="button"
           className="btn"

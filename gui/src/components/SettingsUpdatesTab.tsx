@@ -6,7 +6,7 @@ import type { AppUpdateStatus } from "../types/plantmatics";
 interface SettingsUpdatesTabProps {
   status: AppUpdateStatus | null;
   onStatusChange: (next: AppUpdateStatus) => void;
-  onToast: (msg: string) => void;
+  onToast: (msg: string, kind?: "success" | "error" | "info") => void;
 }
 
 export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
@@ -76,7 +76,7 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
     try {
       const next = await apiClient.downloadAppUpdate();
       props.onStatusChange(next);
-      props.onToast(`Downloading Plantmatics v${next.latest_version}...`);
+      props.onToast(`Downloading Plantmatics v${next.latest_version}...`, "info");
     } catch (err) {
       const em = err instanceof Error ? err.message : String(err);
       setFeedErr(em);
@@ -94,6 +94,19 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
       const em = err instanceof Error ? err.message : String(err);
       setFeedErr(em);
       props.onToast(`Failed to stage update: ${em}`);
+    }
+  }
+
+  async function handleRestartApp() {
+    const t = (window as unknown as { __TAURI_INTERNALS__?: { invoke?: (c: string, a?: Record<string, unknown>) => Promise<unknown> } }).__TAURI_INTERNALS__;
+    if (t?.invoke) {
+      try {
+        await t.invoke("restart_application");
+      } catch (err) {
+        props.onToast(`Please close and reopen Plantmatics to complete the update: ${err instanceof Error ? err.message : String(err)}`, "info");
+      }
+    } else {
+      props.onToast("Please restart Plantmatics to apply the verified update.", "info");
     }
   }
 
@@ -246,9 +259,19 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
             )}
 
             {st.pending_restart && (
-              <span className="status-badge pass" data-testid="updates-pending-restart-banner">
-                <CheckCircle2 size={13} /> Verified v{st.latest_version} staged and ready to apply on next restart
-              </span>
+              <>
+                <span className="status-badge pass" data-testid="updates-pending-restart-banner">
+                  <CheckCircle2 size={13} /> Verified v{st.latest_version} staged and ready to apply on next restart
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  data-testid="updates-restart-now-btn"
+                  onClick={() => void handleRestartApp()}
+                >
+                  <RotateCcw size={14} /> Restart Now
+                </button>
+              </>
             )}
 
             {st.sha256_verified && (

@@ -343,9 +343,9 @@ export function App() {
         <TopCommandBar
           workspace={workspace} locale={locale} activeGenus={activeGenus} activeBauplan={activeBauplanId}
           isLiveStudy={isLiveStudy} activeStudyName={activeStudy?.name} backendHealthy={backendHealthy}
-          updateAvailable={Boolean(install.updateStatus?.update_available)} downloads={install.downloads}
+          updateAvailable={Boolean(install.updateStatus?.update_available)} updateStatus={install.updateStatus} downloads={install.downloads}
           pipelineProgress={runner.pipelineProgress} onOpenPalette={() => setModals((m) => ({ ...m, palette: true }))}
-          onOpenDownloads={() => setModals((m) => ({ ...m, downloads: true }))} onOpenSettings={() => openSettingsAt("appearance")}
+          onOpenDownloads={() => setModals((m) => ({ ...m, downloads: true }))} onOpenSettings={() => openSettingsAt("appearance")} onOpenUpdates={() => openSettingsAt("updates")}
         />
 
         <CoachMarkOverlay
@@ -478,7 +478,7 @@ export function App() {
         close={(k) => (k === "wizard" ? install.setWizardOpen(false) : setModals((m) => ({ ...m, [k]: false })))}
         onOpenWizard={() => install.setWizardOpen(true)} onChangeCustomAlpha={setCustomAlpha} onChangeBenchCsv={setBenchCsv}
         onUpdateStatusChange={install.setUpdateStatus} onConnectionTested={setBackendHealthy} onCreateStudy={handleCreateStudy} onUpdateProjectScope={handleUpdateProjectScope}
-        onUndoLast={() => void handleUndoLast()} onStartDownload={startDownloadAsset} onPauseDownload={install.pauseDownloadAsset}
+        onUndoLast={() => void handleUndoLast()} onStartDownload={startDownloadAsset} onPauseDownload={install.pauseDownloadAsset} onToggleAssetEnabled={install.toggleAssetEnabled}
         onPauseJob={runner.pauseActiveJob} onResumeJob={runner.resumeActiveJob} onComputeSaved={() => setComputeRev((c) => c + 1)}
         onStartInstallBatch={install.startInstallBatch} onFinishInstallWizard={install.finishInstallWizard} onToast={showToast}
       />

@@ -255,7 +255,7 @@ test.describe.serial("Plantmatics App-Store Studio E2E", () => {
       await page.getByTestId("open-settings-btn").click();
       await page.getByTestId("settings-tab-updates").click();
       await expect(page.getByTestId("settings-updates-pane")).toBeVisible();
-      await expect(page.getByTestId("updates-current-version")).toContainText("v1.0.0");
+      await expect(page.getByTestId("updates-current-version")).toContainText(/v\d+\.\d+\.\d+/);
 
       // Toggle release channel & macOS switches cleanly
       await page.getByTestId("updates-channel-beta").click();
@@ -272,6 +272,7 @@ test.describe.serial("Plantmatics App-Store Studio E2E", () => {
       await expect(page.getByTestId("updates-available-card")).toBeVisible();
       await expect(page.getByTestId("updates-available-card")).toContainText("Plantmatics v1.1.0 Available");
       await expect(page.getByTestId("settings-update-dot")).toBeVisible();
+      await expect(page.getByTestId("update-available-pill")).toBeVisible();
 
       await page.getByTestId("updates-download-btn").click();
       await expect(page.getByTestId("updates-apply-btn")).toBeVisible({ timeout: 10_000 });

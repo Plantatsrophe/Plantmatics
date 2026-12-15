@@ -10,6 +10,8 @@ export function useInstallManager(showToast: (msg: string, undoableOrKind?: bool
   const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
   const seenErrorsRef = useRef<Record<string, string>>({});
+  const autoStartedModelsRef = useRef(false);
+  const autoCheckedUpdateRef = useRef(false);
 
   const refreshInstallStatus = useCallback(async (checkFirstLaunch = false) => {
     const [status, upd] = await Promise.all([
@@ -23,10 +25,50 @@ export function useInstallManager(showToast: (msg: string, undoableOrKind?: bool
         typeof window !== "undefined" && window.localStorage.getItem(WIZARD_DONE_KEY) === "1";
       if (!status.setup_completed && !doneLocally) {
         setWizardOpen(true);
+        if (
+          status.auto_download_models &&
+          !status.all_installed &&
+          !status.airgapped_mode &&
+          status.active_downloads === 0 &&
+          !autoStartedModelsRef.current
+        ) {
+          autoStartedModelsRef.current = true;
+          void apiClient
+            .startInstallBatch({ profile: "full" })
+            .then((next) => {
+              setInstallStatus(next);
+              showToast("Downloading Vision Models automatically...", "info");
+            })
+            .catch(() => undefined);
+        }
+      }
+      if (
+        status.auto_download_models &&
+        upd &&
+        upd.auto_check &&
+        !upd.airgapped_mode &&
+        upd.state === "idle" &&
+        !autoCheckedUpdateRef.current
+      ) {
+        autoCheckedUpdateRef.current = true;
+        window.setTimeout(() => {
+          void apiClient
+            .checkForUpdates()
+            .then((checked) => {
+              setUpdateStatus(checked);
+              if (checked.update_available && checked.latest_version) {
+                showToast(
+                  `Plantmatics v${checked.latest_version} is available — click Update in the top bar or open Settings → Updates.`,
+                  "info",
+                );
+              }
+            })
+            .catch(() => undefined);
+        }, 2500);
       }
     }
     return status;
-  }, []);
+  }, [showToast]);
 
   const assets: DownloadAsset[] = installStatus?.assets || [];
   const isBusy =
@@ -112,6 +154,19 @@ export function useInstallManager(showToast: (msg: string, undoableOrKind?: bool
     }
   }, [showToast]);
 
+  const toggleAssetEnabled = useCallback(
+    async (assetId: string, enabled: boolean) => {
+      try {
+        const next = await apiClient.setAssetEnabled(assetId, enabled);
+        setInstallStatus(next);
+        showToast(`${enabled ? "Enabled" : "Disabled"} model for analysis.`, "info");
+      } catch (err) {
+        showToast(`Failed to update model toggle: ${err instanceof Error ? err.message : String(err)}`, "error");
+      }
+    },
+    [showToast],
+  );
+
   return {
     installStatus,
     updateStatus,
@@ -124,5 +179,6 @@ export function useInstallManager(showToast: (msg: string, undoableOrKind?: bool
     pauseDownloadAsset,
     startInstallBatch,
     finishInstallWizard,
+    toggleAssetEnabled,
   };
 }

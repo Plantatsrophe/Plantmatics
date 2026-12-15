@@ -19,6 +19,7 @@ from plantmatics.gui_backend.install_manager import (
     get_regional_packs,
     mark_setup_completed,
     pause_single_download,
+    set_asset_enabled,
     start_install_batch,
     start_single_download,
 )
@@ -82,6 +83,11 @@ class InstallBatchRequest(BaseModel):
     asset_ids: Optional[List[str]] = None
 
 
+class AssetToggleRequest(BaseModel):
+    asset_id: str
+    enabled: bool
+
+
 @router.get("/install/status")
 def api_install_status() -> Dict[str, Any]:
     return get_install_status()
@@ -103,6 +109,14 @@ def api_install_start_batch(body: InstallBatchRequest) -> Dict[str, Any]:
 @router.post("/install/complete")
 def api_install_complete() -> Dict[str, Any]:
     return mark_setup_completed(True)
+
+
+@router.post("/install/toggle")
+def api_install_toggle_asset(body: AssetToggleRequest) -> Dict[str, Any]:
+    try:
+        return set_asset_enabled(body.asset_id, body.enabled)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.get("/downloads")

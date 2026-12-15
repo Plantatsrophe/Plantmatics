@@ -551,4 +551,5 @@ jobs:
           files: release_out/*
           body_path: release_notes.md
           prerelease: ${{ contains(github.ref_name, '-') }}
+          make_latest: ${{ contains(github.ref_name, '-') && 'false' || 'true' }}
           generate_release_notes: true

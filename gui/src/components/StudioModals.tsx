@@ -67,6 +67,7 @@ interface StudioModalsProps {
   onUndoLast: () => void;
   onStartDownload: (payload: { asset_id: string; title: string; category: string; total_mb: number }) => Promise<void>;
   onPauseDownload: (assetId: string) => Promise<void>;
+  onToggleAssetEnabled?: (assetId: string, enabled: boolean) => Promise<void>;
   onPauseJob?: () => Promise<void>;
   onResumeJob?: () => Promise<void>;
   onComputeSaved?: () => void;
@@ -172,6 +173,7 @@ export function StudioModals(p: StudioModalsProps) {
         pipelineProgress={p.pipelineProgress}
         onStartDownload={p.onStartDownload}
         onPauseDownload={p.onPauseDownload}
+        onToggleAssetEnabled={p.onToggleAssetEnabled}
         onPauseJob={p.onPauseJob}
         onResumeJob={p.onResumeJob}
         onOpenInstallWizard={p.onOpenWizard}

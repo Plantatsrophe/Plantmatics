@@ -1,5 +1,8 @@
 use flate2::read::GzDecoder;
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use std::fs::{self, File};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use tar::Archive;
@@ -229,7 +232,215 @@ pub fn prepare_bundled_archives(
             .map_err(|e| format!("Failed to write runtime ready stamp: {e}"))?;
     }
 
+    prune_superseded_runtimes(data_dir, app_version);
+
     let rt_dir = if has_rt { Some(target_root.join("runtime")) } else { None };
     let app_dir = if has_app { Some(target_root.join("app")) } else { None };
     Ok(Some((rt_dir, app_dir)))
+}
+
+fn parse_semver_tuple(raw: &str) -> (u64, u64, u64) {
+    let core = raw.trim().trim_start_matches(['v', 'V']).split('-').next().unwrap_or("");
+    let mut parts = core.split('.');
+    let major = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    let minor = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    let patch = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    (major, minor, patch)
+}
+
+fn compute_sha256_hex(path: &Path) -> Result<String, String> {
+    let mut file = File::open(path).map_err(|e| format!("Failed to open {}: {e}", path.display()))?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 65_536];
+    loop {
+        let n = file.read(&mut buf).map_err(|e| format!("Failed reading {}: {e}", path.display()))?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let digest = hasher.finalize();
+    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+pub fn prune_superseded_runtimes(data_dir: &Path, current_version: &str) {
+    let rt_parent = data_dir.join("rt");
+    let Ok(entries) = fs::read_dir(&rt_parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name == current_version || name == "override_app" || name == "active_app_override.json" {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            let _ = fs::remove_dir_all(&path);
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct PendingUpdateHandoff {
+    to_version: String,
+    staged_installer_path: String,
+    sha256: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ActiveAppOverride {
+    version: String,
+}
+
+fn find_extracted_app_dir(extract_root: &Path) -> Option<PathBuf> {
+    if extract_root.join("main.py").is_file() {
+        return Some(extract_root.to_path_buf());
+    }
+    if extract_root.join("app").join("main.py").is_file() {
+        return Some(extract_root.join("app"));
+    }
+    if let Ok(entries) = fs::read_dir(extract_root) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                if p.join("app").join("main.py").is_file() {
+                    return Some(p.join("app"));
+                }
+                if p.join("main.py").is_file() {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn resolve_or_apply_app_override(
+    data_dir: &Path,
+    base_version: &str,
+    on_phase: &dyn Fn(&str),
+) -> Result<Option<PathBuf>, String> {
+    let rt_parent = data_dir.join("rt");
+    let override_base = rt_parent.join("override_app");
+    let active_json = rt_parent.join("active_app_override.json");
+    let handoff_path = data_dir.join("updates").join("pending_update_apply.json");
+
+    if handoff_path.is_file() {
+        if let Ok(raw) = fs::read_to_string(&handoff_path) {
+            if let Ok(handoff) = serde_json::from_str::<PendingUpdateHandoff>(&raw) {
+                let archive = PathBuf::from(&handoff.staged_installer_path);
+                if archive.is_file() {
+                    on_phase(&format!("Applying verified Plantmatics v{} update...", handoff.to_version));
+                    if let Some(exp) = handoff.sha256.as_deref().filter(|s| !s.trim().is_empty()) {
+                        let actual = compute_sha256_hex(&archive)?;
+                        if actual.to_lowercase() != exp.trim().to_lowercase() {
+                            let _ = fs::remove_file(&handoff_path);
+                            return Err(format!("Staged update SHA-256 mismatch: expected {exp}, got {actual}"));
+                        }
+                    }
+                    let stage_dir = override_base.join(format!("{}.staging", handoff.to_version));
+                    if stage_dir.exists() {
+                        let _ = fs::remove_dir_all(&stage_dir);
+                    }
+                    extract_tar_gz(&archive, &stage_dir)?;
+                    if let Some(app_src) = find_extracted_app_dir(&stage_dir) {
+                        let final_dir = override_base.join(&handoff.to_version);
+                        if final_dir.exists() {
+                            let _ = fs::remove_dir_all(&final_dir);
+                        }
+                        fs::create_dir_all(&override_base)
+                            .map_err(|e| format!("Failed creating override dir: {e}"))?;
+                        fs::rename(&app_src, &final_dir)
+                            .map_err(|e| format!("Failed finalizing updated app bundle: {e}"))?;
+                        let _ = fs::remove_dir_all(&stage_dir);
+                        let _ = fs::write(
+                            &active_json,
+                            format!("{{\"version\":\"{}\"}}\n", handoff.to_version),
+                        );
+                        if let Ok(entries) = fs::read_dir(&override_base) {
+                            for e in entries.flatten() {
+                                if e.file_name().to_string_lossy() != handoff.to_version && e.path().is_dir() {
+                                    let _ = fs::remove_dir_all(e.path());
+                                }
+                            }
+                        }
+                    } else {
+                        let _ = fs::remove_dir_all(&stage_dir);
+                    }
+                }
+            }
+        }
+        let _ = fs::remove_file(&handoff_path);
+    }
+
+    if active_json.is_file() {
+        if let Ok(raw) = fs::read_to_string(&active_json) {
+            if let Ok(active) = serde_json::from_str::<ActiveAppOverride>(&raw) {
+                if parse_semver_tuple(&active.version) > parse_semver_tuple(base_version) {
+                    let cand = override_base.join(&active.version);
+                    if cand.join("main.py").is_file() {
+                        return Ok(Some(cand));
+                    }
+                } else {
+                    let _ = fs::remove_file(&active_json);
+                    let _ = fs::remove_dir_all(&override_base);
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+
+    #[test]
+    fn test_prune_and_staged_update_handoff() {
+        let tmp = std::env::temp_dir().join(format!("pm_rt_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("rt").join("1.0.0")).unwrap();
+        fs::create_dir_all(tmp.join("rt").join("1.0.2")).unwrap();
+        prune_superseded_runtimes(&tmp, "1.0.2");
+        assert!(!tmp.join("rt").join("1.0.0").exists());
+        assert!(tmp.join("rt").join("1.0.2").is_dir());
+
+        let arc_path = tmp.join("updates").join("v1.0.3").join("plantmatics-1.0.3-core.tar.gz");
+        fs::create_dir_all(arc_path.parent().unwrap()).unwrap();
+        {
+            let f = File::create(&arc_path).unwrap();
+            let enc = GzEncoder::new(f, Compression::default());
+            let mut tar = tar::Builder::new(enc);
+            let payload = b"print('v1.0.3')\n";
+            let mut hdr = tar::Header::new_gnu();
+            hdr.set_size(payload.len() as u64);
+            hdr.set_mode(0o644);
+            hdr.set_cksum();
+            tar.append_data(&mut hdr, "plantmatics-1.0.3/app/main.py", &payload[..]).unwrap();
+            tar.finish().unwrap();
+        }
+        let sha = compute_sha256_hex(&arc_path).unwrap();
+        let handoff = tmp.join("updates").join("pending_update_apply.json");
+        fs::write(
+            &handoff,
+            serde_json::json!({
+                "to_version": "1.0.3",
+                "staged_installer_path": arc_path.to_string_lossy(),
+                "sha256": sha,
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let applied = resolve_or_apply_app_override(&tmp, "1.0.2", &|_| {}).unwrap();
+        let app_dir = applied.expect("override app dir");
+        assert!(app_dir.join("main.py").is_file());
+        assert!(!handoff.exists());
+        // Once base binary catches up to 1.0.3, override is cleared automatically
+        let after_upgrade = resolve_or_apply_app_override(&tmp, "1.0.3", &|_| {}).unwrap();
+        assert!(after_upgrade.is_none());
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

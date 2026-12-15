@@ -215,12 +215,18 @@ def resolve_lm3_weights(
         if explicit_resolved.exists():
             return explicit_resolved
 
-    search_roots = [
+    import os as _os
+    search_roots: List[Path] = []
+    for env_key in ("PLANTMATICS_ASSET_DEST_DIR", "PLANTMATICS_WORKSPACE_ROOT"):
+        env_root = str(_os.environ.get(env_key, "")).strip()
+        if env_root:
+            search_roots.extend([Path(env_root) / "models" / "lm3", Path(env_root) / "models"])
+    search_roots.extend([
         root / "models" / "lm3",
         root / "LeafMachine3" / "models",
         root / "LeafMachine3" / "leafmachine3" / "models",
         root / "models",
-    ]
+    ])
     stems_to_check: List[str] = []
     if explicit_resolved is not None:
         exp_stem = explicit_resolved.stem
@@ -240,6 +246,17 @@ def resolve_lm3_weights(
                 cand = base_dir / rel
                 if cand.exists() and cand.is_file():
                     return cand.resolve()
+
+    # Seamless on-demand fetch when an enabled manifest model hasn't finished downloading yet
+    try:
+        from plantmatics.gui_backend.install_manager import ensure_asset_ready_on_demand
+
+        for stem in stems_to_check:
+            fetched = ensure_asset_ready_on_demand(stem)
+            if fetched is not None and fetched.is_file():
+                return fetched.resolve()
+    except Exception:
+        pass
 
     if explicit_resolved is not None:
         return explicit_resolved

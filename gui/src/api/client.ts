@@ -123,6 +123,10 @@ export class PlantmaticsApiClient {
     return this.req("/api/v2/install/complete", { method: "POST", body: "{}" });
   }
 
+  setAssetEnabled(assetId: string, enabled: boolean): Promise<InstallStatusResponse> {
+    return this.req("/api/v2/install/toggle", { method: "POST", body: JSON.stringify({ asset_id: assetId, enabled }) });
+  }
+
   getUpdateStatus(): Promise<AppUpdateStatus> {
     return this.req("/api/v2/updates/status");
   }

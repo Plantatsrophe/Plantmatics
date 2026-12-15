@@ -6,7 +6,7 @@
 
 [workspace]
 name = "plantmatics-runtime"
-version = "1.0.1"
+version = "1.0.2"
 description = "Relocatable cross-OS Python 3.12 + R 4.5 + GDAL + bioinformatics runtime for Plantmatics"
 authors = ["Brandon Fuller <UNC-Chapel Hill Herbarium (NCU)>"]
 channels = ["conda-forge", "bioconda"]

@@ -35,6 +35,12 @@ export function InstallWizardModal(props: InstallWizardModalProps) {
     }
   }, [props.open]);
 
+  useEffect(() => {
+    if (props.open && props.status && props.status.active_downloads > 0 && phase === "choose") {
+      setPhase("installing");
+    }
+  }, [props.open, props.status?.active_downloads, phase]);
+
   const activeTargetIds = useMemo(() => {
     if (profile === "full") return assets.map((a) => a.asset_id);
     if (profile === "core") return assets.filter((a) => a.core_required).map((a) => a.asset_id);

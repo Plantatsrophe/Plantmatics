@@ -398,6 +398,7 @@ def package_installer_bundle(
                 "signature": "",
                 "url": f"https://github.com/Plantatsrophe/Plantmatics/releases/download/v{version}/{archive_path.name}",
                 "sha256": checksums[archive_path.name],
+                "size_mb": round(archive_path.stat().st_size / (1024.0 * 1024.0), 2),
             }
         },
     }

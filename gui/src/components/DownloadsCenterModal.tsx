@@ -10,6 +10,7 @@ interface DownloadsCenterModalProps {
   pipelineProgress: PipelineProgressState;
   onStartDownload: (asset: DownloadAsset) => Promise<void>;
   onPauseDownload: (assetId: string) => Promise<void>;
+  onToggleAssetEnabled?: (assetId: string, enabled: boolean) => Promise<void>;
   onPauseJob?: () => Promise<void>;
   onResumeJob?: () => Promise<void>;
   onOpenInstallWizard: () => void;
@@ -142,9 +143,29 @@ export function DownloadsCenterModal(props: DownloadsCenterModalProps) {
                   </div>
 
                   {asset.status === "installed" ? (
-                    <span className="chip active" data-testid={`download-installed-${asset.asset_id}`}>
-                      <ShieldCheck size={13} color="var(--stream-pass)" /> Installed
-                    </span>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <span className="chip active" data-testid={`download-installed-${asset.asset_id}`}>
+                        <ShieldCheck size={13} color="var(--stream-pass)" /> Installed
+                      </span>
+                      {props.onToggleAssetEnabled && (
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                          <span className="muted" style={{ fontSize: 11 }}>
+                            {asset.enabled === false ? "Off" : "Active"}
+                          </span>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={asset.enabled !== false}
+                            aria-label={`Use ${asset.title} during analysis`}
+                            className="mac-switch"
+                            data-testid={`model-enable-toggle-${asset.asset_id}`}
+                            onClick={() => void props.onToggleAssetEnabled?.(asset.asset_id, asset.enabled === false)}
+                          >
+                            <span className="mac-switch-knob" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   ) : asset.status === "downloading" ? (
                     <button type="button" className="btn" onClick={() => void props.onPauseDownload(asset.asset_id)}>
                       <Pause size={13} /> Pause
