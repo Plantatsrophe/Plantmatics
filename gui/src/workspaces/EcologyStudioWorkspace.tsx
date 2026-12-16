@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Compass, FileSpreadsheet, FolderOpen, Glob
 import { apiClient } from "../api/client";
 import { EcologyAnalysisPicker } from "../components/EcologyAnalysisPicker";
 import { EcologyHygienePanel } from "../components/EcologyHygienePanel";
+import { EcologyRasterMapPanel } from "../components/EcologyRasterMapPanel";
 import { tr } from "../i18n/translations";
 import type { EcologyCatalogResponse, EcologySessionResponse, LocaleCode, WorkspaceId } from "../types/plantmatics";
 
@@ -363,6 +364,8 @@ export function EcologyStudioWorkspace(props: EcologyStudioWorkspaceProps) {
               </div>
             </>
           )}
+
+          <EcologyRasterMapPanel session={session} activeGenus={props.activeGenus} onToast={props.onToast} />
         </div>
       )}
 

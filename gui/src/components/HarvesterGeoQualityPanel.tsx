@@ -1,4 +1,5 @@
 import { ShieldCheck, Sliders } from "lucide-react";
+import { HarvesterBboxMap } from "./HarvesterBboxMap";
 
 interface HarvesterGeoQualityPanelProps {
   countriesText: string;
@@ -66,12 +67,15 @@ export function HarvesterGeoQualityPanel(props: HarvesterGeoQualityPanelProps) {
             <span className="muted" style={{ fontSize: 12 }}>Bounding Box (minLon, minLat, maxLon, maxLat)</span>
             <input
               className="input-ctrl mono-num"
+              data-testid="harvester-bbox-input"
               value={props.bboxText}
               onChange={(e) => props.onChangeBbox(e.target.value)}
               placeholder="e.g. 143,-44,149,-39"
             />
           </label>
         </div>
+
+        <HarvesterBboxMap bboxText={props.bboxText} onChangeBbox={props.onChangeBbox} />
 
         <div className="grid-3" style={{ gap: 12 }}>
           <label style={{ display: "grid", gap: 4 }}>

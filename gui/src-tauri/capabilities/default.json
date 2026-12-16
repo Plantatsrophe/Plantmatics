@@ -1,11 +1,15 @@
 {
   "$schema": "https://schema.tauri.app/config/2/capability",
   "identifier": "default",
-  "description": "Default desktop capabilities for Plantmatics Studio",
+  "description": "Default desktop capabilities for Plantmatics Studio (loopback-only IPC + optional updater)",
   "windows": ["main"],
+  "remote": {
+    "urls": ["http://127.0.0.1:*/*"]
+  },
   "permissions": [
     "core:default",
     "dialog:default",
-    "shell:default"
+    "shell:default",
+    "updater:default"
   ]
 }

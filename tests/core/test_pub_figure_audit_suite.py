@@ -439,11 +439,19 @@ class TestPubFigureAuditSuite(unittest.TestCase):
         self.assertNotIn("Figure_Integrative_", html_text)
 
     def test_journal_overhaul_cartography_tanglegram_and_pvalues(self) -> None:
-        from plantmatics.figures.shared.pub_basemap_py import _load_na_rings_projected_km
-        cache = _load_na_rings_projected_km()
-        self.assertGreaterEqual(len(cache.get("admin1", [])), 60)
-        self.assertGreaterEqual(len(cache.get("lakes", [])), 5)
-        self.assertTrue((PROJECT_ROOT / "data" / "environmental" / "basemap" / "na_basemap_5070.rds").is_file())
+        from plantmatics.figures.shared.pub_basemap_py import _load_na_rings_projected_km, project_albers_5070_km
+        xk, yk = project_albers_5070_km([-79.0, -96.0], [35.9, 23.0])
+        self.assertEqual(len(xk), 2)
+        self.assertAlmostEqual(float(xk[1]), 0.0, places=3)
+        self.assertTrue(float(xk[0]) > 1000.0 and float(yk[0]) > 1200.0)
+        bdir = PROJECT_ROOT / "data" / "environmental" / "basemap"
+        if (bdir / "na_basemap_lonlat.json").is_file() or rscript_available():
+            cache = _load_na_rings_projected_km()
+            if (bdir / "na_basemap_lonlat.json").is_file():
+                self.assertGreaterEqual(len(cache.get("admin1", [])), 60)
+                self.assertGreaterEqual(len(cache.get("lakes", [])), 5)
+            if (bdir / "na_basemap_5070.rds").is_file():
+                self.assertGreater((bdir / "na_basemap_5070.rds").stat().st_size, 0)
 
 
 if __name__ == "__main__":

@@ -155,9 +155,11 @@ jobs:
             xdg-utils \
             libfuse2t64
 
-      - name: Install GUI frontend npm dependencies
+      - name: Install GUI frontend npm dependencies and build production SPA (for full-app hot-swap updates)
         working-directory: gui
-        run: npm ci
+        run: |
+          npm ci
+          npm run build
 
       - name: Pack relocatable Python 3.12 + R 4.5 + GDAL runtime archive
         shell: bash
@@ -239,8 +241,10 @@ jobs:
           _WINDOWS_CERTIFICATE: ${{ secrets.WIN_CSC_LINK }}
           _WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         run: |
-          if [ -n "$_TAURI_SIGNING_PRIVATE_KEY" ]; then export TAURI_SIGNING_PRIVATE_KEY="$_TAURI_SIGNING_PRIVATE_KEY"; fi
-          if [ -n "$_TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ]; then export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$_TAURI_SIGNING_PRIVATE_KEY_PASSWORD"; fi
+          if [ -n "$_TAURI_SIGNING_PRIVATE_KEY" ]; then
+            export TAURI_SIGNING_PRIVATE_KEY="$_TAURI_SIGNING_PRIVATE_KEY"
+            export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$_TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
+          fi
           if [ -n "$_APPLE_CERTIFICATE" ]; then export APPLE_CERTIFICATE="$_APPLE_CERTIFICATE"; fi
           if [ -n "$_APPLE_CERTIFICATE_PASSWORD" ]; then export APPLE_CERTIFICATE_PASSWORD="$_APPLE_CERTIFICATE_PASSWORD"; fi
           if [ -n "$_APPLE_SIGNING_IDENTITY" ]; then export APPLE_SIGNING_IDENTITY="$_APPLE_SIGNING_IDENTITY"; fi
@@ -283,6 +287,14 @@ jobs:
           test -f "$DMG_OUT"
           rm -rf "$DMG_STAGE"
           ls -lh "$DMG_OUT"
+          # Tag Tauri updater .app.tar.gz (+ .sig) with version & arch so ARM64 and Intel don't collide in release_out
+          MAC_UPD="gui/src-tauri/target/release/bundle/macos/${APP_NAME}.app.tar.gz"
+          if [ -f "$MAC_UPD" ]; then
+            mv "$MAC_UPD" "gui/src-tauri/target/release/bundle/macos/${APP_NAME}_${REL_VER}_${ARCH_TAG}.app.tar.gz"
+          fi
+          if [ -f "${MAC_UPD}.sig" ]; then
+            mv "${MAC_UPD}.sig" "gui/src-tauri/target/release/bundle/macos/${APP_NAME}_${REL_VER}_${ARCH_TAG}.app.tar.gz.sig"
+          fi
 
       - name: Upload built installer artifacts for smoke verification and release publishing
         uses: actions/upload-artifact@v4
@@ -297,6 +309,7 @@ jobs:
             gui/src-tauri/target/release/bundle/nsis/*.exe
             gui/src-tauri/target/release/bundle/msi/*.msi
             gui/src-tauri/target/release/bundle/dmg/*.dmg
+            gui/src-tauri/target/release/bundle/macos/*.app.tar.gz
             gui/src-tauri/target/release/bundle/deb/*.deb
             gui/src-tauri/target/release/bundle/rpm/*.rpm
             gui/src-tauri/target/release/bundle/appimage/*.AppImage
@@ -444,7 +457,7 @@ jobs:
             base="$(basename "$f")"
             clean="${base// /.}"
             mv "$f" "release_out/$clean"
-          done < <(find release_assets -type f \( -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" -o -name "*.dmg" -o -name "*.msi" -o -name "*.exe" -o -name "*.sif" -o -name "*.sig" -o -name "plantmatics-*.tar.gz" \) -print0)
+          done < <(find release_assets -type f \( -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" -o -name "*.dmg" -o -name "*.app.tar.gz" -o -name "*.msi" -o -name "*.exe" -o -name "*.sif" -o -name "*.sig" -o -name "plantmatics-*.tar.gz" \) -print0)
 
           df -h .
           ls -lh release_out
@@ -457,6 +470,7 @@ jobs:
             --channel "$CHAN" \
             --notes "Plantmatics $REL_TAG desktop installer release." \
             --input-dir release_assets \
+            --sig-dir release_out \
             --output release_out/latest.json
           if [ "$CHAN" = "beta" ]; then cp release_out/latest.json release_out/latest-beta.json; fi
 

@@ -217,7 +217,10 @@ def _ensure_ect_module_loaded() -> None:
             if _sp is not None and _sp.loader is not None:
                 _em = importlib.util.module_from_spec(_sp)
                 sys.modules["ect"] = _em
-                _sp.loader.exec_module(_em)
+                try:
+                    _sp.loader.exec_module(_em)
+                except Exception:
+                    sys.modules.pop("ect", None)
             break
 
 
@@ -371,7 +374,10 @@ def compute_leaf_ect_descriptor(
         except Exception:
             res = _fb_compute_ect(u8, num_dirs=eff_dirs, bound_radius=1.0, want_simple=False, num_thresh=eff_thresh)
     if res is None:
-        res = ect_compute.compute_ect(u8, num_dirs=eff_dirs, bound_radius=1.0, want_simple=False)
+        try:
+            res = ect_compute.compute_ect(u8, num_dirs=eff_dirs, bound_radius=1.0, want_simple=False)
+        except Exception:
+            res = _fb_compute_ect(u8, num_dirs=eff_dirs, bound_radius=1.0, want_simple=False, num_thresh=eff_thresh)
     if res is None or getattr(res, "ect_matrix", None) is None:
         return None
     ect_raw = np.asarray(res.ect_matrix, dtype=np.float32)

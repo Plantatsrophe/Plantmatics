@@ -113,6 +113,24 @@ def bump_all_version_manifests(new_version: str, *, project_root: Path = PROJECT
     return updated
 
 
+def _find_signed_native_artifact(sig_dir: Path, plat_key: str, version: str) -> Optional[Dict[str, str]]:
+    """Locate a Tauri Ed25519 .sig artifact matching `plat_key` for 1-click native binary updates."""
+    pats: Dict[str, Sequence[str]] = {
+        "windows-x86_64": ("*.exe.sig", "*.msi.sig"),
+        "macos-arm64": ("*aarch64*.app.tar.gz.sig", "*arm64*.app.tar.gz.sig"),
+        "macos-x86_64": ("*x64*.app.tar.gz.sig", "*x86_64*.app.tar.gz.sig"),
+        "linux-x86_64": ("*amd64*.AppImage.sig", "*x86_64*.AppImage.sig"),
+        "linux-aarch64": ("*aarch64*.AppImage.sig", "*arm64*.AppImage.sig"),
+    }
+    for pat in pats.get(plat_key, ()):
+        for sig_p in sorted(sig_dir.glob(pat)):
+            sig_txt = sig_p.read_text(encoding="utf-8").strip()
+            if sig_txt:
+                art_name = sig_p.name[:-4]
+                return {"url": f"https://github.com/Plantatsrophe/Plantmatics/releases/download/v{version}/{art_name}", "signature": sig_txt}
+    return None
+
+
 def build_unified_updater_feed(
     platform_manifests: Sequence[Path],
     *,
@@ -120,8 +138,9 @@ def build_unified_updater_feed(
     notes: str,
     channel: str = "stable",
     output_path: Optional[Path] = None,
+    sig_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    """Merge per-platform installer manifests into one unified Tauri v2 and GUI updater latest.json feed."""
+    """Merge per-platform installer manifests (plus optional Ed25519 .sig files) into latest.json."""
     parse_semver(version)
     eff_channel = str(channel or "stable").strip().lower()
     if eff_channel not in {"stable", "beta"}:
@@ -131,11 +150,13 @@ def build_unified_updater_feed(
     for mf_path in sorted(Path(p) for p in platform_manifests):
         data = json.loads(mf_path.read_text(encoding="utf-8"))
         for plat_key, entry in (data.get("platforms") or {}).items():
+            signed = _find_signed_native_artifact(Path(sig_dir), plat_key, version) if (sig_dir and Path(sig_dir).is_dir()) else None
             clean_entry = {
-                "url": str(entry.get("url") or ""),
-                "signature": str(entry.get("signature") or ""),
+                "url": signed["url"] if signed else str(entry.get("url") or ""),
+                "signature": signed["signature"] if signed else str(entry.get("signature") or ""),
                 "sha256": str(entry.get("sha256") or ""),
                 "size_mb": float(entry.get("size_mb") or 0.0),
+                **({"fallback_tarball_url": str(entry.get("url") or "")} if signed else {}),
             }
             for alias in TAURI_PLATFORM_ALIASES.get(plat_key, [plat_key]):
                 merged_platforms[alias] = dict(clean_entry)
@@ -213,6 +234,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p_merge.add_argument("--channel", choices=["stable", "beta"], default="stable")
     p_merge.add_argument("--notes", default="")
     p_merge.add_argument("--input-dir", type=Path, required=True)
+    p_merge.add_argument("--sig-dir", type=Path, default=None)
     p_merge.add_argument("--output", type=Path, required=True)
 
     p_pub = sub.add_parser("publish", help="Bump versions, tag vX.Y.Z, and push to trigger signed release CI")
@@ -233,7 +255,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.command == "merge-feed":
         files = sorted(Path(args.input_dir).rglob("latest-*.json"))
         feed = build_unified_updater_feed(
-            files, version=args.version, notes=args.notes, channel=args.channel, output_path=args.output
+            files, version=args.version, notes=args.notes, channel=args.channel, output_path=args.output, sig_dir=args.sig_dir
         )
         print(json.dumps(feed, indent=2))
         return 0

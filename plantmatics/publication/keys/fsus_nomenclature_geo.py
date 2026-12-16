@@ -109,6 +109,19 @@ CURATED_SPECIES_AUTHORSHIP: Dict[str, str] = {
     "Packera thurberi": "(A. Gray) B.L. Turner",
 }
 
+CURATED_HOMOTYPIC_SYNONYMS: Dict[str, Tuple[str, ...]] = {
+    "Packera anonyma": ("Senecio anonymus Alph. Wood", "Senecio smallii Britton"),
+    "Packera aurea": ("Senecio aureus L.",),
+    "Packera cymbalaria": ("Senecio cymbalaria Pursh",),
+    "Packera dubia": ("Packera tomentosa (Michx.) C. Jeffrey", "Senecio tomentosus Michx."),
+    "Packera glabella": ("Senecio glabellus Poir.",),
+    "Packera millefolium": ("Senecio millefolium Torr. & A. Gray",),
+    "Packera obovata": ("Senecio obovatus Muhl. ex Willd.",),
+    "Packera paupercula": ("Senecio pauperculus Michx.",),
+    "Packera plattensis": ("Senecio plattensis Nutt.",),
+    "Packera pseudaurea": ("Senecio pseudaureus Rydb.",),
+}
+
 
 def normalize_author_spacing(auth: str) -> str:
     """Standardize botanical author spacing (for example 'W.A.Weber & Á.Löve' to 'W.A. Weber & Á. Löve')."""
@@ -245,6 +258,10 @@ def _collect_homotypic_synonyms(
                     out.append(s)
         except Exception:
             pass
+    for fallback_syn in CURATED_HOMOTYPIC_SYNONYMS.get(sp_bin, ()):
+        if fallback_syn.lower() not in seen_low:
+            seen_low.add(fallback_syn.lower())
+            out.append(fallback_syn)
     return out
 
 

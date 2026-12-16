@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -124,6 +125,8 @@ def _ensure_epa_level3_cache_files(eco_geojson_path: Path, cnty_geojson_path: Pa
     """Downloads official US EPA Level III Ecoregions and builds GeoJSON/GPKG cache atomically if absent."""
     if eco_geojson_path.exists() and cnty_geojson_path.exists():
         return True
+    if str(os.environ.get("PLANTMATICS_FAST_AUDIT", "")).strip() == "1" or str(os.environ.get("PLANTMATICS_AIRGAPPED", "")).strip() in {"1", "true", "yes"}:
+        return False
     eco_geojson_path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp_d:
         tmp_dir = Path(tmp_d)
@@ -163,9 +166,10 @@ def _ensure_epa_level3_cache_files(eco_geojson_path: Path, cnty_geojson_path: Pa
             "cw <- st_make_valid(st_transform(ca, 4326)); cp <- st_coordinates(suppressWarnings(st_point_on_surface(cw)));"
             "cw$centroid_lon <- cp[,1]; cw$centroid_lat <- cp[,2]; cw$n_ecoregions <- 0L; cw$top_ecoregion <- NA_character_; cw$top_area_share <- 0;"
             "for(i in seq_len(nrow(cw))){ s <- ia[[cw$county_key[i]]]; if(!is.null(s)&&nrow(s)>0){ t <- sum(s$a); o <- order(s$a, decreasing=TRUE); cw$n_ecoregions[i] <- sum((s$a/t)>=0.001); cw$top_ecoregion[i] <- s$ecoregion_label[o[1]]; cw$top_area_share[i] <- round(s$a[o[1]]/t, 6); } };"
-            f"te <- {json.dumps(str(eco_geojson_path) + '.tmp.geojson')}; tc <- {json.dumps(str(cnty_geojson_path) + '.tmp.geojson')};"
-            "st_write(eco_w, te, driver='GeoJSON', quiet=TRUE, delete_dsn=TRUE); file.rename(te, sub('\\\\.tmp\\\\.geojson$', '', te));"
-            "st_write(cw, tc, driver='GeoJSON', quiet=TRUE, delete_dsn=TRUE); file.rename(tc, sub('\\\\.tmp\\\\.geojson$', '', tc));"
+            f"te <- {json.dumps(f'{eco_geojson_path}.{os.getpid()}.tmp.geojson')}; tc <- {json.dumps(f'{cnty_geojson_path}.{os.getpid()}.tmp.geojson')};"
+            f"fe <- {json.dumps(str(eco_geojson_path))}; fc <- {json.dumps(str(cnty_geojson_path))};"
+            "st_write(eco_w, te, driver='GeoJSON', quiet=TRUE, delete_dsn=TRUE); file.rename(te, fe);"
+            "st_write(cw, tc, driver='GeoJSON', quiet=TRUE, delete_dsn=TRUE); file.rename(tc, fc);"
         )
         try:
             subprocess.run(["Rscript", "-e", r_code], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -193,8 +197,11 @@ def load_epa_level3_spatial_index(
     if cache_key in _EPA_L3_INDEX_CACHE:
         return _EPA_L3_INDEX_CACHE[cache_key]
 
-    with open(eco_p, "r", encoding="utf-8") as fh:
-        eco_fc = json.load(fh)
+    try:
+        with open(eco_p, "r", encoding="utf-8") as fh:
+            eco_fc = json.load(fh)
+    except (OSError, json.JSONDecodeError):
+        return _build_offline_epa_l3_fallback_index()
 
     eco_geoms: List[Any] = []
     eco_labels: List[str] = []
@@ -212,8 +219,11 @@ def load_epa_level3_spatial_index(
     counties: Dict[str, Dict[str, Any]] = {}
     counties_nospace: Dict[str, Dict[str, Any]] = {}
     if cnty_p.exists():
-        with open(cnty_p, "r", encoding="utf-8") as cfh:
-            cnty_fc = json.load(cfh)
+        try:
+            with open(cnty_p, "r", encoding="utf-8") as cfh:
+                cnty_fc = json.load(cfh)
+        except (OSError, json.JSONDecodeError):
+            cnty_fc = {}
         for feat in cnty_fc.get("features", []):
             props = feat.get("properties") or {}
             st_n = _normalize_us_state_name(props.get("state_name") or props.get("STATE_NAME") or props.get("state"))

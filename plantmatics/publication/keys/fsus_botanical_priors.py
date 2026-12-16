@@ -70,6 +70,7 @@ CURATED_SPECIES_FIELD_PRIORS: Dict[str, Dict[str, Any]] = {
     },
     "Packera aurea": {
         "common_name": "Golden Ragwort",
+        "sporophytic_2n": "44",
         "is_annual": False,
         "stolon_habit": "colonial perennial from slender branched rhizomes and creeping stolons",
         "stolon_group": "stoloniferous",
@@ -118,6 +119,7 @@ CURATED_SPECIES_FIELD_PRIORS: Dict[str, Dict[str, Any]] = {
     },
     "Packera dubia": {
         "common_name": "Woolly Ragwort",
+        "sporophytic_2n": "46",
         "primary_synonyms": ("Packera tomentosa (Michx.) C. Jeffrey", "Senecio tomentosus Michx."),
         "is_annual": False,
         "stolon_habit": "solitary to cespitose perennial from a stout erect fibrous-rooted caudex, lacking creeping stolons",

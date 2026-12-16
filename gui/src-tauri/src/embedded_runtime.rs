@@ -315,6 +315,15 @@ fn find_extracted_app_dir(extract_root: &Path) -> Option<PathBuf> {
     None
 }
 
+pub fn find_frontend_override_dir(app_dir: &Path) -> Option<PathBuf> {
+    let cand = app_dir.join("gui_dist");
+    if cand.join("index.html").is_file() {
+        Some(cand)
+    } else {
+        None
+    }
+}
+
 pub fn resolve_or_apply_app_override(
     data_dir: &Path,
     base_version: &str,
@@ -419,6 +428,12 @@ mod tests {
             hdr.set_mode(0o644);
             hdr.set_cksum();
             tar.append_data(&mut hdr, "plantmatics-1.0.3/app/main.py", &payload[..]).unwrap();
+            let ui_html = b"<!doctype html><html><body>Plantmatics v1.0.3 UI</body></html>\n";
+            let mut ui_hdr = tar::Header::new_gnu();
+            ui_hdr.set_size(ui_html.len() as u64);
+            ui_hdr.set_mode(0o644);
+            ui_hdr.set_cksum();
+            tar.append_data(&mut ui_hdr, "plantmatics-1.0.3/app/gui_dist/index.html", &ui_html[..]).unwrap();
             tar.finish().unwrap();
         }
         let sha = compute_sha256_hex(&arc_path).unwrap();
@@ -437,6 +452,8 @@ mod tests {
         let applied = resolve_or_apply_app_override(&tmp, "1.0.2", &|_| {}).unwrap();
         let app_dir = applied.expect("override app dir");
         assert!(app_dir.join("main.py").is_file());
+        let fe_dir = find_frontend_override_dir(&app_dir).expect("frontend gui_dist override dir");
+        assert!(fe_dir.join("index.html").is_file());
         assert!(!handoff.exists());
         // Once base binary catches up to 1.0.3, override is cleared automatically
         let after_upgrade = resolve_or_apply_app_override(&tmp, "1.0.3", &|_| {}).unwrap();

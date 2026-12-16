@@ -74,9 +74,17 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
   async function handleDownload() {
     setFeedErr("");
     try {
+      const t = (window as unknown as { __TAURI_INTERNALS__?: { invoke?: (c: string, a?: Record<string, unknown>) => Promise<unknown> } }).__TAURI_INTERNALS__;
+      if (t?.invoke) {
+        const nativeRes = await t.invoke("check_and_install_native_update").catch(() => "FALLBACK_TARBALL");
+        if (typeof nativeRes === "string" && nativeRes.startsWith("INSTALLED:")) {
+          props.onToast("Verified native binary update installed; restarting Plantmatics Studio...", "success");
+          return;
+        }
+      }
       const next = await apiClient.downloadAppUpdate();
       props.onStatusChange(next);
-      props.onToast(`Downloading Plantmatics v${next.latest_version}...`, "info");
+      props.onToast(`Downloading Plantmatics v${next.latest_version} (UI + Backend)...`, "info");
     } catch (err) {
       const em = err instanceof Error ? err.message : String(err);
       setFeedErr(em);
@@ -261,7 +269,7 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
             {st.pending_restart && (
               <>
                 <span className="status-badge pass" data-testid="updates-pending-restart-banner">
-                  <CheckCircle2 size={13} /> Verified v{st.latest_version} staged and ready to apply on next restart
+                  <CheckCircle2 size={13} /> Verified v{st.latest_version} staged (UI + Backend) and ready on next restart
                 </span>
                 <button
                   type="button"

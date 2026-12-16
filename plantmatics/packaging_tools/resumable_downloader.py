@@ -22,6 +22,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from plantmatics.core.config.config import resolve_max_workers
+from plantmatics.core.runtime.tls_utils import build_verified_ssl_context
 
 DEFAULT_MANIFEST_PATH = PROJECT_ROOT / "packaging" / "manifests" / "plantmatics_assets_v2.json"
 MAX_HTTP_WORKERS = 4
@@ -115,39 +116,12 @@ def resolve_offline_asset_file(
             if ws_cand.is_file():
                 return ws_cand
 
+    if str(os.environ.get("PLANTMATICS_IGNORE_PROJECT_MODELS", "")).strip().lower() in {"1", "true", "yes"}:
+        return None
     local_cand = root / rel_probe
     if local_cand.is_file():
         return local_cand
     return None
-
-
-def build_verified_ssl_context() -> ssl.SSLContext:
-    """Build a verified TLS context that works cleanly inside relocated conda-pack runtimes."""
-    env_ca = str(os.environ.get("SSL_CERT_FILE") or "").strip()
-    if env_ca and Path(env_ca).is_file():
-        return ssl.create_default_context(cafile=env_ca)
-    paths = ssl.get_default_verify_paths()
-    if paths.cafile and Path(paths.cafile).is_file():
-        return ssl.create_default_context(cafile=paths.cafile)
-    candidates: List[Path] = []
-    for prefix_raw in (os.environ.get("CONDA_PREFIX"), sys.prefix):
-        if prefix_raw:
-            p = Path(prefix_raw)
-            candidates.extend([
-                p / "ssl" / "cacert.pem",
-                p / "ssl" / "cert.pem",
-                p / "Library" / "ssl" / "cacert.pem",
-                p / "Library" / "ssl" / "cert.pem",
-            ])
-    try:
-        import certifi  # type: ignore
-        candidates.append(Path(certifi.where()))
-    except Exception:
-        pass
-    for ca in candidates:
-        if ca.is_file():
-            return ssl.create_default_context(cafile=str(ca))
-    return ssl.create_default_context()
 
 
 def _parse_total_bytes(headers: Any, start_offset: int, status_code: int) -> int:

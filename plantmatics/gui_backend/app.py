@@ -14,7 +14,6 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -25,19 +24,7 @@ from plantmatics.core.config.version import PLANTMATICS_VERSION
 from plantmatics.core.errors import PlantmaticsError, classify_exception_to_error_spec
 from plantmatics.core.runtime.warm_r_app_pool import AppWarmRManager
 from plantmatics.gui_backend.job_runner import JobManager
-from plantmatics.gui_backend.routes_compute import router as compute_router
-from plantmatics.gui_backend.routes_curation_export import router as curation_export_router
-from plantmatics.gui_backend.routes_diagnostics import router as diagnostics_router
-from plantmatics.gui_backend.routes_ecology import router as ecology_router
-from plantmatics.gui_backend.routes_genomics import router as genomics_router
-from plantmatics.gui_backend.routes_harvester import router as harvester_router
-from plantmatics.gui_backend.routes_morphometrics import router as morphometrics_router
-from plantmatics.gui_backend.routes_projects import router as projects_router
-from plantmatics.gui_backend.routes_studio_tutorials import router as studio_tutorials_router
-from plantmatics.gui_backend.routes_synthesis_figures import router as synthesis_figures_router
-from plantmatics.gui_backend.routes_type_designations import router as type_designations_router
-from plantmatics.gui_backend.routes_updates import router as updates_router
-from plantmatics.gui_backend.routes_vision_training import router as vision_training_router
+from plantmatics.gui_backend.routes_registry import register_gui_routers_and_static
 from plantmatics.gui_backend.update_manager import AppUpdateManager
 from plantmatics.gui_backend.ui_contracts import (
     DESIGN_TOKENS_SPEC,
@@ -148,7 +135,7 @@ def create_plantmatics_app(
     @app.middleware("http")
     async def _bearer_auth_middleware(request: Request, call_next: Any) -> Any:
         tok = request.app.state.api_token
-        if tok and request.url.path != "/api/v2/health":
+        if tok and request.url.path.startswith(("/api/", "/ws/")) and request.url.path != "/api/v2/health":
             auth = request.headers.get("authorization", "")
             supplied = auth[7:].strip() if auth.lower().startswith("bearer ") else request.query_params.get("token", "")
             if not hmac.compare_digest(supplied, tok):
@@ -201,6 +188,7 @@ def create_plantmatics_app(
             "db_path": str(eff_db),
             "auth_required": bool(eff_token),
             "remote_ssh_attach_supported": True,
+            "frontend_override_active": bool(getattr(app.state, "frontend_override_dir", "")),
         }
 
     @app.get("/api/v2/ui/design-tokens")
@@ -366,22 +354,7 @@ def create_plantmatics_app(
         finally:
             app.state.jobs.unsubscribe(job_id, loop, queue)
 
-    app.include_router(compute_router)
-    app.include_router(curation_export_router)
-    app.include_router(diagnostics_router)
-    app.include_router(ecology_router)
-    app.include_router(genomics_router)
-    app.include_router(harvester_router)
-    app.include_router(morphometrics_router)
-    app.include_router(projects_router)
-    app.include_router(studio_tutorials_router)
-    app.include_router(synthesis_figures_router)
-    app.include_router(type_designations_router)
-    app.include_router(updates_router)
-    app.include_router(vision_training_router)
-    tut_assets = PROJECT_ROOT / "gui" / "public" / "tutorial_assets"
-    if tut_assets.is_dir():
-        app.mount("/tutorial_assets", StaticFiles(directory=str(tut_assets)), name="tutorial_assets")
+    register_gui_routers_and_static(app, eff_ws)
     return app
 
 

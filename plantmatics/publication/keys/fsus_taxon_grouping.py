@@ -96,7 +96,7 @@ def collect_two_tier_species_and_varieties(
             if str(a.get("taxonomic_verdict") or "") in _SYNONYM_VERDICTS:
                 cid = str(a.get("concept_id") or "").strip()
                 crow = concepts_by_id.get(cid, {})
-                bas = str(crow.get("basionym_name") or a.get("canonical_concept") or "").strip()
+                bas = str(crow.get("basionym_name") or a.get("basionym_name") or a.get("canonical_concept") or "").strip()
                 if bas:
                     lumped_syns.append(format_icn_italic_binomial_or_trinomial_with_author(bas))
 

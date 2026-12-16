@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { DownloadCloud, FolderOpen, Play, Search } from "lucide-react";
+import type { VisionPreviewResult } from "../api/visionPreviewApi";
 import { DeepZoomCanvas } from "../components/DeepZoomCanvas";
+import { DropVisionPreviewBar } from "../components/DropVisionPreviewBar";
 import { EvidenceInspector } from "../components/EvidenceInspector";
 import { tr } from "../i18n/translations";
 import type { CuratorProfile, LocaleCode, SandboxVoucher, TypeModalRequest } from "../types/plantmatics";
@@ -43,6 +45,7 @@ export function SpecimenBench(props: SpecimenBenchProps) {
   const [showMask, setShowMask] = useState(true);
   const [compareType, setCompareType] = useState(false);
   const [filmScrollTop, setFilmScrollTop] = useState(0);
+  const [visionPreview, setVisionPreview] = useState<VisionPreviewResult | null>(null);
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -64,7 +67,45 @@ export function SpecimenBench(props: SpecimenBenchProps) {
     return base;
   }, [props.vouchers, filter, searchQuery, sortBy]);
 
+  const droppedVoucher = useMemo<SandboxVoucher | null>(() => {
+    if (!visionPreview) return null;
+    const stem = visionPreview.filename.replace(/\.[^.]+$/, "") || "LIVE_PREVIEW";
+    return {
+      catalogNumber: `PREVIEW_${stem.slice(0, 24)}`,
+      plant_individual_id: 0,
+      institutionCode: "LOCAL",
+      species_standardized: props.activeGenus || "Unidentified Specimen",
+      recommended_taxon: props.activeGenus || "Unidentified Specimen",
+      triage_status: "Confirmed_Species",
+      determiner_tier: "Tier_2_Silver",
+      is_type_specimen: false,
+      recordedBy: "Drop & Run Vision Preview",
+      recordNumber: "LIVE",
+      eventDate: new Date().toISOString().slice(0, 10),
+      countryCode: "",
+      stateProvince: "",
+      county: `${visionPreview.image_width}×${visionPreview.image_height} px`,
+      locality: visionPreview.ruler.note,
+      decimalLatitude: 0,
+      decimalLongitude: 0,
+      PC1: 0,
+      PC2: 0,
+      blade_length_cm: 0,
+      blade_width_cm: 0,
+      lobe_depth_ratio: 0,
+      vest_density: 0,
+      capitula_count: 0,
+      pixels_per_mm: visionPreview.ruler.pixels_per_mm ?? 10.0,
+      sheet_image_uri: visionPreview.preview_image_uri,
+      thumb_image_uri: visionPreview.preview_image_uri,
+      micro_images: [],
+      pills: [],
+      pill_states: {},
+    };
+  }, [visionPreview, props.activeGenus]);
+
   const active =
+    droppedVoucher ||
     filtered.find((v) => v.catalogNumber === props.selectedCatalog) ||
     props.vouchers.find((v) => v.catalogNumber === props.selectedCatalog) ||
     filtered[0] ||
@@ -174,6 +215,14 @@ export function SpecimenBench(props: SpecimenBenchProps) {
             </button>
           )}
         </div>
+        <DropVisionPreviewBar
+          activePreview={visionPreview}
+          onPreviewReady={(res) => {
+            setVisionPreview(res);
+            setShowMask(true);
+          }}
+          onClearPreview={() => setVisionPreview(null)}
+        />
       </div>
     );
   }
@@ -227,6 +276,15 @@ export function SpecimenBench(props: SpecimenBenchProps) {
               </button>
             ))}
           </div>
+          <DropVisionPreviewBar
+            compact
+            activePreview={visionPreview}
+            onPreviewReady={(res) => {
+              setVisionPreview(res);
+              setShowMask(true);
+            }}
+            onClearPreview={() => setVisionPreview(null)}
+          />
         </div>
 
         <div className="filmstrip-list" onScroll={(e) => setFilmScrollTop(e.currentTarget.scrollTop)}>
@@ -250,7 +308,10 @@ export function SpecimenBench(props: SpecimenBenchProps) {
                       type="button"
                       className={`voucher-card ${sel ? "selected" : ""}`}
                       data-testid={`filmstrip-item-${v.catalogNumber}`}
-                      onClick={() => props.onSelectCatalog(v.catalogNumber)}
+                      onClick={() => {
+                        setVisionPreview(null);
+                        props.onSelectCatalog(v.catalogNumber);
+                      }}
                     >
                       <img
                         src={v.thumb_image_uri || v.sheet_image_uri}
@@ -283,7 +344,7 @@ export function SpecimenBench(props: SpecimenBenchProps) {
         </div>
       </aside>
 
-      <DeepZoomCanvas
+        <DeepZoomCanvas
         voucher={active}
         holotypeVoucher={holotypeVoucher}
         activeBauplanId={props.activeBauplanId}
@@ -291,6 +352,7 @@ export function SpecimenBench(props: SpecimenBenchProps) {
         toolMode={toolMode}
         showMask={showMask}
         compareType={compareType}
+        visionPreview={visionPreview}
         onChangeToolMode={setToolMode}
         onToggleMask={() => setShowMask((v) => !v)}
         onToggleCompareType={() => setCompareType((v) => !v)}

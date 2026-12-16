@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { ClipboardList, Columns2, Crosshair, Eye, EyeOff, Hand, Link2, Microscope, RotateCcw, Ruler, Scissors, ZoomIn, ZoomOut } from "lucide-react";
 import { tr } from "../i18n/translations";
+import type { VisionPreviewResult } from "../api/visionPreviewApi";
 import type { LocaleCode, MicroOrganImage, SandboxVoucher } from "../types/plantmatics";
 import { LandmarkBenchDrawer, type BenchTraitEntry, type PlacedLandmark } from "./LandmarkBenchDrawer";
+import { VisionPreviewOverlaySvg } from "./VisionPreviewOverlaySvg";
 import {
   FloatingMicroLoupe,
   getBauplanOrganConfig,
@@ -28,6 +30,7 @@ interface DeepZoomCanvasProps {
   onOverrideOrganZone: (organId: string, zone: string) => Promise<void>;
   onSaveLandmarks?: (landmarks: PlacedLandmark[]) => Promise<void>;
   onSaveBenchTraits?: (entries: BenchTraitEntry[]) => Promise<void>;
+  visionPreview?: VisionPreviewResult | null;
 }
 
 export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
@@ -258,7 +261,13 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
               alt={`Herbarium voucher ${props.voucher.catalogNumber} (${props.voucher.species_standardized})`}
               style={{ maxHeight: "62vh", maxWidth: "100%", objectFit: "contain", borderRadius: 3, display: "block" }}
             />
-            {props.showMask && !swapMicroToStage && (
+            {props.showMask && !swapMicroToStage && props.visionPreview && (
+              <VisionPreviewOverlaySvg
+                preview={props.visionPreview}
+                pointerEventsNone={props.toolMode === "caliper" || props.toolMode === "landmark"}
+              />
+            )}
+            {props.showMask && !swapMicroToStage && !props.visionPreview && (
               <svg
                 viewBox="0 0 100 100"
                 preserveAspectRatio="none"

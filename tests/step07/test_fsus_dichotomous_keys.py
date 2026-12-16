@@ -187,6 +187,7 @@ class TestFSUSDichotomousKeyEngine(unittest.TestCase):
                 "concept_id": "packera_obovata__rotundata",
                 "canonical_concept": "Packera obovata var. rotundata",
                 "recommended_packera_var_name": "Packera obovata var. rotundata",
+                "basionym_name": "Senecio obovatus var. rotundus Britton",
                 "nomenclatural_action_needed": "Requires_Packera_Comb_Nov",
                 "taxonomic_verdict": "Retain_Recognized_Variety_Pending_Evidence",
             },
@@ -195,6 +196,7 @@ class TestFSUSDichotomousKeyEngine(unittest.TestCase):
                 "concept_id": "packera_obovata__elongata",
                 "canonical_concept": "Packera obovata var. elongata",
                 "recommended_packera_var_name": "Packera obovata var. elongata",
+                "basionym_name": "Senecio elongatus Pursh",
                 "nomenclatural_action_needed": "Requires_Packera_Comb_Nov",
                 "taxonomic_verdict": "Retain_in_Synonymy",
             },
@@ -357,6 +359,7 @@ class TestFSUSDichotomousKeyEngine(unittest.TestCase):
             audit_ob = [{
                 "parent_species": "Packera obovata", "concept_id": "packera_obovata__rotundata",
                 "canonical_concept": "Packera obovata var. rotundata", "recommended_packera_var_name": "Packera obovata var. rotundata",
+                "basionym_name": "Senecio obovatus var. rotundus Britton",
                 "nomenclatural_action_needed": "Requires_Packera_Comb_Nov", "taxonomic_verdict": "Retain_Recognized_Variety",
             }]
             ena_md = build_monograph_genus_fsus_key_section(mono_root, [], audit_ob, threads=2)

@@ -1,22 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
-import { FilterX, Image as ImageIcon, Layers, Map as MapIcon, Microscope, RotateCcw, Sparkles, ZoomIn, ZoomOut } from "lucide-react";
+import { FilterX, Image as ImageIcon, Layers, Map as MapIcon, Microscope, Sparkles } from "lucide-react";
 import { AdaptivePlateCustomizerTab } from "../components/AdaptivePlateCustomizerTab";
+import { DynamicWorldMap } from "../components/DynamicWorldMap";
 import { GlossaryTip } from "../components/GlossaryTip";
 import { HighNScatterCanvas, buildScatterSpatialGrid, pickFromScatterGrid } from "../components/HighNScatterCanvas";
+import { MapExportToolbar } from "../components/MapExportToolbar";
 import { NovelTaxaSynthesisTab } from "../components/NovelTaxaSynthesisTab";
 import { TriageQueueTableCard } from "../components/TriageQueueTableCard";
 import { useAdaptiveSynthesis } from "../hooks/useAdaptiveSynthesis";
 import { tr } from "../i18n/translations";
+import type { MapBbox } from "../types/maps";
 import type { LocaleCode, SandboxVoucher, TypeModalRequest } from "../types/plantmatics";
 import type { CaptionMethodsBundle } from "../types/synthesis";
 import { formatTriageBadge } from "../utils/formatters";
-import {
-  APPALACHIAN_PIEDMONT_ECOREGIONS,
-  computeGlobalMapBounds,
-  computeScaleBarKm,
-  EASTERN_NA_BORDERS,
-  OFFLINE_COASTLINES,
-} from "../utils/offlineBasemap";
 
 interface TriageMapsWorkspaceProps {
   vouchers: SandboxVoucher[];
@@ -42,12 +38,12 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
   const [viewTab, setViewTab] = useState<"interactive" | "novel_synthesis" | "plate300">("interactive");
   const [localColorOverrides, setLocalColorOverrides] = useState<Record<string, string>>({});
   const [hoverCatalog, setHoverCatalog] = useState<string>("");
-  const [showEcoregions, setShowEcoregions] = useState<boolean>(true);
-  const [mapZoom, setMapZoom] = useState<number>(1);
   const [searchQ, setSearchQ] = useState<string>("");
   const [sortBy, setSortBy] = useState<"status" | "taxon" | "catalog">("status");
   const [brushBox, setBrushBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const [brushing, setBrushing] = useState(false);
+  const [mapBrushBbox, setMapBrushBbox] = useState<MapBbox | null>(null);
+  const [mapLayers, setMapLayers] = useState({ showEooHulls: true, showAooGrid: false, showUncertainty: false });
 
   const colorOverrides = props.taxonColorOverrides ?? localColorOverrides;
   const setColorOverrides = props.onChangeTaxonColorOverrides ?? setLocalColorOverrides;
@@ -92,44 +88,41 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
     return { minX: x0 - 0.5, maxX: x1 + 0.5, minY: y0 - 0.5, maxY: y1 + 0.5 };
   }, [props.vouchers]);
 
-  const globalBounds = useMemo(
-    () => computeGlobalMapBounds(props.vouchers.map((v) => v.decimalLongitude), props.vouchers.map((v) => v.decimalLatitude)),
-    [props.vouchers],
-  );
-  const midLon = (globalBounds.minLon + globalBounds.maxLon) / 2;
-  const midLat = (globalBounds.minLat + globalBounds.maxLat) / 2;
-  const halfLon = (globalBounds.maxLon - globalBounds.minLon) / (2 * mapZoom);
-  const halfLat = (globalBounds.maxLat - globalBounds.minLat) / (2 * mapZoom);
-  const minLon = midLon - halfLon;
-  const maxLon = midLon + halfLon;
-  const minLat = midLat - halfLat;
-  const maxLat = midLat + halfLat;
-
   const sx = (v: number) => 42 + ((v - minX) / Math.max(0.1, maxX - minX)) * 316;
   const sy = (v: number) => 210 - ((v - minY) / Math.max(0.1, maxY - minY)) * 180;
-  const mx = (v: number) => 42 + ((v - minLon) / Math.max(0.1, maxLon - minLon)) * 316;
-  const my = (v: number) => 210 - ((v - minLat) / Math.max(0.1, maxLat - minLat)) * 180;
-  const toSvgPoly = (ring: Array<[number, number]>) => ring.map(([lo, la]) => `${mx(lo).toFixed(1)},${my(la).toFixed(1)}`).join(" ");
 
-  const scaleBar = computeScaleBarKm(minLon, maxLon, midLat);
-
+  // Bidirectional brushing: intersect Morphospace box brush and DynamicWorldMap geographic bbox brush
   const brushedSet = useMemo(() => {
-    if (!brushBox) return null;
-    const bx0 = Math.min(brushBox.x0, brushBox.x1);
-    const bx1 = Math.max(brushBox.x0, brushBox.x1);
-    const by0 = Math.min(brushBox.y0, brushBox.y1);
-    const by1 = Math.max(brushBox.y0, brushBox.y1);
-    if (bx1 - bx0 < 8 || by1 - by0 < 8) return null;
-    return new Set(
-      props.vouchers
-        .filter((v) => {
-          const px = sx(v.PC1);
-          const py = sy(v.PC2);
-          return px >= bx0 && px <= bx1 && py >= by0 && py <= by1;
-        })
-        .map((v) => v.catalogNumber),
-    );
-  }, [brushBox, props.vouchers, minX, maxX, minY, maxY]);
+    let morphSet: Set<string> | null = null;
+    if (brushBox) {
+      const bx0 = Math.min(brushBox.x0, brushBox.x1);
+      const bx1 = Math.max(brushBox.x0, brushBox.x1);
+      const by0 = Math.min(brushBox.y0, brushBox.y1);
+      const by1 = Math.max(brushBox.y0, brushBox.y1);
+      if (bx1 - bx0 >= 8 && by1 - by0 >= 8) {
+        morphSet = new Set(
+          props.vouchers
+            .filter((v) => {
+              const px = sx(v.PC1);
+              const py = sy(v.PC2);
+              return px >= bx0 && px <= bx1 && py >= by0 && py <= by1;
+            })
+            .map((v) => v.catalogNumber),
+        );
+      }
+    }
+    let mapSet: Set<string> | null = null;
+    if (mapBrushBbox) {
+      const [lo0, la0, lo1, la1] = mapBrushBbox;
+      mapSet = new Set(
+        props.vouchers
+          .filter((v) => v.decimalLongitude >= lo0 && v.decimalLongitude <= lo1 && v.decimalLatitude >= la0 && v.decimalLatitude <= la1)
+          .map((v) => v.catalogNumber),
+      );
+    }
+    if (morphSet && mapSet) return new Set(Array.from(morphSet).filter((c) => mapSet!.has(c)));
+    return morphSet || mapSet;
+  }, [brushBox, mapBrushBbox, props.vouchers, minX, maxX, minY, maxY]);
 
   const tableVouchers = useMemo(() => {
     const q = searchQ.trim().toLowerCase();
@@ -188,12 +181,21 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
         <div>
           <strong style={{ fontSize: 15 }}>{tr(props.locale, "triageTitle")}</strong>
           <div className="muted" style={{ fontSize: 12 }}>
-            Drag a selection box on Morphospace to filter the offline vector range map and triage queue simultaneously.
+            Bidirectional brushing: drag on Morphospace or draw a box on the MapLibre world map to filter both views, GIS exports, and the triage queue.
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           {brushedSet && (
-            <button type="button" className="btn btn-warn" data-testid="clear-brush-btn" style={{ padding: "5px 10px", fontSize: 12 }} onClick={() => setBrushBox(null)}>
+            <button
+              type="button"
+              className="btn btn-warn"
+              data-testid="clear-brush-btn"
+              style={{ padding: "5px 10px", fontSize: 12 }}
+              onClick={() => {
+                setBrushBox(null);
+                setMapBrushBbox(null);
+              }}
+            >
               <FilterX size={13} /> Clear Brush ({brushedSet.size})
             </button>
           )}
@@ -216,7 +218,7 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
               data-testid="tab-novel-synthesis"
               onClick={() => setViewTab("novel_synthesis")}
             >
-              <Sparkles size={13} style={{ verticalAlign: "middle", marginRight: 5 }} /> Novel Taxa & Synthesis
+              <Sparkles size={13} style={{ verticalAlign: "middle", marginRight: 5 }} /> Novel Taxa &amp; Synthesis
             </button>
             <button
               type="button"
@@ -248,11 +250,11 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
                     ))}
                   </div>
                 </div>
-                <div style={{ position: "relative", width: "100%", height: 245, background: "var(--bg-canvas)", borderRadius: 10 }}>
+                <div style={{ position: "relative", width: "100%", height: 265, background: "var(--bg-canvas)", borderRadius: 10 }}>
                   {useHighNCanvas && <HighNScatterCanvas points={highNPoints} />}
                   <svg
                     viewBox="0 0 400 245"
-                    style={{ position: "relative", width: "100%", height: 245, background: "transparent", borderRadius: 10, cursor: "crosshair", userSelect: "none" }}
+                    style={{ position: "relative", width: "100%", height: 265, background: "transparent", borderRadius: 10, cursor: "crosshair", userSelect: "none" }}
                     onMouseDown={(e) => {
                       const pt = toSvgPoint(e);
                       setBrushing(true);
@@ -326,71 +328,34 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
               </section>
 
               <section className="panel-card" data-testid="brushing-map">
-                <div className="panel-title" style={{ marginBottom: 8 }}>
+                <div className="panel-title" style={{ marginBottom: 6 }}>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                    <MapIcon size={14} color="var(--accent-botanical)" /> Equal-Area Vector Range
+                    <MapIcon size={14} color="var(--accent-botanical)" /> Dynamic World Range Map (MapLibre GL)
                   </span>
-                  <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                    <button
-                      type="button"
-                      className={`chip ${showEcoregions ? "active" : ""}`}
-                      data-testid="map-ecoregion-toggle"
-                      style={{ fontSize: 10.5, padding: "2px 8px" }}
-                      onClick={() => setShowEcoregions((v) => !v)}
-                    >
-                      Ecoregions
-                    </button>
-                    <button type="button" className="icon-btn" style={{ width: 24, height: 24 }} aria-label="Zoom out map" onClick={() => setMapZoom((z) => Math.max(0.7, Number((z - 0.3).toFixed(2))))}><ZoomOut size={12} /></button>
-                    <button type="button" className="icon-btn" style={{ width: 24, height: 24 }} aria-label="Zoom in map" onClick={() => setMapZoom((z) => Math.min(3.5, Number((z + 0.35).toFixed(2))))}><ZoomIn size={12} /></button>
-                    <button type="button" className="icon-btn" style={{ width: 24, height: 24 }} aria-label="Reset map" onClick={() => setMapZoom(1)}><RotateCcw size={11} /></button>
-                  </div>
                 </div>
-                <svg viewBox="0 0 400 245" data-testid="offline-vector-basemap" style={{ width: "100%", height: 245, background: "var(--bg-canvas)", borderRadius: 10 }}>
-                  <defs>
-                    <clipPath id="map-frame-clip">
-                      <rect x="42" y="22" width="322" height="188" rx="6" />
-                    </clipPath>
-                  </defs>
-                  <rect x="42" y="22" width="322" height="188" fill="var(--plot-frame-bg)" stroke="var(--plot-axis)" strokeOpacity="0.45" strokeWidth="1" rx="6" />
-                  <g clipPath="url(#map-frame-clip)">
-                    {OFFLINE_COASTLINES.map((ring, idx) => (
-                      <polygon key={`coast-${idx}`} points={toSvgPoly(ring)} fill="rgba(127, 140, 153, 0.14)" stroke="var(--plot-axis)" strokeWidth="1.1" />
-                    ))}
-                    {showEcoregions && globalBounds.isNorthAmerica && APPALACHIAN_PIEDMONT_ECOREGIONS.map((eco) => (
-                      <polygon key={eco.name} points={toSvgPoly(eco.ring)} fill={eco.color} stroke="none" />
-                    ))}
-                    {globalBounds.isNorthAmerica && EASTERN_NA_BORDERS.map((line, idx) => (
-                      <polyline key={`bdr-${idx}`} points={toSvgPoly(line)} fill="none" stroke="var(--plot-grid)" strokeWidth="1" strokeDasharray="3 2" />
-                    ))}
-                    {props.vouchers.map((v) => {
-                      const sel = v.catalogNumber === props.selectedCatalog;
-                      const dimmed = Boolean(brushedSet && !brushedSet.has(v.catalogNumber));
-                      const col = colorOf(v.species_standardized);
-                      const cx = mx(v.decimalLongitude);
-                      const cy = my(v.decimalLatitude);
-                      return (
-                        <g
-                          key={v.catalogNumber}
-                          style={{ cursor: "pointer", opacity: dimmed ? 0.22 : 1 }}
-                          onMouseEnter={() => setHoverCatalog(v.catalogNumber)}
-                          onMouseLeave={() => setHoverCatalog("")}
-                          onClick={() => props.onSelectCatalog(v.catalogNumber)}
-                        >
-                          {sel && <circle cx={cx} cy={cy} r="10.5" fill="none" stroke="var(--text-primary)" strokeWidth="2" />}
-                          {v.is_type_specimen && <circle cx={cx} cy={cy} r="8" fill="none" stroke="#D8A95B" strokeWidth="1.8" />}
-                          <circle cx={cx} cy={cy} r="5.2" fill={sel ? col : "none"} stroke={col} strokeWidth="2.2" />
-                        </g>
-                      );
-                    })}
-                  </g>
-                  {/* Metric scale bar */}
-                  <g transform="translate(52, 196)">
-                    <line x1="0" y1="0" x2={scaleBar.widthFraction * 260} y2="0" stroke="var(--plot-label)" strokeWidth="2" />
-                    <text x="0" y="-4" fill="var(--plot-label)" fontSize="9.5" fontFamily="monospace">{scaleBar.km} km (Offline Vector)</text>
-                  </g>
-                  <text x="128" y="236" fill="var(--plot-label)" fontSize="10" fontFamily="sans-serif">{globalBounds.regionLabel}</text>
-                  <text x="14" y="122" fill="var(--plot-label)" fontSize="10" fontFamily="sans-serif" transform="rotate(-90 14 122)">Latitude</text>
-                </svg>
+                <DynamicWorldMap
+                  vouchers={props.vouchers}
+                  colorOf={colorOf}
+                  selectedCatalog={props.selectedCatalog}
+                  brushedSet={brushedSet}
+                  activeBbox={mapBrushBbox}
+                  height={240}
+                  allowBboxDraw
+                  showEooHullsDefault
+                  testId="offline-vector-basemap"
+                  onHoverCatalog={setHoverCatalog}
+                  onSelectCatalog={props.onSelectCatalog}
+                  onBboxChange={setMapBrushBbox}
+                  onLayerStateChange={setMapLayers}
+                />
+                <MapExportToolbar
+                  vouchers={tableVouchers}
+                  activeGenus={props.activeGenus}
+                  studyExportsDir={props.studyExportsDir}
+                  includeEooHulls={mapLayers.showEooHulls}
+                  includeAooGrid={mapLayers.showAooGrid}
+                  onToast={props.onToast}
+                />
               </section>
             </div>
 

@@ -115,7 +115,7 @@ class PipelineConfig:
 
         def _resolve(rel_path: Union[str, Path]) -> Path:
             p = Path(rel_path)
-            return p if p.is_absolute() else (_proj_root / p).resolve()
+            return p if p.is_absolute() else Path(os.path.abspath(str(_proj_root / p)))
 
         p_kwargs = {
             k: _resolve(v) for k, v in raw_cfg.get("paths", {}).items()

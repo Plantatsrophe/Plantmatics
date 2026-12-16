@@ -17,10 +17,8 @@ from plantmatics.core.config.compute_profiles import (
     run_quick_hardware_benchmark,
     save_compute_settings,
 )
-from plantmatics.core.runtime.hardware_profiler import (
-    detect_hardware_snapshot,
-    get_live_resource_telemetry,
-)
+from plantmatics.core.runtime.gpu_runtime_manager import disable_gpu_acceleration, enable_gpu_acceleration, get_gpu_runtime_status
+from plantmatics.core.runtime.hardware_profiler import detect_hardware_snapshot, get_live_resource_telemetry
 from plantmatics.core.runtime.hpc_script_exporter import export_hpc_cluster_bundle
 
 router = APIRouter(tags=["compute"])
@@ -270,3 +268,21 @@ def api_resume_job(request: Request, job_id: str) -> Dict[str, Any]:
     if rec is None:
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
     return rec
+
+
+@router.get("/api/v2/compute/gpu-runtime")
+def api_get_gpu_runtime() -> Dict[str, Any]:
+    return get_gpu_runtime_status()
+
+
+@router.post("/api/v2/compute/gpu-runtime/enable")
+def api_enable_gpu_runtime(backend: str = "auto", dry_run: bool = False) -> Dict[str, Any]:
+    try:
+        return enable_gpu_acceleration(backend=backend, dry_run=dry_run)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/api/v2/compute/gpu-runtime/disable")
+def api_disable_gpu_runtime() -> Dict[str, Any]:
+    return disable_gpu_acceleration()

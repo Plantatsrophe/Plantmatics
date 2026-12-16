@@ -88,7 +88,10 @@ jobs:
         run: |
           export NO_PROXY="127.0.0.1,localhost"
           export PLANTMATICS_PREVIEW_DOWNLOADS="1"
-          pixi run python -u main.py serve-gui --host 127.0.0.1 --port 8769 --db /tmp/ci_e2e.sqlite &
+          export PLANTMATICS_IGNORE_PROJECT_MODELS="1"
+          export PLANTMATICS_WORKSPACE_ROOT="$(mktemp -d /tmp/ci_e2e_ws.XXXXXX)"
+          export PLANTMATICS_VAULT_DIR="$PLANTMATICS_WORKSPACE_ROOT/vault"
+          pixi run python -u main.py serve-gui --host 127.0.0.1 --port 8769 --db "$PLANTMATICS_WORKSPACE_ROOT/ci_e2e.sqlite" &
           API_PID=$!
           (cd gui && VITE_API_TARGET=http://127.0.0.1:8769 npx vite --host 127.0.0.1 --port 4173 --strictPort) &
           VITE_PID=$!

@@ -29,6 +29,11 @@
   </categories>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.1.0" date="2026-12-15">
+      <description>
+        <p>Dynamic MapLibre GL JS world maps with local caching tile proxy and IUCN EOO/AOO overlays, one-click GeoPackage/GeoJSON/KML GIS exports, Specimen Bench Drop &amp; Run single-sheet ONNX preview, optional CUDA/DirectML/CoreML GPU acceleration toggle, and full-app (UI + Backend + Ed25519 signed binary) auto-updates.</p>
+      </description>
+    </release>
     <release version="1.0.2" date="2026-12-15">
       <description>
         <p>Auto-downloading first-launch vision models, per-model enable/disable toggles, startup update notifications with self-applying app updates, and Linux AppStream integration.</p>

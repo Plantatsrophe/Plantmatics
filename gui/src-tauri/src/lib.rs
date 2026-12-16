@@ -1,7 +1,8 @@
 mod embedded_runtime;
 
 use embedded_runtime::{
-    apply_runtime_env, prepare_bundled_archives, resolve_or_apply_app_override, runtime_python_path,
+    apply_runtime_env, find_frontend_override_dir, prepare_bundled_archives,
+    resolve_or_apply_app_override, runtime_python_path,
 };
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -11,6 +12,7 @@ use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager, State};
+use tauri_plugin_updater::UpdaterExt;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -22,6 +24,8 @@ pub struct BackendConfig {
     pub api_token: Option<String>,
     pub app_flavor: String,
     pub embedded_runtime: bool,
+    pub frontend_override_active: bool,
+    pub native_updater_configured: bool,
     pub startup_phase: String,
     pub startup_error: Option<String>,
 }
@@ -62,11 +66,60 @@ fn set_remote_ssh_backend(
         api_token,
         app_flavor: guard.app_flavor.clone(),
         embedded_runtime: guard.embedded_runtime,
+        frontend_override_active: guard.frontend_override_active,
+        native_updater_configured: guard.native_updater_configured,
         startup_phase: "ready".to_string(),
         startup_error: None,
     };
     *guard = updated.clone();
     Ok(updated)
+}
+
+fn has_valid_updater_pubkey(app: &tauri::App) -> bool {
+    app.config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|v| v.get("pubkey"))
+        .and_then(|v| v.as_str())
+        .map(|s| {
+            let trimmed = s.trim();
+            !trimmed.is_empty() && !trimmed.contains("PLACEHOLDER")
+        })
+        .unwrap_or(false)
+}
+
+#[tauri::command]
+async fn check_and_install_native_update(
+    app: tauri::AppHandle,
+    state: State<'_, BackendState>,
+) -> Result<String, String> {
+    let enabled = state
+        .config
+        .lock()
+        .map(|g| g.native_updater_configured)
+        .unwrap_or(false);
+    if !enabled {
+        return Ok("FALLBACK_TARBALL".to_string());
+    }
+    let updater = app.updater().map_err(|e| e.to_string())?;
+    let Some(update) = updater.check().await.map_err(|e| e.to_string())? else {
+        return Ok("UP_TO_DATE".to_string());
+    };
+    let _ver = update.version.clone();
+    update
+        .download_and_install(|_, _| {}, || {})
+        .await
+        .map_err(|e| e.to_string())?;
+    if let Ok(mut guard) = state.sidecar.lock() {
+        if let Some(mut proc_h) = guard.take() {
+            let _ = proc_h.kill();
+            let _ = proc_h.wait();
+        }
+    }
+    app.restart();
+    #[allow(unreachable_code)]
+    Ok(format!("INSTALLED:{_ver}"))
 }
 
 #[tauri::command]
@@ -171,6 +224,7 @@ fn try_spawn_local_backend(
     offline_dir: Option<&Path>,
     app_flavor: &str,
     app_data_dir: Option<&Path>,
+    frontend_override_dir: Option<&Path>,
 ) -> Result<Option<Child>, String> {
     if port_is_listening(port) {
         return Ok(None);
@@ -201,6 +255,9 @@ fn try_spawn_local_backend(
     if let Some(off) = offline_dir {
         cmd.env("PLANTMATICS_OFFLINE_BUNDLE_DIR", off);
     }
+    if let Some(fe_dir) = frontend_override_dir {
+        cmd.env("PLANTMATICS_FRONTEND_OVERRIDE_DIR", fe_dir);
+    }
     #[cfg(windows)]
     cmd.creation_flags(embedded_runtime::CREATE_NO_WINDOW);
 
@@ -222,6 +279,10 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .setup(move |app| {
+            let native_updater_ok = has_valid_updater_pubkey(app);
+            if native_updater_ok {
+                let _ = app.handle().plugin(tauri_plugin_updater::Builder::new().build());
+            }
             let res_dir = app.path().resource_dir().ok();
             let data_dir = app.path().app_data_dir().ok();
             let app_version = app.package_info().version.to_string();
@@ -239,6 +300,8 @@ pub fn run() {
                 api_token: std::env::var("PLANTMATICS_API_TOKEN").ok(),
                 app_flavor: flavor.clone(),
                 embedded_runtime: direct_embedded || has_bundled_rt,
+                frontend_override_active: false,
+                native_updater_configured: native_updater_ok,
                 startup_phase: if has_bundled_rt {
                     "Preparing embedded Plantmatics runtime...".to_string()
                 } else {
@@ -271,6 +334,7 @@ pub fn run() {
                     } else {
                         None
                     };
+                    let mut eff_fe_override: Option<PathBuf> = None;
 
                     if !direct_embedded {
                         if let (Some(r_dir), Some(d_dir)) = (res_dir.as_deref(), data_dir.as_deref()) {
@@ -305,6 +369,15 @@ pub fn run() {
                                 if cand_main.is_file() {
                                     eff_main = cand_main.to_string_lossy().to_string();
                                 }
+                                eff_fe_override = find_frontend_override_dir(&override_app);
+                            }
+                        }
+                    }
+
+                    if eff_fe_override.is_some() {
+                        if let Some(st) = app_handle.try_state::<BackendState>() {
+                            if let Ok(mut g) = st.config.lock() {
+                                g.frontend_override_active = true;
                             }
                         }
                     }
@@ -319,6 +392,7 @@ pub fn run() {
                         fallback_offline.as_deref(),
                         &flavor,
                         data_dir.as_deref(),
+                        eff_fe_override.as_deref(),
                     ) {
                         Ok(spawned) => {
                             if let Ok(mut guard) = sidecar_slot.lock() {
@@ -336,6 +410,13 @@ pub fn run() {
                         if port_is_listening(port) {
                             update_phase("ready", None);
                             let _ = app_handle.emit("backend-ready", port);
+                            if eff_fe_override.is_some() {
+                                if let Some(win) = app_handle.get_webview_window("main") {
+                                    if let Ok(url) = tauri::Url::parse(&format!("http://127.0.0.1:{port}/")) {
+                                        let _ = win.navigate(url);
+                                    }
+                                }
+                            }
                             return;
                         }
                         std::thread::sleep(Duration::from_millis(120));
@@ -352,7 +433,8 @@ pub fn run() {
             get_backend_config,
             set_window_theme,
             set_remote_ssh_backend,
-            restart_application
+            restart_application,
+            check_and_install_native_update
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {

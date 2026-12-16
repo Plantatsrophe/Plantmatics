@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -64,7 +65,11 @@ def _load_na_rings_projected_km() -> Dict[str, List[Tuple[np.ndarray, np.ndarray
         return _BASEMAP_CACHE
 
     json_p = PROJECT_ROOT / "data" / "environmental" / "basemap" / "na_basemap_lonlat.json"
-    if not json_p.is_file():
+    skip_net = (
+        str(os.environ.get("PLANTMATICS_FAST_AUDIT", "")).strip() == "1"
+        or str(os.environ.get("PLANTMATICS_AIRGAPPED", "")).strip().lower() in {"1", "true", "yes"}
+    )
+    if not json_p.is_file() and not skip_net:
         r_script = (
             "source('plantmatics/figures/shared/theme_plantmatics_pub.R'); "
             "invisible(.build_na_basemap_5070_bundle(allow_download = TRUE))"

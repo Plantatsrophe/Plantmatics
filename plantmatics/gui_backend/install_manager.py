@@ -2,19 +2,28 @@
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 import threading
 import time
-from typing import Any, Dict, List, Optional, Sequence, Set
+from typing import Any, Dict, List, Optional, Sequence
 
+from plantmatics.gui_backend.install_prefs import (
+    auto_download_models_enabled,
+    build_asset_catalog,
+    default_asset_dest_root,
+    ensure_asset_ready_on_demand_impl,
+    is_asset_enabled,
+    is_preview_download_mode,
+    load_disabled_asset_ids,
+    public_asset_dict,
+    save_disabled_asset_ids,
+)
 from plantmatics.packaging_tools.resumable_downloader import (
     AirGappedNetworkError,
     download_asset_resumable,
     is_airgapped_mode,
     load_asset_manifest,
-    resolve_offline_asset_file,
 )
 from plantmatics.vision.lm3.onnx_provider_utils import resolve_onnx_providers
 
@@ -24,86 +33,7 @@ _INSTALL_LOCK = threading.RLock()
 _SETUP_COMPLETED = False
 _QUEUED_IDS: set[str] = set()
 _PAUSE_EVENTS: Dict[str, threading.Event] = {}
-
-
-def _default_asset_dest_root() -> Path:
-    for env_key in ("PLANTMATICS_ASSET_DEST_DIR", "PLANTMATICS_WORKSPACE_ROOT"):
-        raw = str(os.environ.get(env_key, "")).strip()
-        if raw:
-            return Path(raw)
-    return PROJECT_ROOT
-
-
-def _model_prefs_path() -> Path:
-    return _default_asset_dest_root() / ".plantmatics_model_prefs.json"
-
-
-def load_disabled_asset_ids() -> Set[str]:
-    """Read user-disabled model asset IDs from persistent local preferences."""
-    p = _model_prefs_path()
-    if not p.is_file():
-        return set()
-    try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-        raw = data.get("disabled_asset_ids", []) if isinstance(data, dict) else []
-        return {str(x).strip() for x in raw if str(x).strip()}
-    except Exception:
-        return set()
-
-
-def _save_disabled_asset_ids(disabled: Set[str]) -> None:
-    p = _model_prefs_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.parent / f"{p.name}.{os.getpid()}.tmp"
-    tmp.write_text(
-        json.dumps({"disabled_asset_ids": sorted(disabled)}, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    os.replace(tmp, p)
-
-
-def is_asset_enabled(asset_id: str) -> bool:
-    """Return True unless the user explicitly toggled this model off."""
-    return str(asset_id).strip() not in load_disabled_asset_ids()
-
-
-def _build_catalog(
-    *,
-    offline_dir: Optional[Path] = None,
-    project_root: Optional[Path] = None,
-) -> Dict[str, Dict[str, Any]]:
-    manifest = load_asset_manifest()
-    disabled_ids = load_disabled_asset_ids()
-    cat: Dict[str, Dict[str, Any]] = {}
-    for spec in manifest["assets"]:
-        hit = resolve_offline_asset_file(
-            spec,
-            offline_dir=offline_dir,
-            project_root=project_root or PROJECT_ROOT,
-        )
-        already = hit is not None
-        cat[spec["asset_id"]] = {
-            "asset_id": spec["asset_id"],
-            "title": spec["title"],
-            "category": spec["category"],
-            "description": spec["description"],
-            "total_mb": float(spec["total_mb"]),
-            "downloaded_mb": float(spec["total_mb"]) if already else 0.0,
-            "pct": 100.0 if already else 0.0,
-            "speed_mbps": 0.0,
-            "status": "installed" if already else "available",
-            "sha256_verified": already,
-            "core_required": bool(spec["core_required"]),
-            "enabled": spec["asset_id"] not in disabled_ids,
-            "local_probe": str(spec.get("local_probe") or ""),
-            "sha256": str(spec.get("sha256") or ""),
-            "download_urls": list(spec.get("download_urls") or []),
-            "resolved_path": str(hit) if hit is not None else "",
-        }
-    return cat
-
-
-_CATALOG: Dict[str, Dict[str, Any]] = _build_catalog()
+_CATALOG: Dict[str, Dict[str, Any]] = build_asset_catalog()
 
 
 def reload_catalog_from_environment(
@@ -119,17 +49,8 @@ def reload_catalog_from_environment(
         _PAUSE_EVENTS.clear()
         if reset_setup:
             _SETUP_COMPLETED = False
-        _CATALOG = _build_catalog(offline_dir=offline_dir, project_root=project_root)
+        _CATALOG = build_asset_catalog(offline_dir=offline_dir, project_root=project_root)
     return get_install_status()
-
-
-def _is_preview_download_mode() -> bool:
-    if str(os.environ.get("PLANTMATICS_ASSET_MIRROR_URL", "")).strip():
-        return False
-    for env_key in ("PLANTMATICS_PREVIEW_DOWNLOADS", "PLANTMATICS_FAST_AUDIT", "PLANTMATICS_DEMO_MODE"):
-        if str(os.environ.get(env_key, "")).strip().lower() in {"1", "true", "yes"}:
-            return True
-    return False
 
 
 def _advance_real_http_worker(asset_id: str, mirror_base: str = "") -> None:
@@ -138,8 +59,7 @@ def _advance_real_http_worker(asset_id: str, mirror_base: str = "") -> None:
         if not item or item["status"] != "downloading":
             return
         rel = str(item.get("local_probe") or f"models/{asset_id}.bin")
-        dest_root = _default_asset_dest_root()
-        dest = dest_root / rel
+        dest = default_asset_dest_root() / rel
         urls = list(item.get("download_urls") or [])
         if mirror_base:
             urls = [f"{mirror_base.rstrip('/')}/{Path(rel).name}"] + urls
@@ -163,8 +83,7 @@ def _advance_real_http_worker(asset_id: str, mirror_base: str = "") -> None:
             if not cur:
                 return
             cur["downloaded_mb"] = round(done_b / (1024.0 * 1024.0), 2)
-            denom = max(1, total_b)
-            cur["pct"] = round(min(99.5, (done_b / denom) * 100.0), 1)
+            cur["pct"] = round(min(99.5, (done_b / max(1, total_b)) * 100.0), 1)
             cur["speed_mbps"] = round(mbps, 1)
 
     try:
@@ -208,7 +127,7 @@ def _advance_download_worker(asset_id: str) -> None:
                 item["status"] = "paused"
             _QUEUED_IDS.discard(asset_id)
         return
-    if not _is_preview_download_mode():
+    if not is_preview_download_mode():
         _advance_real_http_worker(asset_id, mirror_base)
         return
     while True:
@@ -259,33 +178,6 @@ def _run_batch_queue(asset_ids: Sequence[str]) -> None:
         time.sleep(0.06)
 
 
-def _public_asset_dict(item: Dict[str, Any]) -> Dict[str, Any]:
-    return {
-        "asset_id": item["asset_id"],
-        "title": item["title"],
-        "category": item["category"],
-        "description": item["description"],
-        "total_mb": item["total_mb"],
-        "downloaded_mb": item["downloaded_mb"],
-        "pct": item["pct"],
-        "speed_mbps": item["speed_mbps"],
-        "status": item["status"],
-        "sha256_verified": item["sha256_verified"],
-        "core_required": item["core_required"],
-        "enabled": bool(item.get("enabled", True)),
-        "error_message": str(item.get("error_message") or ""),
-    }
-
-
-def _auto_download_models_enabled() -> bool:
-    if is_airgapped_mode() or _is_preview_download_mode():
-        return False
-    override = str(os.environ.get("PLANTMATICS_AUTO_DOWNLOAD_MODELS", "")).strip().lower()
-    if override in {"0", "false", "no"}:
-        return False
-    return True
-
-
 def get_install_status() -> Dict[str, Any]:
     """Return full asset catalog, aggregate progress, flavor info, and hardware acceleration details."""
     providers = resolve_onnx_providers()
@@ -299,7 +191,7 @@ def get_install_status() -> Dict[str, Any]:
     if app_flavor not in {"core", "offline"}:
         app_flavor = "offline" if os.environ.get("PLANTMATICS_OFFLINE_BUNDLE_DIR") else "core"
     with _INSTALL_LOCK:
-        assets = [_public_asset_dict(v) for v in _CATALOG.values()]
+        assets = [public_asset_dict(v) for v in _CATALOG.values()]
         total_mb = round(sum(a["total_mb"] for a in assets), 1)
         done_mb = round(sum(a["downloaded_mb"] for a in assets), 1)
         installed_n = sum(1 for a in assets if a["status"] == "installed")
@@ -312,7 +204,7 @@ def get_install_status() -> Dict[str, Any]:
             "default_profile": "full",
             "app_flavor": app_flavor,
             "airgapped_mode": is_airgapped_mode(),
-            "auto_download_models": _auto_download_models_enabled(),
+            "auto_download_models": auto_download_models_enabled(),
             "setup_completed": bool(_SETUP_COMPLETED or all_installed),
             "all_installed": all_installed,
             "installed_count": installed_n,
@@ -362,7 +254,7 @@ def start_single_download(
             }
             _CATALOG[asset_id] = item
         if item["status"] == "installed":
-            return _public_asset_dict(item)
+            return public_asset_dict(item)
         if is_airgapped_mode():
             raise AirGappedNetworkError(f"Asset '{asset_id}' is missing and PLANTMATICS_AIRGAPPED=1 is active.")
         if item["status"] != "downloading":
@@ -372,7 +264,7 @@ def start_single_download(
             if ev is not None:
                 ev.clear()
             threading.Thread(target=_advance_download_worker, args=(asset_id,), daemon=True).start()
-        return _public_asset_dict(item)
+        return public_asset_dict(item)
 
 
 def pause_single_download(asset_id: str) -> Dict[str, Any]:
@@ -388,7 +280,7 @@ def pause_single_download(asset_id: str) -> Dict[str, Any]:
             item["status"] = "paused"
             item["speed_mbps"] = 0.0
         _QUEUED_IDS.discard(asset_id)
-        return _public_asset_dict(item)
+        return public_asset_dict(item)
 
 
 def start_install_batch(
@@ -441,47 +333,26 @@ def set_asset_enabled(asset_id: str, enabled: bool) -> Dict[str, Any]:
             disabled.discard(aid)
         else:
             disabled.add(aid)
-        _save_disabled_asset_ids(disabled)
+        save_disabled_asset_ids(disabled)
         item["enabled"] = bool(enabled)
     return get_install_status()
 
 
 def ensure_asset_ready_on_demand(filename_or_stem: str) -> Optional[Path]:
     """If an enabled manifest vision model is missing on disk, fetch and SHA-256 verify it on demand."""
-    if is_airgapped_mode() or _is_preview_download_mode():
-        return None
-    target_stem = Path(str(filename_or_stem)).stem
-    manifest = load_asset_manifest()
-    matched = None
-    for spec in manifest["assets"]:
-        probe_p = Path(str(spec.get("local_probe") or ""))
-        if spec.get("asset_id") == filename_or_stem or probe_p.name == filename_or_stem or probe_p.stem == target_stem:
-            matched = spec
-            break
-    if matched is None or not is_asset_enabled(str(matched["asset_id"])):
-        return None
-    existing = resolve_offline_asset_file(matched, project_root=_default_asset_dest_root())
-    if existing is not None and existing.is_file():
-        return existing
-    urls = list(matched.get("download_urls") or [])
-    if not urls:
-        return None
-    dest = _default_asset_dest_root() / str(matched["local_probe"])
-    res = download_asset_resumable(
-        asset_id=str(matched["asset_id"]),
-        urls=urls,
-        dest_path=dest,
-        expected_sha256=str(matched.get("sha256") or "").strip() or None,
-    )
-    if res.get("status") == "installed" and dest.is_file():
-        with _INSTALL_LOCK:
-            cur = _CATALOG.get(str(matched["asset_id"]))
-            if cur:
-                cur["status"] = "installed"
-                cur["downloaded_mb"] = cur["total_mb"]
-                cur["pct"] = 100.0
-                cur["sha256_verified"] = True
-                cur["resolved_path"] = str(dest)
-                cur["error_message"] = ""
-        return dest.resolve()
-    return None
+    return ensure_asset_ready_on_demand_impl(filename_or_stem, _CATALOG, _INSTALL_LOCK)
+
+
+__all__ = [
+    "ensure_asset_ready_on_demand",
+    "get_install_status",
+    "get_regional_packs",
+    "is_asset_enabled",
+    "load_disabled_asset_ids",
+    "mark_setup_completed",
+    "pause_single_download",
+    "reload_catalog_from_environment",
+    "set_asset_enabled",
+    "start_install_batch",
+    "start_single_download",
+]

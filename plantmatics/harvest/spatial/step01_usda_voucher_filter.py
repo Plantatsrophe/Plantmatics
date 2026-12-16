@@ -140,9 +140,21 @@ def filter_vouchers_by_usda_county_range(
         for r in taxon_ranges.values()
     ) or any(bool(v) for v in ns_ranges_by_taxon.values())
     if not has_any_mapped:
-        out_df["usda_symbol"] = ""
-        out_df["usda_county_status"] = "unmapped_taxon"
-        stats["unmapped_or_non_us"] = len(out_df)
+        syms_out: List[str] = []
+        statuses_out: List[str] = []
+        for idx_pos, row in enumerate(rows_records):
+            tx = resolved_taxa[idx_pos]
+            cs_v = str(row.get("concept_synonymy_status") or "").strip()
+            raw_sp_v = str(row.get("species_standardized") or row.get("scientificName") or tx or "").strip().lower()
+            syms_out.append("")
+            if cs_v == "Putative_Novel_Query" or raw_sp_v == "packera sp. nov.":
+                statuses_out.append("putative_novel_query_exempt")
+                stats["putative_novel_query_exempt"] = int(stats.get("putative_novel_query_exempt", 0)) + 1
+            else:
+                statuses_out.append("unmapped_taxon")
+                stats["unmapped_or_non_us"] += 1
+        out_df["usda_symbol"] = syms_out
+        out_df["usda_county_status"] = statuses_out
         return out_df, stats
 
     spatial_graph = _usda.load_us_county_spatial_graph(

@@ -33,11 +33,25 @@ class TestSizeCalibrationAndWeighting(unittest.TestCase):
     """Verify audited landmark calibration, zero size fabrication, and conformal size gating."""
 
     def test_curated_scale_overrides_and_detached_cauline_rezone(self) -> None:
-        overrides = load_curated_scale_overrides(PROJECT_ROOT / "data")
+        with tempfile.TemporaryDirectory() as td:
+            data_dir = Path(td) / "data"
+            tax_dir = data_dir / "taxonomy"
+            tax_dir.mkdir(parents=True, exist_ok=True)
+            (tax_dir / "curated_scale_overrides.csv").write_text(
+                "catalogNumber,pixels_per_mm,span_px,span_mm\n"
+                "NCU00438250,9.9301,,\n"
+                "NCU00445611,,1062.0,100.0\n"
+                "NCU00445867,10.1250,,\n"
+                "OUT_OF_RANGE,120.0,,\n",
+                encoding="utf-8",
+            )
+            overrides = load_curated_scale_overrides(data_dir)
         self.assertIn("NCU00438250", overrides)
         self.assertIn("NCU00445611", overrides)
         self.assertIn("NCU00445867", overrides)
+        self.assertNotIn("OUT_OF_RANGE", overrides)
         self.assertAlmostEqual(overrides["NCU00438250"], 9.9301, places=2)
+        self.assertAlmostEqual(overrides["NCU00445611"], 10.62, places=2)
         self.assertEqual(MANUAL_LANDMARK_SOURCE, "manual_landmark_calibrated")
 
         el_df = pd.DataFrame([

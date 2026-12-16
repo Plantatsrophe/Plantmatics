@@ -209,7 +209,7 @@ class TestPhase5PackagingAndInstallers(unittest.TestCase):
                 output_dir=tmp_p / "dist_core",
                 version="1.0.0",
                 assets_source_dir=None,
-                runtime_archive_path=dummy_rt,
+                runtime_tar_path=dummy_rt,
                 create_updater_artifacts=False,
                 build_deb=True,
                 max_workers=2,
