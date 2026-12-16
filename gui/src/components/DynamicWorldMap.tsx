@@ -102,7 +102,7 @@ function buildMapLibreStyle(styleId: BasemapStyleId): StyleSpecification {
     layers.push({ id: "pm-tiles-layer", type: "raster", source: "pm-raster-tiles" });
   }
   layers.push(
-    { id: "pm-ecoregions-layer", type: "fill", source: "pm-ecoregions", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.8 } },
+    { id: "pm-ecoregions-layer", type: "fill", source: "pm-ecoregions", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.32 } },
     { id: "pm-borders-layer", type: "line", source: "pm-borders", paint: { "line-color": "#64748B", "line-opacity": 0.45, "line-dasharray": [3, 2] } },
     { id: "pm-hulls-fill", type: "fill", source: "pm-hulls", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.16 } },
     { id: "pm-hulls-line", type: "line", source: "pm-hulls", paint: { "line-color": ["get", "color"], "line-width": 1.8, "line-dasharray": [4, 2] } },

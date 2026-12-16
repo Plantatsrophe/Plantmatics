@@ -89,10 +89,14 @@ fn has_valid_updater_pubkey(app: &tauri::App) -> bool {
         .unwrap_or(false)
 }
 
+const TAURI_BETA_FEED_URL: &str =
+    "https://raw.githubusercontent.com/Plantatsrophe/Plantmatics/updater-feeds/tauri-latest-beta.json";
+
 #[tauri::command]
 async fn check_and_install_native_update(
     app: tauri::AppHandle,
     state: State<'_, BackendState>,
+    channel: Option<String>,
 ) -> Result<String, String> {
     let enabled = state
         .config
@@ -102,7 +106,16 @@ async fn check_and_install_native_update(
     if !enabled {
         return Ok("FALLBACK_TARBALL".to_string());
     }
-    let updater = app.updater().map_err(|e| e.to_string())?;
+    let updater = if channel.as_deref() == Some("beta") {
+        let beta_url = tauri::Url::parse(TAURI_BETA_FEED_URL).map_err(|e| e.to_string())?;
+        app.updater_builder()
+            .endpoints(vec![beta_url])
+            .map_err(|e| e.to_string())?
+            .build()
+            .map_err(|e| e.to_string())?
+    } else {
+        app.updater().map_err(|e| e.to_string())?
+    };
     let Some(update) = updater.check().await.map_err(|e| e.to_string())? else {
         return Ok("UP_TO_DATE".to_string());
     };

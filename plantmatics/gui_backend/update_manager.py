@@ -23,7 +23,7 @@ from plantmatics.packaging_tools.resumable_downloader import (
 )
 
 DEFAULT_STABLE_FEED_URL = "https://github.com/Plantatsrophe/Plantmatics/releases/latest/download/latest.json"
-DEFAULT_BETA_FEED_URL = "https://github.com/Plantatsrophe/Plantmatics/releases/latest/download/latest-beta.json"
+DEFAULT_BETA_FEED_URL = "https://raw.githubusercontent.com/Plantatsrophe/Plantmatics/updater-feeds/latest-beta.json"
 DEFAULT_RELEASES_API_URL = "https://api.github.com/repos/Plantatsrophe/Plantmatics/releases?per_page=10"
 
 _PLATFORM_LOOKUP_ORDER = {
@@ -200,9 +200,9 @@ class AppUpdateManager:
         try:
             feed = _fetch_json_url(eff_url)
         except urllib.error.HTTPError as err:
-            if err.code == 404 and is_default_github:
+            if err.code == 404 and eff_url == DEFAULT_BETA_FEED_URL:
                 try:
-                    feed = _fetch_latest_prerelease_feed(prefer_beta=(eff_url == DEFAULT_BETA_FEED_URL))
+                    feed = _fetch_latest_prerelease_feed(prefer_beta=True)
                 except Exception:
                     feed = None
             if feed is None:

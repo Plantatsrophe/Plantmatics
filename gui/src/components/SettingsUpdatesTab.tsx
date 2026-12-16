@@ -76,7 +76,9 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
     try {
       const t = (window as unknown as { __TAURI_INTERNALS__?: { invoke?: (c: string, a?: Record<string, unknown>) => Promise<unknown> } }).__TAURI_INTERNALS__;
       if (t?.invoke) {
-        const nativeRes = await t.invoke("check_and_install_native_update").catch(() => "FALLBACK_TARBALL");
+        const nativeRes = await t
+          .invoke("check_and_install_native_update", { channel: props.status?.channel || "stable" })
+          .catch(() => "FALLBACK_TARBALL");
         if (typeof nativeRes === "string" && nativeRes.startsWith("INSTALLED:")) {
           props.onToast("Verified native binary update installed; restarting Plantmatics Studio...", "success");
           return;

@@ -473,7 +473,10 @@ jobs:
             --sig-dir release_out \
             --output release_out/latest.json \
             --tauri-output release_out/tauri-latest.json
-          if [ "$CHAN" = "beta" ]; then cp release_out/latest.json release_out/latest-beta.json; fi
+          cp release_out/latest.json release_out/latest-beta.json
+          if [ -f release_out/tauri-latest.json ]; then
+            cp release_out/tauri-latest.json release_out/tauri-latest-beta.json
+          fi
 
           if [ -n "$GPG_PRIVATE_KEY" ]; then
             printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
@@ -570,3 +573,22 @@ jobs:
           prerelease: true
           make_latest: false
           generate_release_notes: true
+
+      - name: Publish rolling beta/pre-release updater feeds to updater-feeds branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REL_TAG: ${{ github.ref_name }}
+        run: |
+          FEED_DIR="$(mktemp -d)"
+          cp release_out/latest-beta.json "$FEED_DIR/latest-beta.json"
+          if [ -f release_out/tauri-latest-beta.json ]; then
+            cp release_out/tauri-latest-beta.json "$FEED_DIR/tauri-latest-beta.json"
+          fi
+          cd "$FEED_DIR"
+          git init -b updater-feeds
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -m "chore(updater): update beta/pre-release feeds for $REL_TAG"
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push --force origin updater-feeds
