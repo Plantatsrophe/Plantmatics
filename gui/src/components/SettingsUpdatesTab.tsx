@@ -11,6 +11,8 @@ interface SettingsUpdatesTabProps {
 
 export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
   const [checking, setChecking] = useState(false);
+  const [nativeDownloading, setNativeDownloading] = useState(false);
+  const [nativeProg, setNativeProg] = useState<{ downloaded: number; total: number } | null>(null);
   const [feedDraft, setFeedDraft] = useState(props.status?.feed_url || "");
   const [feedErr, setFeedErr] = useState("");
 
@@ -18,15 +20,33 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
     setFeedDraft(props.status?.feed_url || "");
   }, [props.status?.feed_url]);
 
-  const isDownloading = props.status?.state === "downloading" || props.status?.state === "verifying";
+  const isDownloading =
+    nativeDownloading || props.status?.state === "downloading" || props.status?.state === "verifying";
 
   useEffect(() => {
     if (!isDownloading) return;
     const id = window.setInterval(() => {
+      if (nativeDownloading) {
+        const t = (window as unknown as {
+          __TAURI_INTERNALS__?: {
+            invoke?: (c: string) => Promise<{ active?: boolean; downloaded?: number; total?: number }>;
+          };
+        }).__TAURI_INTERNALS__;
+        if (t?.invoke) {
+          void t
+            .invoke("get_native_update_progress")
+            .then((p) => {
+              if (p && typeof p.downloaded === "number") {
+                setNativeProg({ downloaded: p.downloaded, total: Number(p.total || 0) });
+              }
+            })
+            .catch(() => undefined);
+        }
+      }
       void apiClient.getUpdateStatus().then(props.onStatusChange).catch(() => undefined);
-    }, 180);
+    }, 450);
     return () => window.clearInterval(id);
-  }, [isDownloading, props.onStatusChange]);
+  }, [isDownloading, nativeDownloading, props.onStatusChange]);
 
   async function handleCheckNow() {
     setChecking(true);
@@ -72,13 +92,21 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
   }
 
   async function handleDownload() {
+    if (nativeDownloading || isDownloading) return;
     setFeedErr("");
+    setNativeDownloading(true);
+    setNativeProg({ downloaded: 0, total: 0 });
     try {
       const t = (window as unknown as { __TAURI_INTERNALS__?: { invoke?: (c: string, a?: Record<string, unknown>) => Promise<unknown> } }).__TAURI_INTERNALS__;
       if (t?.invoke) {
+        props.onToast(`Preparing Plantmatics v${props.status?.latest_version || ""} update download...`, "info");
         const nativeRes = await t
           .invoke("check_and_install_native_update", { channel: props.status?.channel || "stable" })
           .catch(() => "FALLBACK_TARBALL");
+        if (nativeRes === "IN_PROGRESS") {
+          props.onToast("An update download is already in progress.", "info");
+          return;
+        }
         if (typeof nativeRes === "string" && nativeRes.startsWith("INSTALLED:")) {
           props.onToast("Verified native binary update installed; restarting Plantmatics Studio...", "success");
           return;
@@ -91,6 +119,9 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
       const em = err instanceof Error ? err.message : String(err);
       setFeedErr(em);
       props.onToast(`Update download failed: ${em}`);
+    } finally {
+      setNativeDownloading(false);
+      setNativeProg(null);
     }
   }
 
@@ -217,23 +248,35 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
             </div>
           )}
 
-          {(st.state === "downloading" || st.state === "ready_to_restart") && (
-            <div>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, marginBottom: 5 }}>
-                <span className="muted">
-                  {st.state === "ready_to_restart"
-                    ? "SHA-256 Cryptographic Verification Passed"
-                    : `Downloading verified update package (${st.downloaded_mb.toFixed(2)} / ${st.total_mb.toFixed(2)} MB)`}
-                </span>
-                <span className="mono-num" style={{ fontWeight: 600 }}>
-                  {Math.round(st.download_pct)}%
-                </span>
+          {(nativeDownloading || st.state === "downloading" || st.state === "ready_to_restart") && (() => {
+            const useNative = nativeDownloading && st.state !== "downloading" && st.state !== "ready_to_restart";
+            const dlMb = useNative ? (nativeProg?.downloaded || 0) / (1024 * 1024) : st.downloaded_mb;
+            const totMb = useNative ? (nativeProg?.total || 0) / (1024 * 1024) : st.total_mb;
+            const pctVal = useNative
+              ? (totMb > 0 ? Math.min(99, Math.round((dlMb / totMb) * 100)) : 5)
+              : Math.round(st.download_pct);
+            return (
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, marginBottom: 5 }}>
+                  <span className="muted">
+                    {st.state === "ready_to_restart"
+                      ? "SHA-256 Cryptographic Verification Passed"
+                      : useNative
+                        ? totMb > 0
+                          ? `Downloading signed native installer (${dlMb.toFixed(1)} / ${totMb.toFixed(1)} MB)`
+                          : "Contacting update server & verifying release package..."
+                        : `Downloading verified update package (${dlMb.toFixed(2)} / ${totMb.toFixed(2)} MB)`}
+                  </span>
+                  <span className="mono-num" style={{ fontWeight: 600 }}>
+                    {useNative && totMb <= 0 ? "..." : `${pctVal}%`}
+                  </span>
+                </div>
+                <div className="progress-track" data-testid="updates-download-progress">
+                  <div className={`progress-fill ${isDownloading ? "active" : ""}`} style={{ width: `${pctVal}%` }} />
+                </div>
               </div>
-              <div className="progress-track" data-testid="updates-download-progress">
-                <div className={`progress-fill ${isDownloading ? "active" : ""}`} style={{ width: `${st.download_pct}%` }} />
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             {st.state === "update_available" && (
@@ -242,9 +285,10 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
                   type="button"
                   className="btn btn-primary"
                   data-testid="updates-download-btn"
+                  disabled={nativeDownloading || isDownloading}
                   onClick={() => void handleDownload()}
                 >
-                  <ArrowDownCircle size={14} /> Download Update
+                  <ArrowDownCircle size={14} /> {nativeDownloading ? "Downloading Update..." : "Download Update"}
                 </button>
                 <button
                   type="button"

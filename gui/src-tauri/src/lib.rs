@@ -1,8 +1,13 @@
 mod embedded_runtime;
+mod native_updater;
 
 use embedded_runtime::{
     apply_runtime_env, find_frontend_override_dir, prepare_bundled_archives,
     resolve_or_apply_app_override, runtime_python_path,
+};
+use native_updater::{
+    check_and_install_native_update, get_native_update_progress, has_valid_updater_pubkey,
+    stop_sidecar, NativeUpdateProgress,
 };
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -12,7 +17,6 @@ use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager, State};
-use tauri_plugin_updater::UpdaterExt;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -30,10 +34,11 @@ pub struct BackendConfig {
     pub startup_error: Option<String>,
 }
 
-struct BackendState {
-    config: Mutex<BackendConfig>,
-    sidecar: Arc<Mutex<Option<Child>>>,
-    active_work_guard: Arc<Mutex<bool>>,
+pub(crate) struct BackendState {
+    pub(crate) config: Mutex<BackendConfig>,
+    pub(crate) sidecar: Arc<Mutex<Option<Child>>>,
+    pub(crate) active_work_guard: Arc<Mutex<bool>>,
+    pub(crate) native_update_progress: Arc<Mutex<NativeUpdateProgress>>,
 }
 
 #[tauri::command]
@@ -83,82 +88,9 @@ fn set_remote_ssh_backend(
     Ok(updated)
 }
 
-fn has_valid_updater_pubkey(app: &tauri::App) -> bool {
-    app.config()
-        .plugins
-        .0
-        .get("updater")
-        .and_then(|v| v.get("pubkey"))
-        .and_then(|v| v.as_str())
-        .map(|s| {
-            let trimmed = s.trim();
-            !trimmed.is_empty() && !trimmed.contains("PLACEHOLDER")
-        })
-        .unwrap_or(false)
-}
-
-const TAURI_BETA_FEED_URL: &str =
-    "https://raw.githubusercontent.com/Plantatsrophe/Plantmatics/updater-feeds/tauri-latest-beta.json";
-
-#[tauri::command]
-async fn check_and_install_native_update(
-    app: tauri::AppHandle,
-    state: State<'_, BackendState>,
-    channel: Option<String>,
-) -> Result<String, String> {
-    let enabled = state
-        .config
-        .lock()
-        .map(|g| g.native_updater_configured)
-        .unwrap_or(false);
-    if !enabled {
-        return Ok("FALLBACK_TARBALL".to_string());
-    }
-    let updater = if channel.as_deref() == Some("beta") {
-        let beta_url = tauri::Url::parse(TAURI_BETA_FEED_URL).map_err(|e| e.to_string())?;
-        app.updater_builder()
-            .endpoints(vec![beta_url])
-            .map_err(|e| e.to_string())?
-            .build()
-            .map_err(|e| e.to_string())?
-    } else {
-        app.updater().map_err(|e| e.to_string())?
-    };
-    let Some(update) = updater.check().await.map_err(|e| e.to_string())? else {
-        return Ok("UP_TO_DATE".to_string());
-    };
-    let _ver = update.version.clone();
-    let app_for_dl = app.clone();
-    let mut downloaded: u64 = 0;
-    update
-        .download_and_install(
-            move |chunk_len, content_len| {
-                downloaded = downloaded.saturating_add(chunk_len as u64);
-                let _ = app_for_dl.emit("native-update-progress", serde_json::json!({ "downloaded": downloaded, "total": content_len }));
-            },
-            || {},
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-    if let Ok(mut guard) = state.sidecar.lock() {
-        if let Some(mut proc_h) = guard.take() {
-            let _ = proc_h.kill();
-            let _ = proc_h.wait();
-        }
-    }
-    app.restart();
-    #[allow(unreachable_code)]
-    Ok(format!("INSTALLED:{_ver}"))
-}
-
 #[tauri::command]
 fn restart_application(app: tauri::AppHandle, state: State<'_, BackendState>) {
-    if let Ok(mut guard) = state.sidecar.lock() {
-        if let Some(mut proc_h) = guard.take() {
-            let _ = proc_h.kill();
-            let _ = proc_h.wait();
-        }
-    }
+    stop_sidecar(&state.sidecar);
     app.restart();
 }
 
@@ -342,6 +274,7 @@ pub fn run() {
                 config: Mutex::new(initial),
                 sidecar: Arc::clone(&sidecar_slot),
                 active_work_guard: Arc::new(Mutex::new(false)),
+                native_update_progress: Arc::new(Mutex::new(NativeUpdateProgress::default())),
             });
 
             if autostart {
@@ -465,6 +398,7 @@ pub fn run() {
             set_remote_ssh_backend,
             set_active_work_guard,
             restart_application,
+            get_native_update_progress,
             check_and_install_native_update
         ])
         .on_window_event(|window, event| match event {

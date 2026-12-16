@@ -101,6 +101,15 @@ class TestPhase6I18nAndA11yHygiene(unittest.TestCase):
         assert m is not None
         self.assertGreaterEqual(int(m.group(1)), 500)
 
+        native_upd = (PROJECT_ROOT / "gui" / "src-tauri" / "src" / "native_updater.rs").read_text(encoding="utf-8")
+        self.assertIn('var_os("APPIMAGE").is_none()', native_upd)
+        self.assertIn("InFlightGuard", native_upd)
+        self.assertIn("get_native_update_progress", native_upd)
+
+        upd_tab = (GUI_SRC / "components" / "SettingsUpdatesTab.tsx").read_text(encoding="utf-8")
+        self.assertIn("nativeDownloading", upd_tab)
+        self.assertIn("get_native_update_progress", upd_tab)
+
 
 if __name__ == "__main__":
     unittest.main()
