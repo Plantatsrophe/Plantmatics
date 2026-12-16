@@ -257,8 +257,8 @@ class TestPhase3BackendCurationMonograph(unittest.TestCase):
         self.assertEqual(iucn["Packera aurea"]["natureserve_g_rank_est"], "G5")
         self.assertFalse(iucn["Packera aurea"]["requires_locality_redaction"])
 
-        vault = encrypt_sensitive_localities_vault(vouchers, passphrase="HerbariumVault#2027", sensitive_taxa=["Packera dubia"])
-        recovered = decrypt_sensitive_localities_vault(vault, passphrase="HerbariumVault#2027")
+        vault = encrypt_sensitive_localities_vault(vouchers, passphrase="CustomBotanyVault#2027", sensitive_taxa=["Packera dubia"])
+        recovered = decrypt_sensitive_localities_vault(vault, passphrase="CustomBotanyVault#2027")
         self.assertEqual(len(recovered), 3)
         self.assertAlmostEqual(recovered[0]["decimalLatitude"], 34.6712, places=4)
         with self.assertRaises(ValueError):
@@ -282,7 +282,7 @@ class TestPhase3BackendCurationMonograph(unittest.TestCase):
                     "target_genus": "Packera", "active_modalities": ["vision", "morphometrics", "ecology"],
                     "bauplan_id": "herb_rosette_cauline", "exploratory_custom_threshold": True,
                     "custom_threshold_overrides": {"alpha_threshold": 0.01}, "vouchers": vouchers,
-                    "vault_passphrase": "HerbariumVault#2027", "output_dir": str(tmp_p / "mi_out"),
+                    "vault_passphrase": "CustomBotanyVault#2027", "output_dir": str(tmp_p / "mi_out"),
                 },
             )
             self.assertEqual(r_mi.status_code, 200, r_mi.text)
@@ -303,7 +303,7 @@ class TestPhase3BackendCurationMonograph(unittest.TestCase):
                     "target_genus": "Packera", "gbif_derived_doi": "10.15468/dd.test999",
                     "exploratory_custom_threshold": True, "vouchers": vouchers, "artifact_files": [str(fig_p)],
                     "methods_markdown": mi_body["methods"]["methods_markdown"], "bibtex_text": mi_body["methods"]["bibtex"],
-                    "public_reviewer_mode": True, "vault_passphrase": "HerbariumVault#2027",
+                    "public_reviewer_mode": True, "vault_passphrase": "CustomBotanyVault#2027",
                 },
             )
             self.assertEqual(r_ro.status_code, 200, r_ro.text)
