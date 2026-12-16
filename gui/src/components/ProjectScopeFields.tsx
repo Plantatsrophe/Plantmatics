@@ -43,16 +43,16 @@ export function ProjectScopeFields(props: ProjectScopeFieldsProps) {
 
   return (
     <div style={{ display: "grid", gap: 12 }}>
-      <div className="grid-2" style={{ gap: 10 }}>
+      <div className="form-grid-auto-wide" style={{ gap: 10 }}>
         <div style={{ display: "grid", gap: 5 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
             <span className="muted" style={{ fontSize: 12 }}>
               {value.taxonRankMode === "family" ? "Target Plant Family" : "Target Vascular Genus"}
             </span>
-            <div className="segmented-tabs" role="group" aria-label="Higher Taxon Rank" style={{ padding: 1 }}>
+            <div className="segmented-control" role="group" aria-label="Higher Taxon Rank" style={{ padding: 1 }}>
               <button
                 type="button"
-                className={`seg-btn ${value.taxonRankMode === "genus" ? "active" : ""}`}
+                className={`segmented-btn ${value.taxonRankMode === "genus" ? "active" : ""}`}
                 data-testid="project-rank-genus"
                 style={{ padding: "2px 7px", fontSize: 10.5 }}
                 onClick={() => patch({ taxonRankMode: "genus" })}
@@ -61,7 +61,7 @@ export function ProjectScopeFields(props: ProjectScopeFieldsProps) {
               </button>
               <button
                 type="button"
-                className={`seg-btn ${value.taxonRankMode === "family" ? "active" : ""}`}
+                className={`segmented-btn ${value.taxonRankMode === "family" ? "active" : ""}`}
                 data-testid="project-rank-family"
                 style={{ padding: "2px 7px", fontSize: 10.5 }}
                 onClick={() => patch({ taxonRankMode: "family" })}
@@ -102,14 +102,7 @@ export function ProjectScopeFields(props: ProjectScopeFieldsProps) {
       </div>
 
       <div style={{ display: "grid", gap: 6 }}>
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "minmax(220px, 1.25fr) minmax(200px, 1fr)",
-            gap: 10,
-            alignItems: "stretch",
-          }}
-        >
+        <div className="form-grid-auto-wide" style={{ gap: 10, alignItems: "stretch" }}>
           <label style={{ display: "grid", gap: 5, alignContent: "start" }}>
             <span className="muted" style={{ fontSize: 12 }}>Focal or Specific Species (Optional)</span>
             <input
@@ -222,7 +215,7 @@ export function ProjectScopeFields(props: ProjectScopeFieldsProps) {
           </span>
         </div>
 
-        <div className="grid-2" style={{ gap: 10 }}>
+        <div className="form-grid-auto-wide" style={{ gap: 10 }}>
           <label style={{ display: "grid", gap: 4 }}>
             <span className="muted" style={{ fontSize: 11.5 }}>Continent or Biogeographic Region</span>
             <select
@@ -283,7 +276,7 @@ export function ProjectScopeFields(props: ProjectScopeFieldsProps) {
         </div>
 
         {advancedOpen && (
-          <div className="grid-3" style={{ gap: 8, paddingTop: 4, borderTop: "1px solid var(--border-subtle)" }}>
+          <div className="form-grid-auto" style={{ gap: 8, paddingTop: 4, borderTop: "1px solid var(--border-subtle)" }}>
             <label style={{ display: "grid", gap: 3 }}>
               <span className="muted" style={{ fontSize: 11 }}>State / Province (comma-separated)</span>
               <input

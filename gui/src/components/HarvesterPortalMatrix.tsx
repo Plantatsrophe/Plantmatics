@@ -36,7 +36,7 @@ export function HarvesterPortalMatrix(props: HarvesterPortalMatrixProps) {
   return (
     <div style={{ display: "grid", gap: 14 }}>
       <div className="panel-card" style={{ boxShadow: "none", display: "grid", gap: 10 }}>
-        <div style={{ display: "grid", gridTemplateColumns: "1.3fr 1fr auto", gap: 10, alignItems: "end" }}>
+        <div className="form-grid-auto-wide" style={{ gap: 10, alignItems: "end" }}>
           <label style={{ display: "grid", gap: 4 }}>
             <span className="muted" style={{ fontSize: 12 }}>
               Target Genus, Focal Species, or List <strong style={{ color: "var(--text-primary)" }}>(separate multiple names with commas)</strong>
@@ -222,7 +222,7 @@ export function HarvesterPortalMatrix(props: HarvesterPortalMatrixProps) {
         <div style={{ fontWeight: 650, fontSize: 12.5, display: "inline-flex", alignItems: "center", gap: 6 }}>
           <UploadCloud size={14} color="var(--accent-botanical)" /> Universal Drop-In: IIIF Manifest v2/v3 or JSTOR Open Partner Bridge
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8 }}>
+        <div className="form-grid-auto-wide" style={{ gap: 8 }}>
           <input
             className="input-ctrl"
             style={{ fontSize: 12 }}

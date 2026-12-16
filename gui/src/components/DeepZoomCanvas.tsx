@@ -44,7 +44,10 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
   const [showMicroStrip, setShowMicroStrip] = useState(true);
   const [activeMicro, setActiveMicro] = useState<MicroOrganImage | null>(null);
   const [swapMicroToStage, setSwapMicroToStage] = useState(false);
-  const [organs, setOrgans] = useState<OrganRegion[]>(() => bauplanCfg.defaultRegions.map((o) => ({ ...o })));
+  const [organs, setOrgans] = useState<OrganRegion[]>(() =>
+    props.voucher.organ_regions?.length ? props.voucher.organ_regions.map((o) => ({ ...o })) : bauplanCfg.defaultRegions.map((o) => ({ ...o })),
+  );
+  const [imgNaturalSize, setImgNaturalSize] = useState<{ w: number; h: number }>({ w: 1000, h: 1400 });
   const [selectedOrganId, setSelectedOrganId] = useState<string>("");
   const [caliperPts, setCaliperPts] = useState<Array<[number, number]>>([]);
   const [landmarks, setLandmarks] = useState<PlacedLandmark[]>([]);
@@ -65,8 +68,12 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
     setSelectedOrganId("");
     setActiveMicro(null);
     setSwapMicroToStage(false);
-    setOrgans(cfg.defaultRegions.map((o) => ({ ...o })));
-  }, [props.voucher.catalogNumber, props.activeBauplanId]);
+    setOrgans(
+      props.voucher.organ_regions?.length
+        ? props.voucher.organ_regions.map((o) => ({ ...o }))
+        : cfg.defaultRegions.map((o) => ({ ...o })),
+    );
+  }, [props.voucher.catalogNumber, props.activeBauplanId, props.voucher.organ_regions]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -117,8 +124,8 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
   function handleOverlayClick(e: React.MouseEvent<SVGSVGElement>) {
     setSelectedOrganId("");
     const rect = e.currentTarget.getBoundingClientRect();
-    const x = Math.round(e.clientX - rect.left);
-    const y = Math.round(e.clientY - rect.top);
+    const x = Math.round(((e.clientX - rect.left) / Math.max(1, rect.width)) * imgNaturalSize.w);
+    const y = Math.round(((e.clientY - rect.top) / Math.max(1, rect.height)) * imgNaturalSize.h);
     if (props.toolMode === "landmark") {
       setLandmarks((prev) => {
         const idx = prev.length + 1;
@@ -140,21 +147,23 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
       setCaliperPts([p1, p2]);
       const pxDist = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
       const ppm = Number((pxDist / Math.max(0.1, knownMm)).toFixed(3));
-      const mmLen = Number((pxDist / Math.max(0.1, props.voucher.pixels_per_mm)).toFixed(1));
-      setLastMeasure(`${pxDist.toFixed(1)} px • ${ppm} px/mm (${mmLen} mm @ calibrated scale)`);
+      const mmLen = Number((pxDist / Math.max(0.1, props.voucher.pixels_per_mm || ppm)).toFixed(1));
+      setLastMeasure(`${pxDist.toFixed(1)} native px • ${ppm} px/mm (${mmLen} mm @ calibrated scale)`);
       setMidBadge(`${mmLen} mm • ${ppm} px/mm`);
       void props.onSaveCaliper(p1, p2, knownMm, ppm);
     }
   }
 
+  const svgScale = Math.max(0.8, imgNaturalSize.w / 680);
   let vernier: { p1a: [number, number]; p1b: [number, number]; p2a: [number, number]; p2b: [number, number]; mid: [number, number] } | null = null;
   if (caliperPts.length === 2) {
     const [p1, p2] = caliperPts;
     const dx = p2[0] - p1[0];
     const dy = p2[1] - p1[1];
     const len = Math.max(1, Math.hypot(dx, dy));
-    const nx = (-dy / len) * 11;
-    const ny = (dx / len) * 11;
+    const tick = 11 * svgScale;
+    const nx = (-dy / len) * tick;
+    const ny = (dx / len) * tick;
     vernier = {
       p1a: [p1[0] - nx, p1[1] - ny],
       p1b: [p1[0] + nx, p1[1] + ny],
@@ -217,20 +226,19 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
         <div
           data-testid="caliper-hud"
           style={{
-            position: "absolute", top: 56, left: "50%", transform: "translateX(-50%)", zIndex: 16,
-            background: "rgba(16, 20, 25, 0.94)", border: "1px solid rgba(216, 169, 91, 0.65)", borderRadius: 10,
-            padding: "6px 12px", display: "flex", alignItems: "center", gap: 8, fontSize: 12, boxShadow: "var(--shadow-floating)",
+            background: "rgba(16, 20, 25, 0.96)", borderBottom: "1px solid rgba(216, 169, 91, 0.45)",
+            padding: "6px 14px", display: "flex", alignItems: "center", justifyContent: "center", flexWrap: "wrap", gap: 8, fontSize: 12, flexShrink: 0,
           }}
         >
           <span>Reference Bar (mm):</span>
-          <input type="number" className="input-ctrl mono-num" style={{ width: 64, padding: "2px 7px" }} value={knownMm} onChange={(e) => setKnownMm(Number(e.target.value) || 50)} />
+          <input type="number" className="input-ctrl mono-num" style={{ width: 68, padding: "2px 7px" }} value={knownMm} onChange={(e) => setKnownMm(Number(e.target.value) || 50)} />
           <span className="mono-num" data-testid="caliper-readout" style={{ color: "var(--accent-type-gold)" }}>
             {lastMeasure || "Click 2 endpoints across the mounted scale bar"}
           </span>
         </div>
       )}
 
-      <div className={props.compareType ? "lightbox-split" : "lightbox-pane"} style={{ flex: 1, minHeight: 380 }}>
+      <div className={props.compareType ? "lightbox-split" : "lightbox-pane"} style={{ flex: 1, minHeight: 340 }}>
         <div
           ref={stageRef}
           className="lightbox-pane"
@@ -242,7 +250,7 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
           onPointerLeave={handlePointerUp}
           onDoubleClick={() => applyZoom(50)}
           style={{
-            width: "100%", height: "100%", padding: 18,
+            width: "100%", height: "100%", padding: 14,
             cursor: props.toolMode === "caliper" || props.toolMode === "landmark" ? "crosshair" : dragging ? "grabbing" : "grab",
             userSelect: "none",
           }}
@@ -255,90 +263,94 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
               transition: dragging ? "none" : "transform 130ms ease-out",
             }}
           >
-            <img
-              src={stageImageUri}
-              draggable={false}
-              alt={`Herbarium voucher ${props.voucher.catalogNumber} (${props.voucher.species_standardized})`}
-              style={{ maxHeight: "62vh", maxWidth: "100%", objectFit: "contain", borderRadius: 3, display: "block" }}
-            />
-            {props.showMask && !swapMicroToStage && props.visionPreview && (
-              <VisionPreviewOverlaySvg
-                preview={props.visionPreview}
-                pointerEventsNone={props.toolMode === "caliper" || props.toolMode === "landmark"}
+            <div style={{ position: "relative", display: "inline-block", lineHeight: 0, maxHeight: "100%", maxWidth: "100%" }}>
+              <img
+                src={stageImageUri}
+                draggable={false}
+                alt={`Herbarium voucher ${props.voucher.catalogNumber} (${props.voucher.species_standardized})`}
+                onLoad={(e) => {
+                  const nw = e.currentTarget.naturalWidth;
+                  const nh = e.currentTarget.naturalHeight;
+                  if (nw > 0 && nh > 0) setImgNaturalSize({ w: nw, h: nh });
+                }}
+                style={{ maxHeight: "calc(100vh - 235px)", maxWidth: "100%", objectFit: "contain", borderRadius: 3, display: "block" }}
               />
-            )}
-            {props.showMask && !swapMicroToStage && !props.visionPreview && (
+              {props.showMask && !swapMicroToStage && props.visionPreview && (
+                <VisionPreviewOverlaySvg
+                  preview={props.visionPreview}
+                  pointerEventsNone={props.toolMode === "caliper" || props.toolMode === "landmark"}
+                />
+              )}
+              {props.showMask && !swapMicroToStage && !props.visionPreview && (
+                <svg
+                  viewBox="0 0 100 100"
+                  preserveAspectRatio="none"
+                  style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: props.toolMode === "caliper" || props.toolMode === "landmark" ? "none" : "auto" }}
+                >
+                  {organs.map((org) => {
+                    const col = zoneColor(org.zone, props.activeBauplanId);
+                    return (
+                      <g
+                        key={org.id}
+                        data-testid={`organ-mask-${org.id}`}
+                        style={{ cursor: "pointer" }}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          setActiveMicro(null);
+                          setSelectedOrganId((cur) => (cur === org.id ? "" : org.id));
+                        }}
+                      >
+                        <rect
+                          x={org.x} y={org.y} width={org.w} height={org.h} rx="2.5"
+                          fill={org.excluded ? "rgba(213,94,0,0.12)" : `${col}1c`}
+                          stroke={org.excluded ? "#D55E00" : col}
+                          strokeWidth={selectedOrganId === org.id ? "1.1" : "0.75"}
+                          strokeDasharray={org.excluded ? "2 1.5" : "2.5 1.2"}
+                        />
+                      </g>
+                    );
+                  })}
+                </svg>
+              )}
               <svg
-                viewBox="0 0 100 100"
+                data-testid="caliper-interactive-layer"
+                viewBox={`0 0 ${imgNaturalSize.w} ${imgNaturalSize.h}`}
                 preserveAspectRatio="none"
-                style={{ position: "absolute", inset: 12, width: "calc(100% - 24px)", height: "calc(100% - 24px)", pointerEvents: props.toolMode === "caliper" || props.toolMode === "landmark" ? "none" : "auto" }}
+                onClick={handleOverlayClick}
+                style={{
+                  position: "absolute", inset: 0, width: "100%", height: "100%",
+                  pointerEvents: props.toolMode === "caliper" || props.toolMode === "landmark" ? "auto" : "none",
+                  cursor: props.toolMode === "caliper" || props.toolMode === "landmark" ? "crosshair" : "default",
+                }}
               >
-                {organs.map((org) => {
-                  const col = zoneColor(org.zone, props.activeBauplanId);
-                  return (
-                    <g
-                      key={org.id}
-                      data-testid={`organ-mask-${org.id}`}
-                      style={{ cursor: "pointer" }}
-                      onClick={(ev) => {
-                        ev.stopPropagation();
-                        setActiveMicro(null);
-                        setSelectedOrganId((cur) => (cur === org.id ? "" : org.id));
-                      }}
-                    >
-                      <rect
-                        x={org.x}
-                        y={org.y}
-                        width={org.w}
-                        height={org.h}
-                        rx="2.5"
-                        fill={org.excluded ? "rgba(213,94,0,0.12)" : `${col}1c`}
-                        stroke={org.excluded ? "#D55E00" : col}
-                        strokeWidth={selectedOrganId === org.id ? "1.1" : "0.75"}
-                        strokeDasharray={org.excluded ? "2 1.5" : "2.5 1.2"}
-                      />
-                    </g>
-                  );
-                })}
-              </svg>
-            )}
-          </div>
-
-          <svg
-            data-testid="caliper-interactive-layer"
-            onClick={handleOverlayClick}
-            style={{
-              position: "absolute", inset: 0, width: "100%", height: "100%",
-              pointerEvents: props.toolMode === "caliper" || props.toolMode === "landmark" ? "auto" : "none",
-              cursor: props.toolMode === "caliper" || props.toolMode === "landmark" ? "crosshair" : "default",
-            }}
-          >
-            {landmarks.map((lm) => (
-              <g key={lm.index} data-testid={`placed-landmark-${lm.index}`} transform={`translate(${lm.x}, ${lm.y})`}>
-                <circle r="6" fill="rgba(86,180,233,0.28)" stroke="#56B4E9" strokeWidth="1.8" />
-                <circle r="2" fill="#F7E3B8" />
-                <text x="9" y="-5" fill="#F7E3B8" fontSize="10.5" fontWeight="700" fontFamily="monospace">LM{lm.index}</text>
-              </g>
-            ))}
-            {vernier && (
-              <g data-testid="vernier-caliper-graphic">
-                <line x1={caliperPts[0][0]} y1={caliperPts[0][1]} x2={caliperPts[1][0]} y2={caliperPts[1][1]} stroke="#D8A95B" strokeWidth="2.6" />
-                <line x1={vernier.p1a[0]} y1={vernier.p1a[1]} x2={vernier.p1b[0]} y2={vernier.p1b[1]} stroke="#D8A95B" strokeWidth="2.6" />
-                <line x1={vernier.p2a[0]} y1={vernier.p2a[1]} x2={vernier.p2b[0]} y2={vernier.p2b[1]} stroke="#D8A95B" strokeWidth="2.6" />
-                {midBadge && (
-                  <g transform={`translate(${vernier.mid[0]}, ${vernier.mid[1] - 20})`}>
-                    <rect x="-78" y="-13" width="156" height="24" rx="12" fill="rgba(16,20,25,0.92)" stroke="#D8A95B" strokeWidth="1.2" />
-                    <text x="0" y="3" textAnchor="middle" fill="#F7E3B8" fontSize="11" fontWeight="600" fontFamily="monospace">
-                      {midBadge}
-                    </text>
+                {landmarks.map((lm) => (
+                  <g key={lm.index} data-testid={`placed-landmark-${lm.index}`} transform={`translate(${lm.x}, ${lm.y})`}>
+                    <circle r={6 * svgScale} fill="rgba(86,180,233,0.28)" stroke="#56B4E9" strokeWidth={1.8 * svgScale} />
+                    <circle r={2 * svgScale} fill="#F7E3B8" />
+                    <text x={9 * svgScale} y={-5 * svgScale} fill="#F7E3B8" fontSize={10.5 * svgScale} fontWeight="700" fontFamily="monospace">LM{lm.index}</text>
+                  </g>
+                ))}
+                {vernier && (
+                  <g data-testid="vernier-caliper-graphic">
+                    <line x1={caliperPts[0][0]} y1={caliperPts[0][1]} x2={caliperPts[1][0]} y2={caliperPts[1][1]} stroke="#D8A95B" strokeWidth={2.6 * svgScale} />
+                    <line x1={vernier.p1a[0]} y1={vernier.p1a[1]} x2={vernier.p1b[0]} y2={vernier.p1b[1]} stroke="#D8A95B" strokeWidth={2.6 * svgScale} />
+                    <line x1={vernier.p2a[0]} y1={vernier.p2a[1]} x2={vernier.p2b[0]} y2={vernier.p2b[1]} stroke="#D8A95B" strokeWidth={2.6 * svgScale} />
+                    {midBadge && (
+                      <g transform={`translate(${vernier.mid[0]}, ${vernier.mid[1] - 20 * svgScale})`}>
+                        <rect x={-78 * svgScale} y={-13 * svgScale} width={156 * svgScale} height={24 * svgScale} rx={12 * svgScale} fill="rgba(16,20,25,0.92)" stroke="#D8A95B" strokeWidth={1.2 * svgScale} />
+                        <text x="0" y={3 * svgScale} textAnchor="middle" fill="#F7E3B8" fontSize={11 * svgScale} fontWeight="600" fontFamily="monospace">
+                          {midBadge}
+                        </text>
+                      </g>
+                    )}
                   </g>
                 )}
-              </g>
-            )}
-            {caliperPts.map((pt, i) => (
-              <circle key={i} cx={pt[0]} cy={pt[1]} r="4.5" fill="#D8A95B" stroke="#0B0D10" strokeWidth="1.8" />
-            ))}
-          </svg>
+                {caliperPts.map((pt, i) => (
+                  <circle key={i} cx={pt[0]} cy={pt[1]} r={4.5 * svgScale} fill="#D8A95B" stroke="#0B0D10" strokeWidth={1.8 * svgScale} />
+                ))}
+              </svg>
+            </div>
+          </div>
 
           {selectedOrgan && (
             <OrganQcPopover
@@ -372,8 +384,8 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
         </div>
 
         {props.compareType && (
-          <div className="lightbox-pane" data-testid="holotype-split-pane" style={{ padding: 18 }}>
-            <div style={{ position: "absolute", top: 56, right: 12, zIndex: 14, display: "flex", alignItems: "center", gap: 6 }}>
+          <div className="lightbox-pane" data-testid="holotype-split-pane" style={{ padding: 14, flexDirection: "column", justifyContent: "flex-start" }}>
+            <div style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap", marginBottom: 8, zIndex: 14 }}>
               <span className="status-badge gold">TYPE REFERENCE • {refVoucher.catalogNumber}</span>
               <button
                 type="button"
@@ -388,6 +400,7 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
             <div
               className="archival-mat"
               style={{
+                margin: "auto",
                 transform: syncSplit ? transformStr : "scale(1)",
                 transition: dragging ? "none" : "transform 130ms ease-out",
               }}
@@ -396,7 +409,7 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
                 src={refVoucher.sheet_image_uri}
                 draggable={false}
                 alt={`Holotype reference ${refVoucher.catalogNumber}`}
-                style={{ maxHeight: "62vh", maxWidth: "100%", objectFit: "contain", borderRadius: 3, display: "block" }}
+                style={{ maxHeight: "calc(100vh - 270px)", maxWidth: "100%", objectFit: "contain", borderRadius: 3, display: "block" }}
               />
             </div>
           </div>

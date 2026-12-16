@@ -8,6 +8,11 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Sequence
 
+from plantmatics.core.runtime.gpu_runtime_manager import (
+    format_hardware_label_from_gpu,
+    get_gpu_runtime_status,
+    maybe_auto_provision_gpu,
+)
 from plantmatics.gui_backend.install_prefs import (
     auto_download_models_enabled,
     build_asset_catalog,
@@ -180,13 +185,9 @@ def _run_batch_queue(asset_ids: Sequence[str]) -> None:
 
 def get_install_status() -> Dict[str, Any]:
     """Return full asset catalog, aggregate progress, flavor info, and hardware acceleration details."""
-    providers = resolve_onnx_providers()
-    primary_hw = providers[0] if providers else "CPUExecutionProvider"
-    hw_label = (
-        "NVIDIA CUDA GPU"
-        if "CUDA" in primary_hw
-        else ("Apple Core ML Neural Engine" if "CoreML" in primary_hw else ("Windows DirectML GPU" if "Dml" in primary_hw else "Multi-Core CPU"))
-    )
+    gpu_rt = get_gpu_runtime_status()
+    primary_hw = str(gpu_rt.get("effective_provider") or resolve_onnx_providers()[0] or "CPUExecutionProvider")
+    hw_label = format_hardware_label_from_gpu(gpu_rt)
     app_flavor = str(os.environ.get("PLANTMATICS_APP_FLAVOR", "")).strip().lower()
     if app_flavor not in {"core", "offline"}:
         app_flavor = "offline" if os.environ.get("PLANTMATICS_OFFLINE_BUNDLE_DIR") else "core"
@@ -215,6 +216,7 @@ def get_install_status() -> Dict[str, Any]:
             "overall_pct": overall_pct,
             "hardware_provider": primary_hw,
             "hardware_label": hw_label,
+            "gpu_runtime": gpu_rt,
             "assets": assets,
         }
 
@@ -287,8 +289,9 @@ def start_install_batch(
     *,
     profile: str = "full",
     asset_ids: Optional[Sequence[str]] = None,
+    include_gpu_runtime: Optional[bool] = None,
 ) -> Dict[str, Any]:
-    """Start a wizard installation batch (default: `'full'` installing every model & data pack)."""
+    """Start a wizard installation batch (default: `'full'`) and auto-provision GPU runtime if requested."""
     prof = str(profile or "full").strip().lower()
     with _INSTALL_LOCK:
         if prof == "custom" and asset_ids:
@@ -307,6 +310,7 @@ def start_install_batch(
         _QUEUED_IDS.update(pending)
     if pending:
         threading.Thread(target=_run_batch_queue, args=(pending,), daemon=True).start()
+    maybe_auto_provision_gpu(include_gpu_runtime=include_gpu_runtime, preview_mode=is_preview_download_mode())
     status = get_install_status()
     status["queued_asset_ids"] = pending
     status["selected_profile"] = prof

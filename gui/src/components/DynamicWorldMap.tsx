@@ -1,19 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
-import type { GeoJSONSource, ImageSource, MapLayerMouseEvent, StyleSpecification } from "maplibre-gl";
+import type { GeoJSONSource, ImageSource, MapLayerMouseEvent } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { BoxSelect, Globe2, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
-import { getMapTileUrlTemplate } from "../api/mapsApi";
 import type { BasemapStyleId, MapBbox, MapRasterOverlay, MapVoucherPoint } from "../types/maps";
 import {
   buildBboxPolygonGeoJson,
-  buildOfflineVectorGeoJson,
   buildTaxonAooGridGeoJson,
   buildTaxonEooHullsGeoJson,
   buildUncertaintyCirclesGeoJson,
   buildVoucherGeoJson,
   isValidCoord,
 } from "../utils/mapGeometry";
+import { buildMapLibreStyle, detectThemeBasemap } from "../utils/mapLibreStyle";
 import { computeGlobalMapBounds } from "../utils/offlineBasemap";
 import { MapFallbackSvg } from "./MapFallbackSvg";
 
@@ -24,7 +23,7 @@ export interface DynamicWorldMapProps {
   brushedSet?: Set<string> | null;
   activeBbox?: MapBbox | null;
   defaultBounds?: MapBbox;
-  height?: number;
+  height?: number | string;
   initialStyle?: BasemapStyleId;
   allowBboxDraw?: boolean;
   defaultBrushMode?: boolean;
@@ -49,11 +48,6 @@ const BASEMAP_BUTTONS: Array<{ id: BasemapStyleId; label: string }> = [
   { id: "offline_vector", label: "Offline" },
 ];
 
-function detectThemeBasemap(): BasemapStyleId {
-  if (typeof document === "undefined") return "dark_carto";
-  return document.documentElement.dataset.theme === "light" ? "light_carto" : "dark_carto";
-}
-
 function hasWebGlSupport(): boolean {
   if (typeof document === "undefined") return false;
   try {
@@ -64,81 +58,11 @@ function hasWebGlSupport(): boolean {
   }
 }
 
-function buildMapLibreStyle(styleId: BasemapStyleId): StyleSpecification {
-  const offline = buildOfflineVectorGeoJson();
-  const isLight = styleId === "light_carto" || styleId === "topo";
-  const sources: StyleSpecification["sources"] = {
-    "pm-coast": { type: "geojson", data: offline.coastlines as never },
-    "pm-borders": { type: "geojson", data: offline.borders as never },
-    "pm-ecoregions": { type: "geojson", data: offline.ecoregions as never },
-    "pm-hulls": { type: "geojson", data: { type: "FeatureCollection", features: [] } },
-    "pm-aoo": { type: "geojson", data: { type: "FeatureCollection", features: [] } },
-    "pm-unc": { type: "geojson", data: { type: "FeatureCollection", features: [] } },
-    "pm-bbox": { type: "geojson", data: { type: "FeatureCollection", features: [] } },
-    "pm-vouchers": { type: "geojson", data: { type: "FeatureCollection", features: [] } },
-  };
-  const layers: StyleSpecification["layers"] = [
-    { id: "pm-bg", type: "background", paint: { "background-color": isLight ? "#DDEAF2" : "#111720" } },
-    {
-      id: "pm-coast-fill",
-      type: "fill",
-      source: "pm-coast",
-      paint: { "fill-color": isLight ? "#EEF3F7" : "#1D2632", "fill-opacity": styleId === "offline_vector" ? 1 : 0.65 },
-    },
-    {
-      id: "pm-coast-line",
-      type: "line",
-      source: "pm-coast",
-      paint: { "line-color": isLight ? "#94A3B8" : "#3B4A5A", "line-width": 0.9 },
-    },
-  ];
-  if (styleId !== "offline_vector") {
-    sources["pm-raster-tiles"] = {
-      type: "raster",
-      tiles: [getMapTileUrlTemplate(styleId)],
-      tileSize: 256,
-      maxzoom: styleId === "satellite" || styleId === "topo" ? 17 : 18,
-    };
-    layers.push({ id: "pm-tiles-layer", type: "raster", source: "pm-raster-tiles" });
-  }
-  layers.push(
-    { id: "pm-ecoregions-layer", type: "fill", source: "pm-ecoregions", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.32 } },
-    { id: "pm-borders-layer", type: "line", source: "pm-borders", paint: { "line-color": "#64748B", "line-opacity": 0.45, "line-dasharray": [3, 2] } },
-    { id: "pm-hulls-fill", type: "fill", source: "pm-hulls", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.16 } },
-    { id: "pm-hulls-line", type: "line", source: "pm-hulls", paint: { "line-color": ["get", "color"], "line-width": 1.8, "line-dasharray": [4, 2] } },
-    { id: "pm-aoo-fill", type: "fill", source: "pm-aoo", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.28 } },
-    { id: "pm-aoo-line", type: "line", source: "pm-aoo", paint: { "line-color": ["get", "color"], "line-width": 1 } },
-    { id: "pm-unc-fill", type: "fill", source: "pm-unc", paint: { "fill-color": "#D8A95B", "fill-opacity": 0.12 } },
-    { id: "pm-unc-line", type: "line", source: "pm-unc", paint: { "line-color": "#D8A95B", "line-width": 1, "line-opacity": 0.65 } },
-    { id: "pm-bbox-fill", type: "fill", source: "pm-bbox", paint: { "fill-color": "#3FA37A", "fill-opacity": 0.15 } },
-    { id: "pm-bbox-line", type: "line", source: "pm-bbox", paint: { "line-color": "#3FA37A", "line-width": 2, "line-dasharray": [4, 2] } },
-    {
-      id: "pm-voucher-selected",
-      type: "circle",
-      source: "pm-vouchers",
-      filter: ["==", ["get", "selected"], 1],
-      paint: { "circle-radius": 11, "circle-color": "transparent", "circle-stroke-color": "#FFFFFF", "circle-stroke-width": 2.4 },
-    },
-    {
-      id: "pm-voucher-pts",
-      type: "circle",
-      source: "pm-vouchers",
-      paint: {
-        "circle-radius": ["case", ["==", ["get", "is_type"], 1], 7.5, ["==", ["get", "is_misid"], 1], 6.2, 5.2],
-        "circle-color": ["case", ["==", ["get", "is_misid"], 1], "#D55E00", ["get", "color"]],
-        "circle-opacity": ["case", ["==", ["get", "dimmed"], 1], 0.18, 0.9],
-        "circle-stroke-color": ["case", ["==", ["get", "is_type"], 1], "#F2C94C", "#0B0E11"],
-        "circle-stroke-width": ["case", ["==", ["get", "is_type"], 1], 2.5, 1.3],
-      },
-    },
-  );
-  return { version: 8, sources, layers };
-}
-
 export function DynamicWorldMap(props: DynamicWorldMapProps) {
   const vouchers = props.vouchers ?? [];
   const colorOf = props.colorOf ?? (() => "#3FA37A");
-  const height = props.height ?? 290;
+  const height = props.height ?? "clamp(245px, 34vh, 520px)";
+  const numericFallbackHeight = typeof height === "number" ? height : 290;
 
   const [userChoseStyle, setUserChoseStyle] = useState(Boolean(props.initialStyle));
   const [basemapStyle, setBasemapStyle] = useState<BasemapStyleId>(props.initialStyle || detectThemeBasemap());
@@ -237,7 +161,7 @@ export function DynamicWorldMap(props: DynamicWorldMapProps) {
           [initialBounds[2], initialBounds[3]],
         ],
         fitBoundsOptions: { padding: 26, maxZoom: 9 },
-        attributionControl: false,
+        attributionControl: { compact: true },
       });
     } catch {
       setWebglOk(false);
@@ -274,6 +198,16 @@ export function DynamicWorldMap(props: DynamicWorldMapProps) {
   }, [webglOk]);
 
   useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      mapRef.current?.resize();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [webglOk]);
+
+  useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     map.setStyle(buildMapLibreStyle(basemapStyle));
@@ -284,6 +218,16 @@ export function DynamicWorldMap(props: DynamicWorldMapProps) {
     const map = mapRef.current;
     if (map) syncMapSources(map);
   }, [voucherGeo, hullsGeo, aooGeo, uncGeo, bboxGeo, showEcoregions, props.rasterOverlay, props.rasterOpacity]);
+
+  const boundsKey = initialBounds.map((n) => n.toFixed(2)).join(",");
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.fitBounds(
+      [[initialBounds[0], initialBounds[1]], [initialBounds[2], initialBounds[3]]],
+      { padding: 26, maxZoom: 9, duration: 300 },
+    );
+  }, [boundsKey]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -424,7 +368,7 @@ export function DynamicWorldMap(props: DynamicWorldMapProps) {
             rasterOverlay={props.rasterOverlay}
             rasterOpacity={props.rasterOpacity}
             zoom={fallbackZoom}
-            height={height}
+            height={numericFallbackHeight}
             defaultBounds={props.defaultBounds}
             onHoverCatalog={props.onHoverCatalog}
             onSelectCatalog={props.onSelectCatalog}

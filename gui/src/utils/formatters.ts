@@ -9,6 +9,10 @@ const BAUPLAN_LABELS: Record<string, string> = {
   petaloid_geophyte_monocot: "Petaloid Geophyte Monocot",
   lycophyte_monilophyte_frond: "Fern / Lycophyte Frond",
   gymnosperm_shoot_cone: "Gymnosperm Shoot & Cone",
+  succulent_stem_cladode: "Succulent Stem / Cladode",
+  vine_liana_twiner: "Vine / Liana / Twiner",
+  aquatic_macrophyte: "Aquatic Macrophyte",
+  epiphyte_parasite_reduced: "Epiphyte / Parasitic / Reduced",
   auto: "Auto-Detected Bauplan",
 };
 
@@ -56,5 +60,26 @@ export function formatTriageBadge(status: string): StatusBadgeSpec {
   if (status === "Confirmed_Concordant") {
     return { label: "Concordant", tone: "pass", symbol: "✓" };
   }
+  if (status === "Confirmed_Species") {
+    return { label: "Verified Species", tone: "pass", symbol: "✓" };
+  }
   return { label: status.replace(/_/g, " "), tone: "neutral", symbol: "○" };
+}
+
+/** Detect macOS / iOS so keyboard hints render ⌘ on Apple platforms and Ctrl on Linux/Windows. */
+export function isApplePlatform(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+  const plat = String(nav.userAgentData?.platform || navigator.platform || navigator.userAgent || "").toLowerCase();
+  return /mac|iphone|ipad|ipod|darwin/.test(plat);
+}
+
+export function modKeyLabel(): string {
+  return isApplePlatform() ? "⌘" : "Ctrl";
+}
+
+export function formatShortcut(combo: string): string {
+  const apple = isApplePlatform();
+  const normalized = combo.replace(/^(?:Mod|Ctrl|Cmd)\+/i, "");
+  return apple ? `⌘${normalized}` : `Ctrl+${normalized}`;
 }

@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { apiClient } from "../api/client";
+import { tr } from "../i18n/translations";
 import {
   buildScopePayloadFromDraft,
   formatGeographicScopeBadge,
@@ -24,6 +25,7 @@ import { ModalShell } from "./ModalShell";
 import { ProjectScopeFields } from "./ProjectScopeFields";
 import { SettingsComputeTab } from "./SettingsComputeTab";
 import { SettingsConnectionsTab } from "./SettingsConnectionsTab";
+import { SettingsCuratorTab } from "./SettingsCuratorTab";
 import { SettingsUpdatesTab } from "./SettingsUpdatesTab";
 import type {
   AppUpdateStatus,
@@ -122,7 +124,7 @@ export function SettingsModal(props: SettingsModalProps) {
       }
       const res = await apiClient.bootstrapAuthority({
         target_genus: genus.trim() || props.activeGenus,
-        active_investigator: props.curator.curatorName,
+        active_investigator: props.curator.curatorName.trim() || "Active Study Investigator",
         active_investigator_orcid: props.curator.curatorOrcid,
         ipni_authors: ipniText.split(",").map((s) => s.trim()).filter(Boolean),
         determiner_counts: counts,
@@ -171,13 +173,13 @@ export function SettingsModal(props: SettingsModalProps) {
   }
 
   const tabs: Array<{ id: SettingsTabId; label: string; icon: typeof Palette; hasBadge?: boolean }> = [
-    { id: "appearance", label: "Appearance & Language", icon: Palette },
-    { id: "project", label: "Project & Authority", icon: UserCheck },
-    { id: "connections", label: "Portals & API Keys", icon: KeyRound },
-    { id: "analysis", label: "Analysis & Guardrails", icon: Sliders },
-    { id: "curator", label: "Curator & Vault", icon: Lock },
-    { id: "compute", label: "Compute & HPC", icon: Cpu },
-    { id: "updates", label: "Updates", icon: RefreshCw, hasBadge: Boolean(props.updateStatus?.update_available) },
+    { id: "appearance", label: tr(props.locale, "tabAppearance"), icon: Palette },
+    { id: "project", label: tr(props.locale, "tabProject"), icon: UserCheck },
+    { id: "connections", label: tr(props.locale, "tabConnections"), icon: KeyRound },
+    { id: "analysis", label: tr(props.locale, "tabAnalysis"), icon: Sliders },
+    { id: "curator", label: tr(props.locale, "tabCurator"), icon: Lock },
+    { id: "compute", label: tr(props.locale, "tabCompute"), icon: Cpu },
+    { id: "updates", label: tr(props.locale, "tabUpdates"), icon: RefreshCw, hasBadge: Boolean(props.updateStatus?.update_available) },
   ];
 
   return (
@@ -189,8 +191,8 @@ export function SettingsModal(props: SettingsModalProps) {
     >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
           <div>
-            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, letterSpacing: "-0.015em" }}>Settings</h2>
-            <div className="muted" style={{ fontSize: 12 }}>All appearance, clade, scientific guardrail, curator, and compute preferences</div>
+            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, letterSpacing: "-0.015em" }}>{tr(props.locale, "settingsTitle")}</h2>
+            <div className="muted" style={{ fontSize: 12 }}>{tr(props.locale, "settingsSub")}</div>
           </div>
           <button type="button" className="icon-btn" data-testid="close-settings-btn" aria-label="Close Settings" onClick={props.onClose}>
             <X size={16} />
@@ -198,7 +200,7 @@ export function SettingsModal(props: SettingsModalProps) {
         </div>
 
         <div className="settings-grid">
-          <div style={{ display: "flex", flexDirection: "column", gap: 4, borderRight: "1px solid var(--border-subtle)", paddingRight: 12 }}>
+          <div className="settings-nav-rail">
             {tabs.map((t) => {
               const Icon = t.icon;
               return (
@@ -231,12 +233,12 @@ export function SettingsModal(props: SettingsModalProps) {
             {tab === "appearance" && (
               <>
                 <div>
-                  <strong style={{ display: "block", marginBottom: 8 }}>Studio Surface Theme</strong>
+                  <strong style={{ display: "block", marginBottom: 8 }}>{tr(props.locale, "studioThemeHeading")}</strong>
                   <div className="grid-3" style={{ gap: 10 }}>
                     {[
-                      { id: "dark-hybrid", title: "Dark + Paper Hybrid", desc: "Matte dark lightbox with warm #F7F4EE keys & protologues" },
-                      { id: "dark-full", title: "Full Dark Studio", desc: "Uniform dark microscopy surfaces throughout" },
-                      { id: "light-archival", title: "Light Archival", desc: "Bright daylight chrome with dark specimen lightbox" },
+                      { id: "dark-hybrid", title: tr(props.locale, "themeDarkHybrid"), desc: "Matte dark lightbox with warm #F7F4EE keys & protologues" },
+                      { id: "dark-full", title: tr(props.locale, "themeDarkFull"), desc: "Uniform dark microscopy surfaces throughout" },
+                      { id: "light-archival", title: tr(props.locale, "themeLight"), desc: "Bright daylight chrome with dark specimen lightbox" },
                     ].map((opt) => (
                       <button
                         key={opt.id}
@@ -248,6 +250,7 @@ export function SettingsModal(props: SettingsModalProps) {
                           textAlign: "left",
                           cursor: "pointer",
                           boxShadow: "none",
+                          color: "var(--text-primary)",
                           borderColor: props.theme === opt.id ? "var(--accent-botanical)" : "var(--border-subtle)",
                           background: props.theme === opt.id ? "var(--accent-soft)" : "var(--bg-canvas)",
                         }}
@@ -262,7 +265,7 @@ export function SettingsModal(props: SettingsModalProps) {
 
                 <label style={{ display: "grid", gap: 6, maxWidth: 280 }}>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600 }}>
-                    <Globe size={14} /> Interface Language
+                    <Globe size={14} /> {tr(props.locale, "interfaceLanguage")}
                   </span>
                   <select
                     className="select-ctrl"
@@ -298,8 +301,8 @@ export function SettingsModal(props: SettingsModalProps) {
                   </select>
                 </label>
 
-                <div style={{ display: "flex", gap: 8 }}>
-                  <input className="input-ctrl" style={{ flex: 1 }} value={ipniText} onChange={(e) => setIpniText(e.target.value)} placeholder={`Optional extra IPNI authors for ${genus || "target genus"} (live IPNI + DB auto-queried)`} />
+                <div className="form-row-inline">
+                  <input className="input-ctrl" value={ipniText} onChange={(e) => setIpniText(e.target.value)} placeholder={`Optional extra IPNI authors for ${genus || "target genus"} (live IPNI + DB auto-queried)`} />
                   <button type="button" className="btn" data-testid="wizard-bootstrap-btn" disabled={bootstrapping} onClick={() => void runBootstrap()}>
                     <ShieldCheck size={14} /> {bootstrapping ? "Bootstrapping..." : "Bootstrap Authorities"}
                   </button>
@@ -397,14 +400,18 @@ export function SettingsModal(props: SettingsModalProps) {
                         onChange={(e) => props.onChangeCustomAlpha(e.target.value)}
                       />
                     </label>
-                    <button
-                      type="button"
-                      className="btn btn-warn"
-                      data-testid="test-leakage-guardrail-btn"
-                      onClick={async () => setLeakageNotice(await props.onTestLeakageGuardrail())}
-                    >
-                      <ShieldAlert size={14} /> Test Anti-Leakage Lock (Attempt Disable OOF-CV)
-                    </button>
+                    <div style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: 8, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                      <span className="muted" style={{ fontSize: 11.5 }}>Guardrail Integrity Self-Check</span>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        data-testid="test-leakage-guardrail-btn"
+                        style={{ fontSize: 11.5 }}
+                        onClick={async () => setLeakageNotice(await props.onTestLeakageGuardrail())}
+                      >
+                        <ShieldAlert size={13} /> Verify Anti-Leakage Lock
+                      </button>
+                    </div>
                     {leakageNotice && (
                       <div className="guardrail-banner err" role="alert" data-testid="settings-guardrail-error" style={{ marginBottom: 0 }}>
                         {leakageNotice}
@@ -416,42 +423,11 @@ export function SettingsModal(props: SettingsModalProps) {
             )}
 
             {tab === "curator" && (
-              <div style={{ display: "grid", gap: 10 }}>
-                <label style={{ display: "grid", gap: 4 }}>
-                  <span className="muted">Curator Full Name (stamped onto determinations & annotation slips)</span>
-                  <input
-                    className="input-ctrl"
-                    value={props.curator.curatorName}
-                    onChange={(e) => props.onChangeCurator({ ...props.curator, curatorName: e.target.value })}
-                  />
-                </label>
-                <label style={{ display: "grid", gap: 4 }}>
-                  <span className="muted">Curator ORCID iD (optional)</span>
-                  <input
-                    className="input-ctrl mono-num"
-                    value={props.curator.curatorOrcid}
-                    onChange={(e) => props.onChangeCurator({ ...props.curator, curatorOrcid: e.target.value })}
-                  />
-                </label>
-                <label style={{ display: "grid", gap: 4 }}>
-                  <span className="muted">Herbarium / Institution Slip Header (optional)</span>
-                  <input
-                    className="input-ctrl"
-                    placeholder="e.g. UNIVERSITY OF NORTH CAROLINA HERBARIUM (NCU) | ANNOTATION SLIP"
-                    value={props.curator.herbariumHeader || ""}
-                    onChange={(e) => props.onChangeCurator({ ...props.curator, herbariumHeader: e.target.value })}
-                  />
-                </label>
-                <label style={{ display: "grid", gap: 4 }}>
-                  <span className="muted">IUCN Conservation Locality Vault Passphrase (AES-256-GCM)</span>
-                  <input
-                    className="input-ctrl"
-                    type="password"
-                    value={props.curator.vaultPassphrase}
-                    onChange={(e) => props.onChangeCurator({ ...props.curator, vaultPassphrase: e.target.value })}
-                  />
-                </label>
-              </div>
+              <SettingsCuratorTab
+                curator={props.curator}
+                onChangeCurator={props.onChangeCurator}
+                onToast={props.onToast}
+              />
             )}
 
             {tab === "compute" && (

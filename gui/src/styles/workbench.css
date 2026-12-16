@@ -90,18 +90,17 @@
 }
 
 .floating-hud {
-  position: absolute;
-  top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
+  position: relative;
   z-index: 15;
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 6px 10px;
-  border-radius: 999px;
-  background: rgba(16, 20, 25, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(14px);
+  padding: 8px 12px;
+  background: rgba(16, 20, 25, 0.92);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
 }
 
 .pill-strip {
@@ -314,7 +313,8 @@
   border: 1px solid var(--border-subtle);
 }
 
-.status-badge {
+.status-badge,
+.badge-pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -326,9 +326,14 @@
 
 .status-badge.pass { background: rgba(0, 158, 115, 0.16); color: #24C496; }
 .status-badge.conflict { background: rgba(213, 94, 0, 0.18); color: #FF8B47; }
+.status-badge.warn,
+.status-badge.caution { background: rgba(230, 159, 0, 0.18); color: var(--stream-caution); }
 .status-badge.gold { background: rgba(216, 169, 91, 0.2); color: var(--accent-type-gold); }
 .status-badge.info { background: rgba(86, 180, 233, 0.18); color: var(--stream-info); }
 .status-badge.neutral { background: rgba(127, 140, 153, 0.16); color: var(--text-muted); }
+
+[data-theme="light-archival"] .status-badge.pass { color: var(--stream-pass); }
+[data-theme="light-archival"] .status-badge.conflict { color: var(--stream-conflict); }
 
 .constraint-note {
   display: inline-flex;

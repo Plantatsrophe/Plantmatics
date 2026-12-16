@@ -33,6 +33,10 @@ from plantmatics.gui_backend.project_scope_utils import (
     build_study_harvester_plan,
     normalize_study_scope_fields,
 )
+from plantmatics.gui_backend.routes_projects_crud import (
+    allocate_unique_study_slug,
+    reset_study_scoped_app_sessions,
+)
 from plantmatics.gui_backend.study_hydration import (
     load_study_vouchers,
     resolve_safe_study_media_path,
@@ -147,7 +151,7 @@ def api_list_projects(request: Request) -> Dict[str, Any]:
 @router.post("/projects/create")
 def api_create_project(body: ProjectCreateRequest, request: Request) -> Dict[str, Any]:
     root = _studies_root(request)
-    slug = _slugify(body.name or f"{body.target_genus}_study")
+    slug = allocate_unique_study_slug(root, body.name or f"{body.target_genus}_study")
     study_dir = root / slug
     exports_dir = study_dir / "exports"
     scans_dir = study_dir / "scans"
@@ -288,6 +292,7 @@ def api_activate_project(study_id: str, request: Request) -> Dict[str, Any]:
     request.app.state.active_study = meta
     request.app.state.db_path = db_p
     request.app.state.jobs.db_path = db_p
+    reset_study_scoped_app_sessions(request.app.state)
     return hydrated
 
 
@@ -297,6 +302,7 @@ def api_deactivate_project(request: Request) -> Dict[str, Any]:
     request.app.state.active_study = None
     request.app.state.db_path = Path(default_db).resolve()
     request.app.state.jobs.db_path = Path(default_db).resolve()
+    reset_study_scoped_app_sessions(request.app.state)
     return {"active_study": None, "mode": "sandbox"}
 
 

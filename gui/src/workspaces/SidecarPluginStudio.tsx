@@ -90,7 +90,7 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
     if (!audit) return;
     setBusy(true);
     try {
-      const baseDir = props.studyExportsDir || "/tmp";
+      const baseDir = props.studyExportsDir || "exports/plugins";
       const outPath = `${baseDir}/plantmatics_${props.activeBauplanId}_${organTarget}.pmplugin`;
       const res = await apiClient.buildPmplugin({
         output_plugin_path: outPath,
@@ -128,7 +128,7 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
   });
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1380, margin: "0 auto" }}>
+    <div className="workspace-fluid">
       <div className="panel-card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, padding: "11px 16px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <button
@@ -206,19 +206,7 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
 
           <div
             data-testid="sidecar-annotator-canvas"
-            style={{
-              position: "relative",
-              height: 256,
-              background: "var(--bg-lightbox)",
-              borderRadius: 12,
-              border: "1px solid var(--border-subtle)",
-              overflow: "hidden",
-              cursor: "crosshair",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              userSelect: "none",
-            }}
+            className="sidecar-canvas-stage"
             onPointerDown={(e) => {
               const pt = toPctPoint(e);
               setSelectedBoxId(null);
@@ -310,7 +298,7 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
             )}
           </div>
 
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <button
               type="button"
               className="btn btn-primary"
@@ -322,15 +310,6 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
             </button>
             <button
               type="button"
-              className="btn btn-warn"
-              data-testid="sidecar-audit-noisy-btn"
-              disabled={busy}
-              onClick={() => void runAudit("noisy_synthetic")}
-            >
-              <AlertTriangle size={14} /> {tr(props.locale, "auditNoisy")}
-            </button>
-            <button
-              type="button"
               className="btn"
               data-testid="package-pmplugin-btn"
               title={!audit?.passed_all_gates ? "Locked until all 4 Trait Validity Gates pass" : "Package signed .pmplugin bundle"}
@@ -338,6 +317,16 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
               onClick={() => void handlePackagePlugin()}
             >
               <Package size={14} /> Package .pmplugin
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              data-testid="sidecar-audit-noisy-btn"
+              style={{ marginLeft: "auto", fontSize: 11.5 }}
+              disabled={busy}
+              onClick={() => void runAudit("noisy_synthetic")}
+            >
+              <AlertTriangle size={12} /> {tr(props.locale, "auditNoisy")}
             </button>
           </div>
           {!audit?.passed_all_gates && (

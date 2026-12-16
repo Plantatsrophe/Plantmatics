@@ -19,6 +19,8 @@ from plantmatics.gui_backend.routes_harvester import router as harvester_router
 from plantmatics.gui_backend.routes_maps import router as maps_router
 from plantmatics.gui_backend.routes_morphometrics import router as morphometrics_router
 from plantmatics.gui_backend.routes_projects import router as projects_router
+from plantmatics.gui_backend.routes_projects_crud import router as projects_crud_router
+from plantmatics.gui_backend.routes_security_io import router as security_io_router
 from plantmatics.gui_backend.routes_studio_tutorials import router as studio_tutorials_router
 from plantmatics.gui_backend.routes_synthesis_figures import router as synthesis_figures_router
 from plantmatics.gui_backend.routes_type_designations import router as type_designations_router
@@ -55,6 +57,8 @@ def register_gui_routers_and_static(app: FastAPI, workspace_root: Path) -> None:
         maps_router,
         morphometrics_router,
         projects_router,
+        projects_crud_router,
+        security_io_router,
         studio_tutorials_router,
         synthesis_figures_router,
         type_designations_router,

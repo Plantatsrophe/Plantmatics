@@ -12,6 +12,7 @@ import type {
   Step07EvidenceManifest,
 } from "../types/synthesis";
 import { computeGlobalMapBounds, OFFLINE_COASTLINES } from "../utils/offlineBasemap";
+import { isValidCoord } from "../utils/mapGeometry";
 
 interface AdaptivePlateCustomizerTabProps {
   locale?: LocaleCode;
@@ -61,9 +62,10 @@ export function AdaptivePlateCustomizerTab(props: AdaptivePlateCustomizerTabProp
   const maxX = Math.max(...pc1, 3) + 0.5;
   const minY = Math.min(...pc2, -2) - 0.5;
   const maxY = Math.max(...pc2, 3) + 0.5;
+  const geoVouchers = props.vouchers.filter((v) => isValidCoord(v.decimalLongitude, v.decimalLatitude));
   const bounds = computeGlobalMapBounds(
-    props.vouchers.map((v) => v.decimalLongitude),
-    props.vouchers.map((v) => v.decimalLatitude),
+    geoVouchers.map((v) => v.decimalLongitude),
+    geoVouchers.map((v) => v.decimalLatitude),
   );
   const sx = (v: number) => 30 + ((v - minX) / Math.max(0.1, maxX - minX)) * 270;
   const sy = (v: number) => 156 - ((v - minY) / Math.max(0.1, maxY - minY)) * 126;
@@ -250,7 +252,7 @@ export function AdaptivePlateCustomizerTab(props: AdaptivePlateCustomizerTabProp
                         strokeWidth="0.9"
                       />
                     ))}
-                    {props.vouchers.map((v) => (
+                    {geoVouchers.map((v) => (
                       <circle key={v.catalogNumber} cx={mx(v.decimalLongitude)} cy={my(v.decimalLatitude)} r="4.2" fill="none" stroke={colorOf(v.species_standardized)} strokeWidth="2" />
                     ))}
                   </svg>

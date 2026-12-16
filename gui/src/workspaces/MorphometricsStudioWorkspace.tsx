@@ -5,6 +5,7 @@ import { MorphAnalysisPicker } from "../components/MorphAnalysisPicker";
 import { MorphBauplanConfigPanel } from "../components/MorphBauplanConfigPanel";
 import { tr } from "../i18n/translations";
 import type { LocaleCode, MorphCatalogResponse, MorphSessionResponse, WorkspaceId } from "../types/plantmatics";
+import { openNativePathDialog, streamBrowserFilesToPaths } from "../utils/nativeFiles";
 
 interface MorphometricsStudioWorkspaceProps {
   locale?: LocaleCode;
@@ -49,22 +50,9 @@ export function MorphometricsStudioWorkspace(props: MorphometricsStudioWorkspace
     if (!fileList || fileList.length === 0) return;
     setBusy(true);
     try {
-      const uploads: Array<{ filename: string; content_text?: string; content_base64?: string }> = [];
-      for (const f of Array.from(fileList)) {
-        const lower = f.name.toLowerCase();
-        const isBin = lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".tif") || lower.endsWith(".tiff") || lower.endsWith(".webp");
-        if (isBin) {
-          const bytes = new Uint8Array(await f.arrayBuffer());
-          let bin = "";
-          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-          uploads.push({ filename: f.name, content_base64: btoa(bin) });
-        } else {
-          uploads.push({ filename: f.name, content_text: await f.text() });
-        }
-      }
+      const uploadedPaths = await streamBrowserFilesToPaths(fileList, "morph");
       const res = await apiClient.inspectMorphInputs({
-        paths: session?.paths || [],
-        upload_files: uploads,
+        paths: Array.from(new Set([...(session?.paths || []), ...uploadedPaths])),
         target_genus: props.activeGenus,
         bauplan_id: props.activeBauplanId,
       });
@@ -72,6 +60,25 @@ export function MorphometricsStudioWorkspace(props: MorphometricsStudioWorkspace
       props.onToast(`Detected ${res.profile.files.length} morphometric file(s) across ${res.profile.n_specimens} specimens.`);
     } catch (err) {
       props.onToast(err instanceof Error ? err.message : "Could not inspect morphometric files.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleNativePick(directory = false) {
+    const picked = await openNativePathDialog({ title: directory ? "Select Morphometrics Folder" : "Select Morphometrics Files", directory, multiple: !directory });
+    if (!picked.length) return;
+    setBusy(true);
+    try {
+      const res = await apiClient.inspectMorphInputs({
+        paths: Array.from(new Set([...(session?.paths || []), ...picked])),
+        target_genus: props.activeGenus,
+        bauplan_id: props.activeBauplanId,
+      });
+      syncSession(res);
+      props.onToast(`Scanned ${res.profile.files.length} morphometric input(s).`);
+    } catch (err) {
+      props.onToast(err instanceof Error ? err.message : "Could not scan selected files.");
     } finally {
       setBusy(false);
     }
@@ -178,7 +185,7 @@ export function MorphometricsStudioWorkspace(props: MorphometricsStudioWorkspace
   const loc: LocaleCode = props.locale || "en";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="morphometrics-studio-workspace">
+    <div className="workspace-fluid" style={{ gap: 14 }} data-testid="morphometrics-studio-workspace">
       <div className="panel-card" style={{ padding: "14px 16px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <div>
@@ -189,7 +196,12 @@ export function MorphometricsStudioWorkspace(props: MorphometricsStudioWorkspace
               {tr(loc, "morphSub")}
             </p>
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {session && (
+              <button type="button" className="btn btn-ghost" data-testid="morph-clear-session-btn" disabled={busy} onClick={() => { setSession(null); props.onSessionChange(null); props.onToast("Cleared morphometrics session."); }}>
+                Clear Files
+              </button>
+            )}
             <button type="button" className="btn" data-testid="morph-load-demo-btn" disabled={busy} onClick={() => void handleLoadExample()}>
               <Sparkles size={13} /> {tr(loc, "morphLoadExample")}
             </button>
@@ -214,7 +226,7 @@ export function MorphometricsStudioWorkspace(props: MorphometricsStudioWorkspace
 
       {tab === "intake" && (
         <div className="panel-card" style={{ display: "grid", gap: 14 }} data-testid="morph-intake-pane">
-          <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: 12 }}>
+          <div className="form-grid-auto-wide" style={{ gap: 12, alignItems: "stretch" }}>
             <label style={{ border: "1.5px dashed var(--border-subtle)", borderRadius: 12, padding: "18px 14px", textAlign: "center", cursor: "pointer", background: "var(--bg-canvas)", display: "grid", gap: 6, placeItems: "center" }}>
               <UploadCloud size={22} color="var(--accent-botanical)" />
               <strong style={{ fontSize: 13 }}>Drop or Select Any Morphometric / Visual Files</strong>
@@ -225,8 +237,9 @@ export function MorphometricsStudioWorkspace(props: MorphometricsStudioWorkspace
             <div style={{ border: "1px solid var(--border-subtle)", borderRadius: 12, padding: 14, display: "grid", gap: 8, background: "var(--bg-canvas)" }}>
               <strong style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6 }}><FolderOpen size={14} /> Or Scan Local Specimen / Landmark Folder</strong>
               <span className="muted" style={{ fontSize: 11.5 }}>Supports Zero-Vision workflows (calipers, ImageJ, tpsDig2, flora matrices) with zero GPU requirement.</span>
-              <div style={{ display: "flex", gap: 6 }}>
-                <input className="input-ctrl" data-testid="morph-local-path-input" placeholder="/path/to/landmarks.tps or traits.csv" value={localPathInput} onChange={(e) => setLocalPathInput(e.target.value)} />
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <input className="input-ctrl" style={{ flex: "1 1 180px" }} data-testid="morph-local-path-input" placeholder="/path/to/landmarks.tps or traits.csv" value={localPathInput} onChange={(e) => setLocalPathInput(e.target.value)} />
+                <button type="button" className="btn" disabled={busy} onClick={() => void handleNativePick(false)}>Browse...</button>
                 <button type="button" className="btn btn-primary" data-testid="morph-scan-path-btn" disabled={busy || !localPathInput.trim()} onClick={() => void handleInspectLocalPath()}>
                   Inspect
                 </button>

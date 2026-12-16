@@ -61,9 +61,14 @@ def build_tauri_flavor_override(
     is_offline = flavor == "offline"
     if create_updater_artifacts is None:
         create_updater_artifacts = bool(str(os.environ.get("TAURI_SIGNING_PRIVATE_KEY", "")).strip())
-    updater_pubkey = str(
-        os.environ.get("TAURI_UPDATER_PUBKEY", "")
-    ).strip() or "PLANTMATICS_TAURI_UPDATER_PUBKEY_PLACEHOLDER"
+    updater_pubkey = str(os.environ.get("TAURI_UPDATER_PUBKEY", "")).strip()
+    if create_updater_artifacts and not is_offline:
+        if not updater_pubkey or "PLACEHOLDER" in updater_pubkey:
+            raise ValueError(
+                "TAURI_UPDATER_PUBKEY must be set to a valid Ed25519 public key when create_updater_artifacts=True."
+            )
+    elif not updater_pubkey:
+        updater_pubkey = "PLANTMATICS_TAURI_UPDATER_PUBKEY_PLACEHOLDER"
     resources: Dict[str, str] = {"../public/tutorial_assets": "tutorial_assets"}
     if app_bundle_rel:
         resources[app_bundle_rel] = "app_bundle.tar.gz"

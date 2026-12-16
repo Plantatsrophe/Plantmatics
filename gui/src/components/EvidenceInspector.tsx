@@ -53,6 +53,7 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
   const [actionMsg, setActionMsg] = useState("");
   const [slipTaxon, setSlipTaxon] = useState<string>("");
   const reassignRef = useRef<HTMLInputElement>(null);
+  const doApproveRef = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
     setReassignDraft(props.voucher.recommended_taxon || props.voucher.species_standardized);
@@ -67,7 +68,7 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
       const k = e.key.toLowerCase();
       if (k === "a") {
         e.preventDefault();
-        void doApprove();
+        void doApproveRef.current();
       } else if (k === "r") {
         e.preventDefault();
         reassignRef.current?.focus();
@@ -76,7 +77,7 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, []);
 
   const activePill = props.voucher.pills.find((p) => p.stream === activeStream) || props.voucher.pills[0];
   const isVerified = props.verifiedCatalogs.includes(props.voucher.catalogNumber);
@@ -95,6 +96,7 @@ export function EvidenceInspector(props: EvidenceInspectorProps) {
     setSlipTaxon(props.voucher.species_standardized);
     setActionMsg(`Approved & verified (${props.voucher.institutionCode}!) for ${props.voucher.catalogNumber}.`);
   }
+  doApproveRef.current = doApprove;
 
   async function doReassign() {
     const target = reassignDraft.trim() || props.voucher.recommended_taxon || props.voucher.species_standardized;

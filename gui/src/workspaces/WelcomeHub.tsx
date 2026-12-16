@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  Archive,
   ArrowRight,
   CheckCircle2,
   DownloadCloud,
@@ -10,10 +11,11 @@ import {
   Settings,
   Sparkles,
 } from "lucide-react";
+import { WelcomeHubStudyCard } from "../components/WelcomeHubStudyCard";
 import type { StudySummary } from "../hooks/useSessionPersistence";
 import { tr } from "../i18n/translations";
 import type { GoalRecipe, InstallStatusResponse, LocaleCode, TutorialSummary } from "../types/plantmatics";
-import { formatGeographicScopeBadge, formatTaxonScopeBadge } from "../utils/projectScope";
+import { isTauriDesktop } from "../utils/nativeFiles";
 
 interface WelcomeHubProps {
   locale: LocaleCode;
@@ -26,6 +28,10 @@ interface WelcomeHubProps {
   onOpenNewStudy: () => void;
   onSelectStudy: (study: StudySummary) => void;
   onRevealStudyFolder: (path: string) => void;
+  onRenameStudy?: (studyId: string, newName: string) => Promise<void>;
+  onDuplicateStudy?: (studyId: string) => Promise<void>;
+  onDeleteStudy?: (studyId: string) => Promise<void>;
+  onImportRocrate?: (file?: File) => Promise<void>;
   onStartTutorial: (tutorialId: string) => Promise<void>;
   onSelectRecipe: (recipe: GoalRecipe) => void;
   onOpenInstallWizard: () => void;
@@ -52,7 +58,7 @@ export function WelcomeHub(props: WelcomeHubProps) {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 1360, margin: "0 auto" }}>
+    <div className="workspace-fluid" style={{ gap: 18 }}>
       <section className="hero-card">
         <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", flexWrap: "wrap", gap: 16 }}>
           <div style={{ maxWidth: 700 }}>
@@ -92,9 +98,23 @@ export function WelcomeHub(props: WelcomeHubProps) {
             <FolderOpen size={17} color="var(--accent-botanical)" aria-hidden="true" />
             {tr(props.locale, "recentStudies")}
           </span>
-          <button type="button" className="btn btn-ghost" style={{ padding: "5px 10px", fontSize: 12 }} onClick={props.onOpenNewStudy}>
-            <FolderPlus size={13} /> New Study Workspace
-          </button>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {props.onImportRocrate && (
+              isTauriDesktop() ? (
+                <button type="button" className="btn btn-ghost" data-testid="welcome-import-rocrate-btn" style={{ padding: "5px 10px", fontSize: 12 }} onClick={() => void props.onImportRocrate?.()}>
+                  <Archive size={13} /> Open .plantmatics Archive
+                </button>
+              ) : (
+                <label className="btn btn-ghost" data-testid="welcome-import-rocrate-btn" style={{ padding: "5px 10px", fontSize: 12, cursor: "pointer" }}>
+                  <Archive size={13} /> Open .plantmatics Archive
+                  <input type="file" accept=".plantmatics,.zip" style={{ display: "none" }} onChange={(e) => { const f = e.target.files?.[0]; if (f) void props.onImportRocrate?.(f); e.target.value = ""; }} />
+                </label>
+              )
+            )}
+            <button type="button" className="btn btn-ghost" style={{ padding: "5px 10px", fontSize: 12 }} onClick={props.onOpenNewStudy}>
+              <FolderPlus size={13} /> New Study Workspace
+            </button>
+          </div>
         </h2>
 
         {props.recentStudies.length === 0 ? (
@@ -122,50 +142,19 @@ export function WelcomeHub(props: WelcomeHubProps) {
             </button>
           </div>
         ) : (
-          <div className="grid-3">
-            {props.recentStudies.map((st) => {
-              const active = st.study_id === props.activeStudyId;
-              return (
-                <article
-                  key={st.study_id}
-                  className="panel-card"
-                  data-testid={`study-card-${st.study_id}`}
-                  style={{
-                    background: active ? "var(--accent-soft)" : "var(--bg-canvas)",
-                    borderColor: active ? "var(--accent-botanical)" : "var(--border-subtle)",
-                    boxShadow: "none",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 6,
-                    padding: 14,
-                  }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                    <strong style={{ fontSize: 14 }}>{st.name}</strong>
-                    <span className="taxon-serif chip active">
-                      {formatTaxonScopeBadge(st.target_genus, st.target_species, st.target_family, st.target_genera)}
-                    </span>
-                  </div>
-                  <div className="muted" style={{ fontSize: 11.5 }}>
-                    {formatGeographicScopeBadge(st.geographic_scope, st.countries, st.states_provinces, st.tdwg_regions)} • {st.bauplan_id} • Updated {st.updated_at.slice(0, 10)}
-                  </div>
-                  <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
-                    <button type="button" className="btn btn-primary" style={{ flex: 1, padding: "6px 10px", fontSize: 12 }} onClick={() => props.onSelectStudy(st)}>
-                      Open Study
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      style={{ padding: "6px 10px", fontSize: 12 }}
-                      title="Reveal study folder"
-                      onClick={() => props.onRevealStudyFolder(st.study_dir)}
-                    >
-                      <FolderOpen size={13} />
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
+          <div className="study-card-grid">
+            {props.recentStudies.map((st) => (
+              <WelcomeHubStudyCard
+                key={st.study_id}
+                study={st}
+                active={st.study_id === props.activeStudyId}
+                onSelect={props.onSelectStudy}
+                onReveal={props.onRevealStudyFolder}
+                onRename={props.onRenameStudy}
+                onDuplicate={props.onDuplicateStudy}
+                onDelete={props.onDeleteStudy}
+              />
+            ))}
           </div>
         )}
       </section>
@@ -181,7 +170,7 @@ export function WelcomeHub(props: WelcomeHubProps) {
           </span>
         </h2>
 
-        <div className="grid-3">
+        <div className="study-card-grid">
           {props.tutorials.map((tut) => {
             const done = props.completedTutorials.includes(tut.tutorial_id);
             const busy = loadingId === tut.tutorial_id;
@@ -248,7 +237,7 @@ export function WelcomeHub(props: WelcomeHubProps) {
           </span>
         </h2>
 
-        <div className="grid-3">
+        <div className="study-card-grid">
           {props.recipes.map((rec) => (
             <button
               key={rec.recipe_id}

@@ -1,5 +1,9 @@
 import { useEffect, useRef } from "react";
 import { History, Undo2, X } from "lucide-react";
+import { formatShortcut } from "../utils/formatters";
+
+const FOCUSABLE_SEL =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export interface AuditHistoryEntry {
   action_id?: number;
@@ -20,20 +24,47 @@ interface CurationHistoryDrawerProps {
 }
 
 export function CurationHistoryDrawer(props: CurationHistoryDrawerProps) {
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(props.onClose);
   onCloseRef.current = props.onClose;
 
   useEffect(() => {
     if (!props.open) return;
+    prevFocusRef.current = document.activeElement as HTMLElement | null;
+    const drawer = drawerRef.current;
+    const tid = window.setTimeout(() => {
+      if (!drawer) return;
+      const first = drawer.querySelector<HTMLElement>(FOCUSABLE_SEL);
+      if (first && !drawer.contains(document.activeElement)) first.focus();
+    }, 15);
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopImmediatePropagation();
         onCloseRef.current();
+        return;
+      }
+      if (e.key === "Tab" && drawer) {
+        const nodes = Array.from(drawer.querySelectorAll<HTMLElement>(FOCUSABLE_SEL));
+        if (nodes.length === 0) return;
+        const first = nodes[0];
+        const last = nodes[nodes.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     }
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    return () => {
+      window.clearTimeout(tid);
+      window.removeEventListener("keydown", onKey, true);
+      prevFocusRef.current?.focus?.();
+    };
   }, [props.open]);
 
   if (!props.open) return null;
@@ -47,7 +78,7 @@ export function CurationHistoryDrawer(props: CurationHistoryDrawerProps) {
       data-testid="curation-history-drawer"
       onClick={props.onClose}
     >
-      <div className="slide-drawer" onClick={(e) => e.stopPropagation()}>
+      <div ref={drawerRef} className="slide-drawer" onClick={(e) => e.stopPropagation()}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <History size={17} color="var(--accent-botanical)" />
@@ -69,7 +100,7 @@ export function CurationHistoryDrawer(props: CurationHistoryDrawerProps) {
             disabled={!props.canUndo}
             onClick={props.onUndoLast}
           >
-            <Undo2 size={13} /> Undo Last (⌘Z)
+            <Undo2 size={13} /> Undo Last ({formatShortcut("Mod+Z")})
           </button>
         </div>
 

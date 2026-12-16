@@ -160,7 +160,7 @@ export function LandmarkBenchDrawer(props: LandmarkBenchDrawerProps) {
           </div>
 
           {props.landmarks.length > 0 && (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 6 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 210px), 1fr))", gap: 6 }}>
               {props.landmarks.map((lm) => {
                 const mmX = props.pixelsPerMm > 0 ? (lm.x / props.pixelsPerMm).toFixed(1) : "--";
                 const mmY = props.pixelsPerMm > 0 ? (lm.y / props.pixelsPerMm).toFixed(1) : "--";
@@ -188,13 +188,13 @@ export function LandmarkBenchDrawer(props: LandmarkBenchDrawerProps) {
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(290px, 1fr))", gap: 6 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 260px), 1fr))", gap: 6 }}>
             {entries.map((ent, idx) => (
-              <div key={ent.id} style={{ display: "flex", alignItems: "center", gap: 6, background: "#1A2027", padding: "5px 8px", borderRadius: 6 }}>
+              <div key={ent.id} style={{ display: "flex", alignItems: "center", gap: 6, background: "#1A2027", padding: "5px 8px", borderRadius: 6, minWidth: 0 }}>
                 <input
                   className="input-ctrl"
                   data-testid={`bench-trait-name-${idx}`}
-                  style={{ width: 132, padding: "3px 6px", fontSize: 11 }}
+                  style={{ flex: "1 1 110px", minWidth: 0, padding: "3px 6px", fontSize: 11 }}
                   value={ent.name}
                   placeholder="Trait name"
                   onChange={(e) => setEntries((p) => p.map((r) => (r.id === ent.id ? { ...r, name: e.target.value } : r)))}
@@ -202,7 +202,7 @@ export function LandmarkBenchDrawer(props: LandmarkBenchDrawerProps) {
                 <input
                   className="input-ctrl"
                   data-testid={`bench-trait-val-${idx}`}
-                  style={{ flex: 1, padding: "3px 6px", fontSize: 11 }}
+                  style={{ flex: "1 1 80px", minWidth: 0, padding: "3px 6px", fontSize: 11 }}
                   placeholder={ent.kind === "numeric" ? "e.g. 4.2" : "e.g. reniform"}
                   value={ent.value}
                   onChange={(e) => setEntries((p) => p.map((r) => (r.id === ent.id ? { ...r, value: e.target.value } : r)))}

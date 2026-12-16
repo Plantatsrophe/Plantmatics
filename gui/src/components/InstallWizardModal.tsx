@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Cpu, Download, PackageCheck, ShieldCheck, Sparkles, X } from "lucide-react";
-import type { DownloadAsset, InstallStatusResponse } from "../types/plantmatics";
+import { CheckCircle2, Cpu, Download, PackageCheck, Pause, ShieldCheck, Sparkles, X, Zap } from "lucide-react";
+import type { CuratorProfile, DownloadAsset, InstallStatusResponse } from "../types/plantmatics";
+import { validateOrcid } from "../utils/orcid";
 import { ModalShell } from "./ModalShell";
 
 interface InstallWizardModalProps {
   open: boolean;
   status: InstallStatusResponse | null;
-  onStartBatch: (profile: "full" | "custom" | "core", assetIds?: string[]) => Promise<void>;
+  curator?: CuratorProfile;
+  onChangeCurator?: (next: CuratorProfile) => void;
+  onStartBatch: (profile: "full" | "custom" | "core", assetIds?: string[], includeGpuRuntime?: boolean) => Promise<void>;
+  onPauseAll?: () => Promise<void>;
   onFinishWizard: () => Promise<void>;
   onClose: () => void;
 }
@@ -16,6 +20,7 @@ export function InstallWizardModal(props: InstallWizardModalProps) {
   const [phase, setPhase] = useState<"choose" | "installing" | "done">("choose");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectionInit, setSelectionInit] = useState(false);
+  const [includeGpuRuntime, setIncludeGpuRuntime] = useState(true);
 
   const assets: DownloadAsset[] = props.status?.assets || [];
 
@@ -84,7 +89,8 @@ export function InstallWizardModal(props: InstallWizardModalProps) {
 
   async function beginInstall() {
     setPhase("installing");
-    await props.onStartBatch(profile, profile === "custom" ? selectedIds : undefined);
+    const wantGpu = Boolean(props.status?.gpu_runtime?.needs_provisioning && !props.status?.gpu_runtime?.airgapped && includeGpuRuntime);
+    await props.onStartBatch(profile, profile === "custom" ? selectedIds : undefined, wantGpu);
   }
 
   async function finishAndEnter() {
@@ -120,7 +126,7 @@ export function InstallWizardModal(props: InstallWizardModalProps) {
                 Plantmatics Setup & Model Installer
               </h2>
               <div className="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
-                Download verified ONNX vision models, vascular bauplan sidecars, and global reference packs.
+                Download verified ONNX vision models across all 12 vascular bauplans, sidecars, and global reference packs.
               </div>
             </div>
           </div>
@@ -179,6 +185,7 @@ export function InstallWizardModal(props: InstallWizardModalProps) {
                       textAlign: "left",
                       cursor: "pointer",
                       boxShadow: "none",
+                      color: "var(--text-primary)",
                       padding: 14,
                       borderColor: active ? "var(--accent-botanical)" : "var(--border-subtle)",
                       background: active ? "var(--accent-soft)" : "var(--bg-canvas)",
@@ -198,6 +205,69 @@ export function InstallWizardModal(props: InstallWizardModalProps) {
                 );
               })}
             </div>
+
+            {props.curator && props.onChangeCurator && (
+              <div className="panel-card" data-testid="wizard-curator-card" style={{ background: "var(--bg-canvas)", boxShadow: "none", padding: "10px 14px", display: "grid", gap: 8 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <strong style={{ fontSize: 12.5 }}>Researcher / Curator Identity (Optional)</strong>
+                  <span className="muted" style={{ fontSize: 11 }}>Stamped on annotation slips &amp; Darwin Core write-backs (can skip or edit later)</span>
+                </div>
+                <div className="grid-2" style={{ gap: 8 }}>
+                  <input
+                    className="input-ctrl"
+                    data-testid="wizard-curator-name-input"
+                    placeholder="Your Full Name (optional)"
+                    value={props.curator.curatorName}
+                    onChange={(e) => props.onChangeCurator?.({ ...props.curator!, curatorName: e.target.value })}
+                  />
+                  <input
+                    className="input-ctrl mono-num"
+                    data-testid="wizard-curator-orcid-input"
+                    placeholder="ORCID iD: 0000-0000-0000-000X (optional)"
+                    value={props.curator.curatorOrcid}
+                    onChange={(e) => props.onChangeCurator?.({ ...props.curator!, curatorOrcid: e.target.value })}
+                  />
+                </div>
+                {props.curator.curatorOrcid.trim() && !validateOrcid(props.curator.curatorOrcid).valid && (
+                  <div style={{ fontSize: 11, color: "var(--stream-conflict)" }}>
+                    {validateOrcid(props.curator.curatorOrcid).message}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {props.status.gpu_runtime && (
+              <div
+                className="panel-card"
+                data-testid="wizard-gpu-banner"
+                style={{ background: "var(--bg-canvas)", boxShadow: "none", padding: "10px 14px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 650 }}>
+                    <Zap size={14} color="var(--accent-botanical)" />
+                    Vision Accelerator: {props.status.gpu_runtime.accelerator_badge || props.status.hardware_label}
+                  </div>
+                  <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>
+                    {props.status.gpu_runtime.detected_gpu} — {props.status.gpu_runtime.message}
+                  </div>
+                </div>
+                {props.status.gpu_runtime.needs_provisioning && !props.status.gpu_runtime.airgapped ? (
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12, cursor: "pointer", flexShrink: 0 }}>
+                    <input
+                      type="checkbox"
+                      data-testid="wizard-gpu-provision-checkbox"
+                      checked={includeGpuRuntime}
+                      onChange={(e) => setIncludeGpuRuntime(e.target.checked)}
+                    />
+                    Auto-install {props.status.gpu_runtime.recommended_package}
+                  </label>
+                ) : props.status.gpu_runtime.gpu_enabled ? (
+                  <span className="status-badge pass">✓ Auto GPU Ready</span>
+                ) : (
+                  <span className="status-badge info">Auto CPU Fallback</span>
+                )}
+              </div>
+            )}
 
             <div
               className="panel-card"
@@ -346,7 +416,17 @@ export function InstallWizardModal(props: InstallWizardModalProps) {
               </div>
             )}
 
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
+              {stillDownloading && props.onPauseAll && (
+                <button
+                  type="button"
+                  className="btn"
+                  data-testid="wizard-pause-all-btn"
+                  onClick={() => void props.onPauseAll?.()}
+                >
+                  <Pause size={14} /> Pause Downloads
+                </button>
+              )}
               {!stillDownloading && failedTargets.length > 0 && (
                 <button
                   type="button"

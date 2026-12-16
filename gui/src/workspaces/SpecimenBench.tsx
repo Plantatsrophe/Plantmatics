@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DownloadCloud, FolderOpen, Play, Search } from "lucide-react";
 import type { VisionPreviewResult } from "../api/visionPreviewApi";
 import { DeepZoomCanvas } from "../components/DeepZoomCanvas";
@@ -46,6 +46,7 @@ export function SpecimenBench(props: SpecimenBenchProps) {
   const [compareType, setCompareType] = useState(false);
   const [filmScrollTop, setFilmScrollTop] = useState(0);
   const [visionPreview, setVisionPreview] = useState<VisionPreviewResult | null>(null);
+  const filmListRef = useRef<HTMLDivElement>(null);
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -179,11 +180,34 @@ export function SpecimenBench(props: SpecimenBenchProps) {
     return () => window.clearTimeout(tid);
   }, [active, filtered]);
 
+  // Auto-scroll active voucher into view when stepping via keyboard (J/K/ArrowUp/ArrowDown)
+  useEffect(() => {
+    if (!active || !filmListRef.current) return;
+    const idx = filtered.findIndex((v) => v.catalogNumber === active.catalogNumber);
+    if (idx < 0) return;
+    const container = filmListRef.current;
+    if (filtered.length > 120) {
+      const CARD_H = 74;
+      const top = idx * CARD_H;
+      const bottom = top + CARD_H;
+      if (top < container.scrollTop) container.scrollTop = top;
+      else if (bottom > container.scrollTop + container.clientHeight) container.scrollTop = bottom - container.clientHeight;
+      return;
+    }
+    const card = container.querySelector<HTMLElement>(`[data-testid="filmstrip-item-${active.catalogNumber.replace(/"/g, '\\"')}"]`);
+    card?.scrollIntoView({ block: "nearest" });
+  }, [active?.catalogNumber, filtered]);
+
   function maybeAdvance() {
     if (!props.autoAdvance || !active) return;
-    const nextFlagged = props.vouchers.find(
+    const idx = filtered.findIndex((v) => v.catalogNumber === active.catalogNumber);
+    const orderedFiltered = idx >= 0 ? [...filtered.slice(idx + 1), ...filtered.slice(0, idx)] : filtered;
+    const nextInFilter = orderedFiltered.find(
       (v) => v.catalogNumber !== active.catalogNumber && v.triage_status === "Likely_Misidentification",
     );
+    const nextFlagged =
+      nextInFilter ||
+      props.vouchers.find((v) => v.catalogNumber !== active.catalogNumber && v.triage_status === "Likely_Misidentification");
     if (nextFlagged) props.onSelectCatalog(nextFlagged.catalogNumber);
   }
 
@@ -287,7 +311,7 @@ export function SpecimenBench(props: SpecimenBenchProps) {
           />
         </div>
 
-        <div className="filmstrip-list" onScroll={(e) => setFilmScrollTop(e.currentTarget.scrollTop)}>
+        <div ref={filmListRef} className="filmstrip-list" onScroll={(e) => setFilmScrollTop(e.currentTarget.scrollTop)}>
           {(() => {
             const CARD_H = 74;
             const useWin = filtered.length > 120;

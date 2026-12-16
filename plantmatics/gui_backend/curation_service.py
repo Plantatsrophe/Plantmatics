@@ -289,12 +289,23 @@ def record_curatorial_action_safe(
                 elif act in {"MASK_QC_EXCLUDE", "MASK_QC_INCLUDE"} and target_entity_id is not None:
                     pass_flag = 0 if act == "MASK_QC_EXCLUDE" else 1
                     reason_s = "GUI_CURATOR_EXCLUDED" if pass_flag == 0 else "PASS"
-                    with conn:
-                        cur = conn.execute(
-                            "UPDATE extracted_leaves SET efa_qc_pass = ?, qc_flag_reason = ? WHERE catalogNumber = ? AND plant_individual_id = ? AND leaf_id = ?;",
-                            (pass_flag, reason_s, cat, int(plant_individual_id), int(target_entity_id)),
-                        )
-                        mutated_rows += int(cur.rowcount or 0)
+                    if str(target_entity_id).isdigit():
+                        with conn:
+                            cur = conn.execute(
+                                "UPDATE extracted_leaves SET efa_qc_pass = ?, qc_flag_reason = ? WHERE catalogNumber = ? AND plant_individual_id = ? AND leaf_id = ?;",
+                                (pass_flag, reason_s, cat, int(plant_individual_id), int(target_entity_id)),
+                            )
+                            mutated_rows += int(cur.rowcount or 0)
+                elif act == "ORGAN_ZONE_OVERRIDE" and isinstance(new_value, Mapping):
+                    zone_val = str(new_value.get("leaf_zone") or "").strip()
+                    oid = target_entity_id or new_value.get("organ_id")
+                    if zone_val and oid is not None and str(oid).isdigit():
+                        with conn:
+                            cur = conn.execute(
+                                "UPDATE extracted_leaves SET leaf_zone = ? WHERE catalogNumber = ? AND leaf_id = ?;",
+                                (zone_val, cat, int(oid)),
+                            )
+                            mutated_rows += int(cur.rowcount or 0)
                 elif act in {"CALIBRATE_SCALE_2CLICK", "SCALE_RESCUE"} and isinstance(new_value, Mapping):
                     ppm = new_value.get("pixels_per_mm")
                     if ppm is None and all(k in new_value for k in ("p1", "p2", "known_mm")):

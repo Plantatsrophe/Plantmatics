@@ -15,15 +15,15 @@
         "title": "Plantmatics | Vascular Plant Systematics Studio",
         "width": 1480,
         "height": 920,
-        "minWidth": 1180,
-        "minHeight": 740,
+        "minWidth": 720,
+        "minHeight": 560,
         "resizable": true,
         "theme": "Dark",
         "backgroundColor": "#14171A"
       }
     ],
     "security": {
-      "csp": "default-src 'self' data: blob:; img-src 'self' data: blob: http://127.0.0.1:*; connect-src 'self' data: blob: http://127.0.0.1:* ws://127.0.0.1:*; worker-src 'self' blob:; child-src 'self' blob:; style-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self' data: blob:; img-src 'self' data: blob: http://127.0.0.1:*; connect-src 'self' data: blob: http://127.0.0.1:* ws://127.0.0.1:* https: wss:; worker-src 'self' blob:; child-src 'self' blob:; style-src 'self' 'unsafe-inline'"
     }
   },
   "bundle": {
@@ -41,6 +41,20 @@
     "copyright": "Copyright (c) 2026 Brandon Fuller, UNC-Chapel Hill Herbarium (NCU). MIT License.",
     "shortDescription": "Integrative vascular-plant morphometrics, ecology, phylogenomics, and monograph studio",
     "longDescription": "Universal vascular-plant systematics platform uniting whole-sheet and dissecting-scope morphometrics, rhizosphere niche modeling, phylogenomics, vouchered curation, and publication monograph export.",
+    "fileAssociations": [
+      {
+        "ext": ["plantmatics"],
+        "name": "Plantmatics RO-Crate Archive",
+        "description": "Plantmatics reproducible vascular-plant study archive",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["pmplugin"],
+        "name": "Plantmatics Vision Sidecar Plugin",
+        "description": "4-Gate verified Plantmatics organ vision plugin pack",
+        "role": "Viewer"
+      }
+    ],
     "licenseFile": "../../LICENSE",
     "resources": {
       "../public/tutorial_assets": "tutorial_assets"
@@ -51,7 +65,7 @@
       "nsis": {
         "installMode": "both",
         "compression": "zlib",
-        "languages": ["English", "Spanish", "PortugueseBR", "French"]
+        "languages": ["English", "Spanish", "PortugueseBR", "French", "SimpChinese"]
       }
     },
     "macOS": {

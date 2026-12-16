@@ -17,8 +17,8 @@ interface TriageQueueTableCardProps {
 }
 
 const ROW_HEIGHT = 40;
-const VIEWPORT_HEIGHT = 360;
-const OVERSCAN = 6;
+const VIEWPORT_HEIGHT = 680;
+const OVERSCAN = 8;
 
 function streamGlyph(status: EvidencePill["status"]): string {
   if (status === "pass") return "✓";
@@ -49,7 +49,7 @@ export function TriageQueueTableCard(props: TriageQueueTableCardProps) {
             <input
               className="input-ctrl"
               data-testid="triage-search-input"
-              style={{ padding: "5px 9px 5px 28px", fontSize: 12, width: 210 }}
+              style={{ padding: "5px 9px 5px 28px", fontSize: 12, width: "min(230px, 100%)" }}
               placeholder="Filter catalog, taxon, county..."
               value={props.searchQ}
               onChange={(e) => {
@@ -75,7 +75,7 @@ export function TriageQueueTableCard(props: TriageQueueTableCardProps) {
         </div>
       </div>
       <div
-        style={{ overflowX: "auto", maxHeight: VIEWPORT_HEIGHT, overflowY: "auto" }}
+        className="triage-queue-scroll"
         onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
       >
         <table className="data-table" data-testid="triage-queue-table">
@@ -85,7 +85,12 @@ export function TriageQueueTableCard(props: TriageQueueTableCardProps) {
               <th>Current Taxon</th>
               <th>Recommended</th>
               <th>Status</th>
-              <th>5-Stream Evidence</th>
+              <th>
+                <div>5-Stream Evidence</div>
+                <div className="muted mono-num" style={{ fontSize: 9.5, fontWeight: 500, letterSpacing: "0.24em" }} title="Morphology · Niche · Phenology · DNA · Type">
+                  M N P D T
+                </div>
+              </th>
               <th>Action</th>
             </tr>
           </thead>

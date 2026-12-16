@@ -71,7 +71,8 @@ interface StudioModalsProps {
   onPauseJob?: () => Promise<void>;
   onResumeJob?: () => Promise<void>;
   onComputeSaved?: () => void;
-  onStartInstallBatch: (profile: "full" | "core" | "custom", assetIds?: string[]) => Promise<void>;
+  onStartInstallBatch: (profile: "full" | "core" | "custom", assetIds?: string[], includeGpuRuntime?: boolean) => Promise<void>;
+  onPauseAllDownloads?: () => Promise<void>;
   onFinishInstallWizard: () => Promise<void>;
   onToast: (msg: string, kind?: "success" | "error" | "info") => void;
 }
@@ -182,7 +183,10 @@ export function StudioModals(p: StudioModalsProps) {
       <InstallWizardModal
         open={p.open.wizard}
         status={p.installStatus}
+        curator={session.curator}
+        onChangeCurator={(curator) => setSession((s) => ({ ...s, curator }))}
         onStartBatch={p.onStartInstallBatch}
+        onPauseAll={p.onPauseAllDownloads}
         onFinishWizard={p.onFinishInstallWizard}
         onClose={() => p.close("wizard")}
       />

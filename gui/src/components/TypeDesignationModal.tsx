@@ -279,7 +279,7 @@ export function TypeDesignationModal(props: TypeDesignationModalProps) {
           />
 
           <div style={{ display: "grid", gap: 9, background: "var(--bg-canvas)", padding: 12, borderRadius: 10, border: "1px solid var(--border-subtle)" }}>
-            <div className="grid-2" style={{ gap: 8 }}>
+            <div className="form-grid-auto" style={{ gap: 8 }}>
               <label style={{ display: "grid", gap: 4, fontSize: 11.5 }}>
                 <span className="muted">ICN Type Category</span>
                 <select className="select-ctrl" data-testid="type-status-select" value={typeStatus} onChange={(e) => setTypeStatus(e.target.value)}>
@@ -330,7 +330,7 @@ export function TypeDesignationModal(props: TypeDesignationModalProps) {
 
             {activeConcept && !activeConcept.is_published_name && (
               <div style={{ display: "grid", gap: 7, paddingTop: 6, borderTop: "1px solid var(--border-subtle)" }}>
-                <div className="grid-2" style={{ gap: 8 }}>
+                <div className="form-grid-auto" style={{ gap: 8 }}>
                   <label style={{ display: "grid", gap: 3, fontSize: 11.5 }}>
                     <span className="muted">Working Epithet (optional)</span>
                     <input className="input-ctrl taxon-serif" data-testid="type-working-name-input" placeholder="e.g., Packera graniticola" value={workingName} onChange={(e) => setWorkingName(e.target.value)} />

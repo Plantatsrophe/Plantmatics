@@ -37,6 +37,31 @@ export interface DownloadAsset {
   error_message?: string;
 }
 
+export interface GpuRuntimeStatus {
+  os: string;
+  arch: string;
+  detected_gpu: string;
+  recommended_backend: string;
+  recommended_package: string;
+  built_in_automatic: boolean;
+  can_enable: boolean;
+  gpu_provider_active: boolean;
+  optimal_provider_active?: boolean;
+  needs_provisioning?: boolean;
+  effective_provider?: string;
+  accelerator_badge?: string;
+  active_providers: string[];
+  airgapped: boolean;
+  gpu_enabled: boolean;
+  configured_provider: string;
+  job_state: "idle" | "installing" | "verifying" | "active" | "cpu_fallback" | "error";
+  progress_pct: number;
+  message: string;
+  last_error: string;
+  target_package: string;
+  restart_required: boolean;
+}
+
 export interface InstallStatusResponse {
   default_profile: "full" | "custom" | "core";
   app_flavor?: "core" | "offline";
@@ -52,6 +77,7 @@ export interface InstallStatusResponse {
   overall_pct: number;
   hardware_provider: string;
   hardware_label: string;
+  gpu_runtime?: GpuRuntimeStatus;
   assets: DownloadAsset[];
 }
 
@@ -84,6 +110,18 @@ export interface AppUpdateStatus {
   error_message: string;
 }
 
+export interface PipelineStageProgress {
+  step: number;
+  id: string;
+  label: string;
+  weight: number;
+  pct: number;
+  status: "pending" | "running" | "done" | "cached";
+  done?: number;
+  total?: number;
+  unit?: string;
+}
+
 export interface PipelineProgressState {
   active: boolean;
   paused?: boolean;
@@ -91,6 +129,14 @@ export interface PipelineProgressState {
   pct: number;
   stageLabel: string;
   completed: boolean;
+  elapsedSec?: number;
+  etaSec?: number | null;
+  etaCalibrated?: boolean;
+  etaLabel?: string;
+  itemsDone?: number | null;
+  itemsTotal?: number | null;
+  itemsUnit?: string;
+  stageBreakdown?: PipelineStageProgress[];
   steps: Array<{ id: string; label: string; status: "pending" | "running" | "done" }>;
 }
 
@@ -334,6 +380,7 @@ export interface SandboxVoucher {
   sheet_image_uri: string;
   thumb_image_uri?: string;
   micro_images: MicroOrganImage[];
+  organ_regions?: Array<{ id: string; label: string; zone: string; x: number; y: number; w: number; h: number; excluded?: boolean; source?: string }>;
   pills: EvidencePill[];
   pill_states: Record<string, string>;
 }

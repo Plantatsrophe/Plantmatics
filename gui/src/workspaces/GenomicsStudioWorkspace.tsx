@@ -5,6 +5,7 @@ import { GenomicsAnalysisPicker } from "../components/GenomicsAnalysisPicker";
 import { GenomicsSampleMapTable } from "../components/GenomicsSampleMapTable";
 import { tr } from "../i18n/translations";
 import type { GeneticSampleRecord, GenomicsCatalogResponse, GenomicsSessionResponse, LocaleCode, WorkspaceId } from "../types/plantmatics";
+import { openNativePathDialog, streamBrowserFilesToPaths } from "../utils/nativeFiles";
 
 interface GenomicsStudioWorkspaceProps {
   locale?: LocaleCode;
@@ -49,29 +50,33 @@ export function GenomicsStudioWorkspace(props: GenomicsStudioWorkspaceProps) {
     if (!fileList || fileList.length === 0) return;
     setBusy(true);
     try {
-      const uploads: Array<{ filename: string; content_text?: string; content_base64?: string }> = [];
-      for (const f of Array.from(fileList)) {
-        const lower = f.name.toLowerCase();
-        const isBinary = lower.endsWith(".ab1") || lower.endsWith(".scf") || lower.endsWith(".gz") || lower.endsWith(".bed") || lower.endsWith(".bcf") || lower.endsWith(".bam");
-        if (isBinary) {
-          const buf = await f.arrayBuffer();
-          const bytes = new Uint8Array(buf);
-          let bin = "";
-          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-          uploads.push({ filename: f.name, content_base64: btoa(bin) });
-        } else {
-          uploads.push({ filename: f.name, content_text: await f.text() });
-        }
-      }
+      const uploadedPaths = await streamBrowserFilesToPaths(fileList, "genomics");
       const res = await apiClient.inspectGenomicsInputs({
-        paths: session?.paths || [],
-        upload_files: uploads,
+        paths: Array.from(new Set([...(session?.paths || []), ...uploadedPaths])),
         target_genus: props.activeGenus,
       });
       syncSession(res);
       props.onToast(`Detected ${res.profile.files.length} genetic file(s) across ${res.profile.n_samples} samples.`);
     } catch (err) {
       props.onToast(err instanceof Error ? err.message : "Could not inspect uploaded genetic files.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleNativePick(directory = false) {
+    const picked = await openNativePathDialog({ title: directory ? "Select Genomics Folder" : "Select VCF / FASTA / Tree Files", directory, multiple: !directory });
+    if (!picked.length) return;
+    setBusy(true);
+    try {
+      const res = await apiClient.inspectGenomicsInputs({
+        paths: Array.from(new Set([...(session?.paths || []), ...picked])),
+        target_genus: props.activeGenus,
+      });
+      syncSession(res);
+      props.onToast(`Scanned ${res.profile.files.length} genetic file(s) across ${res.profile.n_samples} samples.`);
+    } catch (err) {
+      props.onToast(err instanceof Error ? err.message : "Could not inspect selected genetic files.");
     } finally {
       setBusy(false);
     }
@@ -202,7 +207,7 @@ export function GenomicsStudioWorkspace(props: GenomicsStudioWorkspaceProps) {
   const loc: LocaleCode = props.locale || "en";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="genomics-studio-workspace">
+    <div className="workspace-fluid" style={{ gap: 14 }} data-testid="genomics-studio-workspace">
       <div className="panel-card" style={{ padding: "14px 16px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <div>
@@ -213,7 +218,12 @@ export function GenomicsStudioWorkspace(props: GenomicsStudioWorkspaceProps) {
               {tr(loc, "genoSub")}
             </p>
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {session && (
+              <button type="button" className="btn btn-ghost" data-testid="genomics-clear-session-btn" disabled={busy} onClick={() => { setSession(null); props.onSessionChange(null); props.onToast("Cleared genomics intake session."); }}>
+                Clear Files
+              </button>
+            )}
             <button type="button" className="btn" data-testid="genomics-load-demo-btn" disabled={busy} onClick={() => void handleLoadExample()}>
               <Sparkles size={13} /> {tr(loc, "genoLoadExample")}
             </button>
@@ -273,14 +283,16 @@ export function GenomicsStudioWorkspace(props: GenomicsStudioWorkspaceProps) {
               <span className="muted" style={{ fontSize: 11.5 }}>
                 Point to a Hyb-Seq gene folder (`Angiosperms353` / `GoFlag 451`), RADseq directory, or comma-separated file paths.
               </span>
-              <div style={{ display: "flex", gap: 6 }}>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 <input
                   className="input-ctrl"
+                  style={{ flex: "1 1 180px" }}
                   data-testid="genomics-local-path-input"
                   placeholder="/path/to/genomics_folder or file.vcf.gz"
                   value={localPathInput}
                   onChange={(e) => setLocalPathInput(e.target.value)}
                 />
+                <button type="button" className="btn" disabled={busy} onClick={() => void handleNativePick(false)}>Browse...</button>
                 <button type="button" className="btn btn-primary" data-testid="genomics-scan-path-btn" disabled={busy || !localPathInput.trim()} onClick={() => void handleInspectLocalPath()}>
                   Inspect
                 </button>

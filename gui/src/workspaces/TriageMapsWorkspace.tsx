@@ -176,7 +176,7 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1380, margin: "0 auto" }}>
+    <div className="workspace-fluid">
       <div className="panel-card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
         <div>
           <strong style={{ fontSize: 15 }}>{tr(props.locale, "triageTitle")}</strong>
@@ -250,11 +250,11 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
                     ))}
                   </div>
                 </div>
-                <div style={{ position: "relative", width: "100%", height: 265, background: "var(--bg-canvas)", borderRadius: 10 }}>
+                <div className="morphospace-stage">
                   {useHighNCanvas && <HighNScatterCanvas points={highNPoints} />}
                   <svg
                     viewBox="0 0 400 245"
-                    style={{ position: "relative", width: "100%", height: 265, background: "transparent", borderRadius: 10, cursor: "crosshair", userSelect: "none" }}
+                    style={{ position: "relative", width: "100%", height: "100%", background: "transparent", borderRadius: 10, cursor: "crosshair", userSelect: "none" }}
                     onMouseDown={(e) => {
                       const pt = toSvgPoint(e);
                       setBrushing(true);
@@ -339,7 +339,7 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
                   selectedCatalog={props.selectedCatalog}
                   brushedSet={brushedSet}
                   activeBbox={mapBrushBbox}
-                  height={240}
+                  height="clamp(255px, 34vh, 520px)"
                   allowBboxDraw
                   showEooHullsDefault
                   testId="offline-vector-basemap"
@@ -369,8 +369,8 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
                     {formatTriageBadge(activeVoucher.triage_status).symbol} {formatTriageBadge(activeVoucher.triage_status).label}
                   </span>
                 </div>
-                <div style={{ height: 158, borderRadius: 10, overflow: "hidden", background: "#0B0D10", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                  <img src={activeVoucher.thumb_image_uri || activeVoucher.sheet_image_uri} alt={activeVoucher.catalogNumber} loading="lazy" decoding="async" style={{ height: "100%", objectFit: "contain" }} />
+                <div className="triage-preview-img-box">
+                  <img src={activeVoucher.thumb_image_uri || activeVoucher.sheet_image_uri} alt={activeVoucher.catalogNumber} loading="lazy" decoding="async" style={{ height: "100%", maxWidth: "100%", objectFit: "contain" }} />
                 </div>
                 <div>
                   <div className="taxon-serif" style={{ fontSize: 16, fontWeight: 600 }}>{activeVoucher.species_standardized}</div>

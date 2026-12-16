@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowRight, CheckCircle2, Cpu, Lock, Play, Settings, ShieldAlert, Square } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Cpu, Lock, Play, Settings, ShieldAlert, Square } from "lucide-react";
 import { apiClient } from "../api/client";
 import { ComposerStagePopover } from "../components/ComposerStagePopover";
 import { GlossaryTip } from "../components/GlossaryTip";
+import { PipelineProgressCard } from "../components/PipelineProgressCard";
 import { tr } from "../i18n/translations";
 import type {
   ComposerPlanResponse,
@@ -35,6 +36,8 @@ interface AnalysisComposerProps {
   misidCount: number;
   isLiveStudy?: boolean;
   computeRevision?: number;
+  acceleratorBadge?: string;
+  gpuAccelerated?: boolean;
   harvesterSummary?: { portalsCount: number; uniqueVouchers: number; doi?: string } | null;
   morphSummary?: { filesCount: number; selectedCount: number; totalCount: number; tierLabel: string } | null;
   ecologySummary?: { filesCount: number; selectedCount: number; totalCount: number; tierLabel: string } | null;
@@ -130,15 +133,9 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
         evolutionary_mode: props.activeEvoMode,
         custom_overrides: ov,
       })
-      .then((res) => {
-        if (active) setPlan(res);
-      })
-      .catch((err) => {
-        if (active) setGuardrailErr(err instanceof Error ? err.message : String(err));
-      });
-    return () => {
-      active = false;
-    };
+      .then((res) => { if (active) setPlan(res); })
+      .catch((err) => { if (active) setGuardrailErr(err instanceof Error ? err.message : String(err)); });
+    return () => { active = false; };
   }, [props.modalities.join(","), props.activeGenus, props.activeBauplanId, props.activeEvoMode, props.customAlpha]);
 
   function toggleStage(id: string) {
@@ -251,7 +248,7 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
   const fmtElapsed = `${String(Math.floor(elapsedSec / 60)).padStart(2, "0")}:${String(elapsedSec % 60).padStart(2, "0")}`;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1380, margin: "0 auto" }}>
+    <div className="workspace-fluid">
       <div className="kpi-strip">
         <div className="kpi-tile" data-testid="composer-taxon-scope-kpi">
           <div className="muted" style={{ fontSize: 11, fontWeight: 600, textTransform: "uppercase" }}>Taxonomic Scope</div>
@@ -293,10 +290,10 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <div className="segmented-tabs" role="group" aria-label="Execution Mode" data-testid="execution-mode-toggle">
+            <div className="segmented-control" role="group" aria-label="Execution Mode" data-testid="execution-mode-toggle">
               <button
                 type="button"
-                className={`seg-btn ${executionMode === "live" ? "active" : ""}`}
+                className={`segmented-btn ${executionMode === "live" ? "active" : ""}`}
                 data-testid="execution-mode-live"
                 aria-pressed={executionMode === "live"}
                 onClick={() => { setUserPickedMode(true); setExecutionMode("live"); }}
@@ -305,7 +302,7 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
               </button>
               <button
                 type="button"
-                className={`seg-btn ${executionMode === "dry_run" ? "active" : ""}`}
+                className={`segmented-btn ${executionMode === "dry_run" ? "active" : ""}`}
                 data-testid="execution-mode-dryrun"
                 aria-pressed={executionMode === "dry_run"}
                 onClick={() => { setUserPickedMode(true); setExecutionMode("dry_run"); }}
@@ -410,7 +407,10 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
               <Cpu size={14} color={estimate.severity === "ok" ? "var(--accent-botanical)" : "var(--stream-caution)"} />
               <strong style={{ textTransform: "capitalize" }}>{estimate.effective_preset.replace("_", " ")} Profile</strong>
               <span className="mono-num muted">
-                • {estimate.cpu_workers} threads • Est. ~{estimate.estimated_minutes} min • ~{estimate.estimated_ram_gb} GB RAM ({estimate.onnx_provider.replace("ExecutionProvider", "")})
+                • {estimate.cpu_workers} threads • Est. ~{estimate.estimated_minutes} min • ~{estimate.estimated_ram_gb} GB RAM •{" "}
+                <strong data-testid="composer-accelerator-badge" style={{ color: props.gpuAccelerated || estimate.onnx_provider !== "CPUExecutionProvider" ? "var(--stream-pass)" : "var(--text-secondary)" }}>
+                  {props.acceleratorBadge || estimate.onnx_provider.replace("ExecutionProvider", "")}
+                </strong>
               </span>
               {estimate.advisory && <span style={{ marginLeft: 4 }}>{estimate.advisory}</span>}
             </span>
@@ -429,50 +429,12 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
           </div>
         )}
 
-        {(props.pipelineProgress.active || props.pipelineProgress.completed) && (
-          <div
-            className="panel-card"
-            data-testid="pipeline-progress-card"
-            style={{ background: "var(--bg-canvas)", boxShadow: "none", marginBottom: 16 }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 8, flexWrap: "wrap" }}>
-              <strong style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-                {props.pipelineProgress.completed && <CheckCircle2 size={16} color="var(--stream-pass)" />}
-                {props.pipelineProgress.stageLabel}
-              </strong>
-              <span className="mono-num" data-testid="pipeline-progress-pct" style={{ fontWeight: 700, color: "var(--accent-botanical)" }}>
-                {props.pipelineProgress.pct}%
-              </span>
-            </div>
-            <div className="progress-track" style={{ height: 8, marginBottom: 10 }}>
-              <div
-                className={`progress-fill ${props.pipelineProgress.active ? "active" : ""}`}
-                style={{ width: `${props.pipelineProgress.pct}%` }}
-              />
-            </div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {props.pipelineProgress.steps.map((s) => (
-                  <span key={s.id} className={`chip ${s.status === "done" || s.status === "running" ? "active" : ""}`}>
-                    {s.status === "done" ? "✓ " : s.status === "running" ? "• " : ""}
-                    {s.label}
-                  </span>
-                ))}
-              </div>
-              {props.pipelineProgress.completed && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  data-testid="composer-inspect-results-btn"
-                  style={{ padding: "5px 12px", fontSize: 12 }}
-                  onClick={() => props.onNavigateWorkspace("triage_maps")}
-                >
-                  {tr(props.locale, "inspectResults")} <ArrowRight size={13} />
-                </button>
-              )}
-            </div>
-          </div>
-        )}
+        <PipelineProgressCard
+          locale={props.locale}
+          progress={props.pipelineProgress}
+          elapsedLabel={fmtElapsed}
+          onInspectResults={() => props.onNavigateWorkspace("triage_maps")}
+        />
 
         <div data-testid="composer-flow" className="pipeline-flow-rail">
           {renderStageCard(STAGE_MAP.harvest)}

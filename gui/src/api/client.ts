@@ -115,7 +115,7 @@ export class PlantmaticsApiClient {
     return this.req("/api/v2/install/status");
   }
 
-  startInstallBatch(payload: { profile: "full" | "custom" | "core"; asset_ids?: string[] }): Promise<InstallStatusResponse> {
+  startInstallBatch(payload: { profile: "full" | "custom" | "core"; asset_ids?: string[]; include_gpu_runtime?: boolean }): Promise<InstallStatusResponse> {
     return this.req("/api/v2/install/start-batch", { method: "POST", body: JSON.stringify(payload) });
   }
 

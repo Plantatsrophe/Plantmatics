@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from plantmatics.core.runtime.hardware_profiler import get_memory_snapshot_gib
+from plantmatics.pipeline.dag.progress_estimator import emit_progress_marker
 from plantmatics.vision.lm3.step02_lm3_native_runner import (
     stage_voucher_inputs_for_lm3,
     write_plantmatics_lm3_settings_yaml,
@@ -184,6 +185,7 @@ def run_microbatch_lm3_and_parcel(
             )
             if pending_parcel is not None:
                 processed_count = pending_parcel.result()
+            emit_progress_marker(2, processed_count + skipped_count, max(1, total_vouchers), "sheets", f"batch {b_idx + 1}/{len(batches)}")
             pending_parcel = consumer_pool.submit(_parcel_one, lm3_db_p, rep_dir, active_map, processed_count)
 
         if pending_parcel is not None:

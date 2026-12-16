@@ -19,6 +19,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
@@ -33,7 +34,6 @@ from plantmatics.core.config.compute_profiles import (
 from plantmatics.core.config.config import (
     generate_default_run_id,
     resolve_canonical_run_id,
-    resolve_max_workers,
     write_run_metadata,
 )
 from plantmatics.core.runtime.hardware_profiler import apply_process_priority, detect_hardware_snapshot
@@ -57,6 +57,11 @@ from plantmatics.pipeline.dag.engine_dag_stages import (
     dir_has_files,
     execute_dag_step,
     prepare_run_workspace_and_preflight,
+)
+from plantmatics.pipeline.dag.progress_estimator import (
+    create_dag_progress_tracker,
+    record_stage_timing_history,
+    run_subprocess_with_progress,
 )
 from plantmatics.pipeline.dag.step01_07_adaptive_bridge import resolve_auto_geographic_scope
 
@@ -140,10 +145,10 @@ class CrossPlatformDAGEngine:
             self.db_path = self.workspace_root / "data" / "plantmatics.sqlite"
         self.start_step = int(start_step)
         self.skip_harvest = bool(skip_harvest or self.start_step >= 2)
-        self.compute_plan = resolve_compute_plan(
-            detect_hardware_snapshot(storage_path=self.workspace_root),
-            load_compute_settings(),
-        )
+        self._hw_snapshot = detect_hardware_snapshot(storage_path=self.workspace_root)
+        self.compute_plan = resolve_compute_plan(self._hw_snapshot, load_compute_settings())
+        self._progress_tracker: Optional[Any] = None
+        self._step_tls = threading.local()
         self.eff_threads = int(threads) if (threads is not None and int(threads) >= 1) else self.compute_plan.cpu_workers
         self.gpu_batch_size = gpu_batch_size if gpu_batch_size is not None else self.compute_plan.gpu_batch_size
         self.pause_wait_fn = pause_wait_fn
@@ -186,11 +191,8 @@ class CrossPlatformDAGEngine:
         self.py_main, self.py_lm3 = resolve_cross_os_python_executables(self.workspace_root)
         self.reuse_canonical = self._detect_canonical_step02_reuse()
         self.plan: DynamicDAGPlan = build_dynamic_dag_plan(
-            modalities=modalities,
-            start_step=self.start_step,
-            skip_harvest=self.skip_harvest,
-            reuse_canonical_step02=self.reuse_canonical,
-            custom_overrides=custom_overrides,
+            modalities=modalities, start_step=self.start_step, skip_harvest=self.skip_harvest,
+            reuse_canonical_step02=self.reuse_canonical, custom_overrides=custom_overrides,
         )
 
     def _detect_canonical_step02_reuse(self) -> bool:
@@ -205,13 +207,6 @@ class CrossPlatformDAGEngine:
         if not (has_v and has_s2):
             return False
         return bool(self.start_step >= 3 or (not self.force and (self.skip_harvest or self.effective_geographic_scope == "eastern_na")))
-
-    def _emit_progress(self, stage: str, pct: int, message: str, step_num: Optional[int] = None) -> None:
-        if callable(self.progress_callback):
-            ev: Dict[str, Any] = {"type": "progress", "stage": stage, "pct": int(pct), "progress_pct": int(pct), "message": message}
-            if step_num is not None:
-                ev["step"] = int(step_num)
-            self.progress_callback(ev)
 
     def _build_base_env(self, warm_r_sock: str = "", worker_threads: Optional[int] = None) -> Dict[str, str]:
         env = os.environ.copy()
@@ -264,10 +259,10 @@ class CrossPlatformDAGEngine:
     def run_py(self, script_rel: str, args: Sequence[str], env: Mapping[str, str], use_lm3: bool = False, allow_fail: bool = False) -> int:
         exe = self.py_lm3 if use_lm3 else self.py_main
         cmd = [exe, str(self.workspace_root / script_rel), *[str(a) for a in args]]
-        proc = subprocess.run(cmd, cwd=str(self.workspace_root), env=dict(env), check=False)
-        if proc.returncode != 0 and not allow_fail:
-            raise RuntimeError(f"Python stage {script_rel} exited with status {proc.returncode}.")
-        return int(proc.returncode)
+        rc = run_subprocess_with_progress(cmd, cwd=str(self.workspace_root), env=env, tracker=self._progress_tracker, step_num=getattr(self._step_tls, "step", None))
+        if rc != 0 and not allow_fail:
+            raise RuntimeError(f"Python stage {script_rel} exited with status {rc}.")
+        return rc
 
     def run_r(self, script_rel: str, args: Sequence[str], env: Mapping[str, str], warm_r_sock: str) -> None:
         if warm_r_sock and is_warm_r_endpoint_active(warm_r_sock) and not self.no_warm_r and not self.demo:
@@ -288,9 +283,9 @@ class CrossPlatformDAGEngine:
                 raise RuntimeError(f"Warm-R stage {script_rel} exited with status {rc}.")
             return
         r_bin = resolve_rscript_binary() or "Rscript"
-        proc = subprocess.run([r_bin, str(self.workspace_root / script_rel), *[str(a) for a in args]], cwd=str(self.workspace_root), env=dict(env), check=False)
-        if proc.returncode != 0:
-            raise RuntimeError(f"Rscript stage {script_rel} exited with status {proc.returncode}.")
+        rc = run_subprocess_with_progress([r_bin, str(self.workspace_root / script_rel), *[str(a) for a in args]], cwd=str(self.workspace_root), env=env, tracker=self._progress_tracker, step_num=getattr(self._step_tls, "step", None))
+        if rc != 0:
+            raise RuntimeError(f"Rscript stage {script_rel} exited with status {rc}.")
 
     def execute(self, dry_run: bool = False) -> Dict[str, Any]:
         """Run the resolved dynamic-denominator DAG plan and return structured run summary metadata."""
@@ -324,18 +319,28 @@ class CrossPlatformDAGEngine:
             apply_process_priority(True)
 
         try:
+            tracker = create_dag_progress_tracker(self)
+            self._progress_tracker = tracker
             base_env = self._build_base_env(warm_r_sock=active_sock)
-            self._emit_progress("step01", 20, "Running Step 01 intake & cohort preflight...", step_num=1)
+            pf_step = 1 if 1 in self.plan.active_steps else 0
+            self._step_tls.step = pf_step
+            tracker.start_step(pf_step, "Running Step 01 intake & cohort preflight..." if pf_step == 1 else "Running cohort preflight...")
             t_pf = time.monotonic()
             prepare_run_workspace_and_preflight(self, base_env)
             timings["preflight_sec"] = round(time.monotonic() - t_pf, 3)
+            tracker.finish_step(pf_step)
             write_run_metadata(run_dir=self.run_dir, run_id=self.run_id, start_time=start_ts, cli_args=self.cli_args)
 
-            if 2 in self.plan.active_steps:
+            def _exec_tracked(st_i: int, env_map: Mapping[str, str], t_map: Dict[str, float]) -> None:
                 if callable(self.pause_wait_fn):
                     self.pause_wait_fn()
-                self._emit_progress("step02", 36, "Running Step 02 Vision & organ readout...", step_num=2)
-                execute_dag_step(self, 2, base_env, active_sock, timings)
+                self._step_tls.step = st_i
+                tracker.start_step(st_i)
+                execute_dag_step(self, st_i, env_map, active_sock, t_map)
+                tracker.finish_step(st_i, cached=float(t_map.get(f"step0{st_i}_saved_sec", 0.0)) > 0.0)
+
+            if 2 in self.plan.active_steps:
+                _exec_tracked(2, base_env, timings)
 
             branches = self.plan.parallel_branches
             use_parallel_wave = (
@@ -353,10 +358,7 @@ class CrossPlatformDAGEngine:
                     br_timings: Dict[str, float] = {}
                     br_env = self._build_base_env(warm_r_sock=active_sock, worker_threads=alloc[branch_steps])
                     for st_i in branch_steps:
-                        if callable(self.pause_wait_fn):
-                            self.pause_wait_fn()
-                        self._emit_progress(f"step0{st_i}", min(84, 38 + st_i * 7), f"Running Step 0{st_i}...", step_num=st_i)
-                        execute_dag_step(self, st_i, br_env, active_sock, br_timings)
+                        _exec_tracked(st_i, br_env, br_timings)
                     return br_timings
 
                 with ThreadPoolExecutor(max_workers=len(branches)) as pool:
@@ -366,16 +368,11 @@ class CrossPlatformDAGEngine:
             else:
                 for br in branches:
                     for st_i in br:
-                        if callable(self.pause_wait_fn):
-                            self.pause_wait_fn()
-                        self._emit_progress(f"step0{st_i}", min(84, 38 + st_i * 7), f"Running Step 0{st_i}...", step_num=st_i)
-                        execute_dag_step(self, st_i, base_env, active_sock, timings)
+                        _exec_tracked(st_i, base_env, timings)
 
             if 7 in self.plan.active_steps:
-                if callable(self.pause_wait_fn):
-                    self.pause_wait_fn()
-                self._emit_progress("step07", 86, "Running Step 07 integrative synthesis & adaptive plates...", step_num=7)
-                execute_dag_step(self, 7, base_env, active_sock, timings)
+                _exec_tracked(7, base_env, timings)
+            record_stage_timing_history(timings, tracker.n_vouchers, tracker.gpu_accelerated)
 
             end_ts = _utc_now()
             write_run_metadata(

@@ -33,6 +33,14 @@ pub struct BackendConfig {
 struct BackendState {
     config: Mutex<BackendConfig>,
     sidecar: Arc<Mutex<Option<Child>>>,
+    active_work_guard: Arc<Mutex<bool>>,
+}
+
+#[tauri::command]
+fn set_active_work_guard(state: State<'_, BackendState>, active: bool) {
+    if let Ok(mut g) = state.active_work_guard.lock() {
+        *g = active;
+    }
 }
 
 #[tauri::command]
@@ -120,8 +128,16 @@ async fn check_and_install_native_update(
         return Ok("UP_TO_DATE".to_string());
     };
     let _ver = update.version.clone();
+    let app_for_dl = app.clone();
+    let mut downloaded: u64 = 0;
     update
-        .download_and_install(|_, _| {}, || {})
+        .download_and_install(
+            move |chunk_len, content_len| {
+                downloaded = downloaded.saturating_add(chunk_len as u64);
+                let _ = app_for_dl.emit("native-update-progress", serde_json::json!({ "downloaded": downloaded, "total": content_len }));
+            },
+            || {},
+        )
         .await
         .map_err(|e| e.to_string())?;
     if let Ok(mut guard) = state.sidecar.lock() {
@@ -325,6 +341,7 @@ pub fn run() {
             app.manage(BackendState {
                 config: Mutex::new(initial),
                 sidecar: Arc::clone(&sidecar_slot),
+                active_work_guard: Arc::new(Mutex::new(false)),
             });
 
             if autostart {
@@ -446,11 +463,22 @@ pub fn run() {
             get_backend_config,
             set_window_theme,
             set_remote_ssh_backend,
+            set_active_work_guard,
             restart_application,
             check_and_install_native_update
         ])
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::Destroyed = event {
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
+                let busy = window
+                    .try_state::<BackendState>()
+                    .and_then(|s| s.active_work_guard.lock().ok().map(|g| *g))
+                    .unwrap_or(false);
+                if busy {
+                    api.prevent_close();
+                    let _ = window.emit("window-close-requested-busy", true);
+                }
+            }
+            tauri::WindowEvent::Destroyed => {
                 if let Some(state) = window.try_state::<BackendState>() {
                     if let Ok(mut guard) = state.sidecar.lock() {
                         if let Some(mut proc_h) = guard.take() {
@@ -459,6 +487,7 @@ pub fn run() {
                     }
                 }
             }
+            _ => {}
         })
         .run(tauri::generate_context!())
         .expect("error running Plantmatics Studio");

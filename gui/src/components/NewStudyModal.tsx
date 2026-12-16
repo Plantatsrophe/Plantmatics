@@ -11,6 +11,7 @@ import {
   type ProjectScopeDraft,
   type StudyScopePayload,
 } from "../utils/projectScope";
+import { isTauriDesktop, openNativePathDialog, streamBrowserFilesToPaths } from "../utils/nativeFiles";
 import { ByoTableMapperPanel } from "./ByoTableMapperPanel";
 import { ModalShell } from "./ModalShell";
 import { ProjectScopeFields } from "./ProjectScopeFields";
@@ -202,13 +203,13 @@ export function NewStudyModal(props: NewStudyModalProps) {
             style={{ background: "var(--bg-canvas)", boxShadow: "none", padding: 10, display: "grid", gap: 8 }}
           >
             <div style={{ fontSize: 12, fontWeight: 650 }}>Lead Researcher / Determiner Identity</div>
-            <div style={{ display: "grid", gridTemplateColumns: "1.35fr 1fr", gap: 8 }}>
+            <div className="form-grid-auto-wide" style={{ gap: 8 }}>
               <label style={{ display: "grid", gap: 4 }}>
-                <span className="muted" style={{ fontSize: 11.5 }}>Determiner Full Name *</span>
+                <span className="muted" style={{ fontSize: 11.5 }}>Determiner Full Name (optional)</span>
                 <input
                   className="input-ctrl"
                   data-testid="new-study-determiner-input"
-                  placeholder="e.g. J. Brandon Fuller"
+                  placeholder="e.g. Dr. Maria Alvarez"
                   value={determinerName}
                   onChange={(e) => setDeterminerName(e.target.value)}
                 />
@@ -229,14 +230,14 @@ export function NewStudyModal(props: NewStudyModalProps) {
               <input
                 className="input-ctrl"
                 data-testid="new-study-header-input"
-                placeholder="e.g. UNIVERSITY OF NORTH CAROLINA HERBARIUM (NCU) | ANNOTATION SLIP"
+                placeholder="e.g. REGIONAL UNIVERSITY HERBARIUM (HERB) | ANNOTATION SLIP"
                 value={herbariumHeader}
                 onChange={(e) => setHerbariumHeader(e.target.value)}
               />
             </label>
             {!determinerName.trim() && (
-              <div className="muted" style={{ fontSize: 11, color: "var(--status-warn)" }}>
-                Enter the lead researcher or determiner name to stamp onto herbarium annotation slips and Darwin Core exports.
+              <div className="muted" style={{ fontSize: 11 }}>
+                Optional — you can also set your researcher name &amp; ORCID later in Settings → Curator &amp; Vault before printing slips.
               </div>
             )}
           </div>
@@ -245,7 +246,7 @@ export function NewStudyModal(props: NewStudyModalProps) {
 
       {step === 1 && (
         <div style={{ display: "grid", gap: 12 }}>
-          <div className="grid-3" style={{ gap: 10 }}>
+          <div className="form-grid-auto" style={{ gap: 10 }}>
             {[
               { id: "hybrid" as const, icon: Layers, title: "Hybrid Intake", desc: "Combine online portal vouchers with local herbarium scans." },
               { id: "online" as const, icon: CloudDownload, title: "Online Portals", desc: "Harvest digitized vouchers from 9 keyless global herbaria plus optional portals." },
@@ -280,44 +281,90 @@ export function NewStudyModal(props: NewStudyModalProps) {
           {intakeMode !== "online" && (
             <>
               <ByoTableMapperPanel value={byoTable} onChange={setByoTable} />
-              <label
+              <div
                 className={`dropzone-box ${dragOver ? "dragover" : ""}`}
                 data-testid="local-scan-dropzone"
                 onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
                 onDragLeave={() => setDragOver(false)}
-                onDrop={(e) => {
+                onDrop={async (e) => {
                   e.preventDefault();
                   setDragOver(false);
-                  const names = Array.from(e.dataTransfer.files).map((f) => f.name);
-                  if (names.length) setDroppedFiles((prev) => Array.from(new Set([...prev, ...names])));
+                  const paths = await streamBrowserFilesToPaths(e.dataTransfer.files, "scans").catch(() => []);
+                  if (paths.length) setDroppedFiles((prev) => Array.from(new Set([...prev, ...paths])));
                 }}
               >
                 <UploadCloud size={20} color="var(--accent-botanical)" />
                 <div style={{ fontWeight: 600, fontSize: 12.5, marginTop: 4 }}>
-                  Or Drop Herbarium Scan Images (TIFF, JPEG, PNG, WebP)
+                  Add Local Herbarium Scan Images (TIFF, JPEG, PNG, WebP)
                 </div>
                 <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
-                  Strictly vouchered intake only • Click to browse local files
+                  Strictly vouchered intake only • Zero-copy OS paths in desktop mode, streamed multipart upload in browser
                 </div>
-                <input
-                  type="file"
-                  multiple
-                  accept=".tif,.tiff,.jpg,.jpeg,.png,.webp"
-                  style={{ display: "none" }}
-                  onChange={(e) => {
-                    const names = Array.from(e.target.files || []).map((f) => f.name);
-                    if (names.length) setDroppedFiles((prev) => Array.from(new Set([...prev, ...names])));
-                  }}
-                />
+                <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap", marginTop: 8 }}>
+                  {isTauriDesktop() ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn"
+                        data-testid="native-pick-scans-btn"
+                        onClick={async () => {
+                          const picked = await openNativePathDialog({
+                            title: "Select Herbarium Scan Images",
+                            multiple: true,
+                            filters: [{ name: "Herbarium Scans", extensions: ["tif", "tiff", "jpg", "jpeg", "png", "webp"] }],
+                          });
+                          if (picked.length) setDroppedFiles((prev) => Array.from(new Set([...prev, ...picked])));
+                        }}
+                      >
+                        <FolderPlus size={14} /> Browse Scan Files...
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={async () => {
+                          const picked = await openNativePathDialog({ title: "Select Folder of Herbarium Scans", directory: true, multiple: false });
+                          if (picked.length) setDroppedFiles((prev) => Array.from(new Set([...prev, ...picked])));
+                        }}
+                      >
+                        Browse Folder...
+                      </button>
+                    </>
+                  ) : (
+                    <label className="btn" style={{ cursor: "pointer" }}>
+                      <FolderPlus size={14} /> Browse Scan Files...
+                      <input
+                        type="file"
+                        multiple
+                        accept=".tif,.tiff,.jpg,.jpeg,.png,.webp"
+                        style={{ display: "none" }}
+                        onChange={async (e) => {
+                          const paths = await streamBrowserFilesToPaths(e.target.files, "scans").catch(() => []);
+                          if (paths.length) setDroppedFiles((prev) => Array.from(new Set([...prev, ...paths])));
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
                 {droppedFiles.length > 0 && (
                   <div style={{ marginTop: 8, display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "center" }}>
                     {droppedFiles.slice(0, 6).map((f) => (
-                      <span key={f} className="chip active">{f}</span>
+                      <span key={f} className="chip active" style={{ gap: 5 }}>
+                        {f.split(/[\\/]/).pop() || f}
+                        <button
+                          type="button"
+                          aria-label={`Remove ${f}`}
+                          style={{ background: "none", border: "none", color: "inherit", cursor: "pointer", padding: 0, lineHeight: 1 }}
+                          onClick={() => setDroppedFiles((prev) => prev.filter((x) => x !== f))}
+                        >
+                          ×
+                        </button>
+                      </span>
                     ))}
                     {droppedFiles.length > 6 && <span className="chip">+{droppedFiles.length - 6} more</span>}
                   </div>
                 )}
-              </label>
+              </div>
             </>
           )}
         </div>
@@ -379,7 +426,6 @@ export function NewStudyModal(props: NewStudyModalProps) {
             type="button"
             className="btn btn-primary"
             data-testid="new-study-next-btn"
-            disabled={step === 0 && !determinerName.trim()}
             onClick={() => setStep((s) => ((s + 1) as 0 | 1 | 2))}
           >
             Continue <ArrowRight size={14} />

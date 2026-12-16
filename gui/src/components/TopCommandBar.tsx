@@ -1,6 +1,9 @@
-import { ArrowDownCircle, DownloadCloud, Search, Settings } from "lucide-react";
+import { ArrowDownCircle, Cpu, DownloadCloud, Search, Settings, Zap } from "lucide-react";
+import type { StudySummary } from "../hooks/useSessionPersistence";
 import { tr } from "../i18n/translations";
 import type { AppUpdateStatus, DownloadAsset, LocaleCode, PipelineProgressState, WorkspaceId } from "../types/plantmatics";
+import { formatShortcut } from "../utils/formatters";
+import { StudySwitcherPopover } from "./StudySwitcherPopover";
 
 interface TopCommandBarProps {
   workspace: WorkspaceId;
@@ -8,15 +11,24 @@ interface TopCommandBarProps {
   activeGenus: string;
   activeBauplan: string;
   isLiveStudy?: boolean;
+  activeStudyId?: string;
   activeStudyName?: string;
+  lastLiveStudy?: StudySummary | null;
+  recentStudies?: StudySummary[];
   backendHealthy: boolean;
+  acceleratorBadge?: string;
+  gpuAccelerated?: boolean;
   updateAvailable: boolean;
   updateStatus?: AppUpdateStatus | null;
   downloads: DownloadAsset[];
   pipelineProgress: PipelineProgressState;
+  onSelectStudy?: (study: StudySummary) => void;
+  onOpenNewStudy?: () => void;
+  onImportRocrate?: (file?: File) => Promise<void>;
   onOpenPalette: () => void;
   onOpenDownloads: () => void;
   onOpenSettings: () => void;
+  onOpenComputeSettings?: () => void;
   onOpenUpdates?: () => void;
 }
 
@@ -56,19 +68,38 @@ export function TopCommandBar(props: TopCommandBarProps) {
               background: props.backendHealthy ? "var(--stream-pass)" : "var(--stream-conflict)",
             }}
           />
-          <span data-testid="backend-status-pill">{props.backendHealthy ? "Ready" : "Offline"}</span>
+          <span data-testid="backend-status-pill">
+            {props.backendHealthy ? tr(props.locale, "statusReady") : tr(props.locale, "statusOffline")}
+          </span>
         </span>
-        <span
-          className="chip"
-          data-testid="study-mode-pill"
-          style={{
-            pointerEvents: "none",
-            borderColor: props.isLiveStudy ? "rgba(0,158,115,0.45)" : "rgba(86,180,233,0.45)",
-            color: props.isLiveStudy ? "var(--stream-pass)" : "var(--stream-info)",
-          }}
-        >
-          {props.isLiveStudy ? `Live Study: ${props.activeStudyName || props.activeGenus}` : "Sandbox Tutorial Mode"}
-        </span>
+        {props.acceleratorBadge && (
+          <button
+            type="button"
+            className="chip"
+            data-testid="topbar-accelerator-pill"
+            title="Open Vision Accelerator & Compute Settings"
+            style={{
+              cursor: "pointer",
+              borderColor: props.gpuAccelerated ? "rgba(0,158,115,0.45)" : "var(--border-subtle)",
+              color: props.gpuAccelerated ? "var(--stream-pass)" : "var(--text-secondary)",
+            }}
+            onClick={props.onOpenComputeSettings || props.onOpenSettings}
+          >
+            {props.gpuAccelerated ? <Zap size={12} /> : <Cpu size={12} />}
+            <span>{props.acceleratorBadge}</span>
+          </button>
+        )}
+        <StudySwitcherPopover
+          isLiveStudy={Boolean(props.isLiveStudy)}
+          activeStudyId={props.activeStudyId}
+          activeStudyName={props.activeStudyName}
+          activeGenus={props.activeGenus}
+          lastLiveStudy={props.lastLiveStudy}
+          recentStudies={props.recentStudies || []}
+          onSelectStudy={props.onSelectStudy}
+          onOpenNewStudy={props.onOpenNewStudy}
+          onImportRocrate={props.onImportRocrate}
+        />
       </div>
 
       <button
@@ -79,9 +110,9 @@ export function TopCommandBar(props: TopCommandBarProps) {
       >
         <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
           <Search size={14} aria-hidden="true" />
-          Search workspaces, tutorials, tools...
+          {tr(props.locale, "searchPlaceholder")}
         </span>
-        <span className="mono-num" style={{ fontSize: 11, opacity: 0.75 }}>⌘K</span>
+        <span className="mono-num" style={{ fontSize: 11, opacity: 0.75 }}>{formatShortcut("Mod+K")}</span>
       </button>
 
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -117,7 +148,7 @@ export function TopCommandBar(props: TopCommandBarProps) {
               <span className="mono-num" style={{ fontSize: 11.5 }}>{dlPct}%</span>
             </span>
           ) : (
-            <span style={{ fontSize: 12.5 }}>Activity</span>
+            <span style={{ fontSize: 12.5 }}>{tr(props.locale, "activityLabel")}</span>
           )}
         </button>
 

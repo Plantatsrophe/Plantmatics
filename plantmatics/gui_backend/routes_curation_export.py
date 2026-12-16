@@ -43,6 +43,7 @@ from plantmatics.gui_backend.curation_service import (
     import_local_herbarium_scans,
     record_curatorial_action_safe,
 )
+from plantmatics.gui_backend.routes_security_io import resolve_vault_passphrase
 from plantmatics.gui_backend.type_designation_service import build_concept_type_citation_for_export
 
 router = APIRouter(prefix="/api/v2")
@@ -285,7 +286,7 @@ def api_export_keys_and_protologue(body: MonographExportRequest, request: Reques
 
 
 @router.post("/publication/methods-and-iucn")
-def api_methods_and_iucn(body: MethodsAndIucnRequest) -> Dict[str, Any]:
+def api_methods_and_iucn(body: MethodsAndIucnRequest, request: Request) -> Dict[str, Any]:
     iucn = compute_iucn_criterion_b_metrics(body.vouchers)
     sens_taxa = [tx for tx, info in iucn.items() if bool(info.get("requires_locality_redaction"))]
     redacted = redact_public_voucher_coordinates(body.vouchers, sensitive_taxa=sens_taxa)
@@ -310,10 +311,11 @@ def api_methods_and_iucn(body: MethodsAndIucnRequest) -> Dict[str, Any]:
         out_bib_path=(out_d / "references.bib") if out_d else None,
     )
     vault_meta = None
-    if body.vault_passphrase and sens_taxa:
+    eff_pass = resolve_vault_passphrase(request, body.vault_passphrase)
+    if eff_pass and sens_taxa:
         vault_meta = encrypt_sensitive_localities_vault(
             body.vouchers,
-            passphrase=body.vault_passphrase,
+            passphrase=eff_pass,
             sensitive_taxa=sens_taxa,
             out_vault_path=(out_d / "locality_vault.enc.json") if out_d else None,
         )
@@ -328,7 +330,7 @@ def api_methods_and_iucn(body: MethodsAndIucnRequest) -> Dict[str, Any]:
 
 
 @router.post("/publication/rocrate")
-def api_build_rocrate(body: RocrateBuildRequest) -> Dict[str, Any]:
+def api_build_rocrate(body: RocrateBuildRequest, request: Request) -> Dict[str, Any]:
     return build_plantmatics_rocrate(
         body.output_bundle_path,
         study_title=body.study_title,
@@ -345,7 +347,7 @@ def api_build_rocrate(body: RocrateBuildRequest) -> Dict[str, Any]:
         methods_markdown=body.methods_markdown,
         bibtex_text=body.bibtex_text,
         public_reviewer_mode=body.public_reviewer_mode,
-        vault_passphrase=body.vault_passphrase,
+        vault_passphrase=resolve_vault_passphrase(request, body.vault_passphrase),
     )
 
 

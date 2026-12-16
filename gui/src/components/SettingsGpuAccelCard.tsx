@@ -1,43 +1,13 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Cpu, ShieldAlert, Zap } from "lucide-react";
-import { apiClient } from "../api/client";
+import { studioRuntimeApi } from "../api/studioRuntimeApi";
+import type { GpuRuntimeStatus } from "../types/plantmatics";
 
-export interface GpuRuntimeStatus {
-  os: string;
-  arch: string;
-  detected_gpu: string;
-  recommended_backend: string;
-  recommended_package: string;
-  built_in_automatic: boolean;
-  can_enable: boolean;
-  gpu_provider_active: boolean;
-  active_providers: string[];
-  airgapped: boolean;
-  gpu_enabled: boolean;
-  configured_provider: string;
-  job_state: "idle" | "installing" | "verifying" | "active" | "cpu_fallback" | "error";
-  progress_pct: number;
-  message: string;
-  last_error: string;
-  target_package: string;
-  restart_required: boolean;
-}
+export type { GpuRuntimeStatus };
 
 interface SettingsGpuAccelCardProps {
   onStatusChanged?: () => void;
   onToast?: (msg: string) => void;
-}
-
-function buildHeaders(json = true): Record<string, string> {
-  const { apiToken } = apiClient.getConnection();
-  const h: Record<string, string> = {};
-  if (json) h["Content-Type"] = "application/json";
-  if (apiToken) h.Authorization = `Bearer ${apiToken}`;
-  return h;
-}
-
-function apiUrl(path: string): string {
-  return `${apiClient.getConnection().baseUrl}${path}`;
 }
 
 export function SettingsGpuAccelCard(props: SettingsGpuAccelCardProps) {
@@ -46,8 +16,7 @@ export function SettingsGpuAccelCard(props: SettingsGpuAccelCardProps) {
 
   async function refreshStatus() {
     try {
-      const res = await fetch(apiUrl("/api/v2/compute/gpu-runtime"), { headers: buildHeaders(false) });
-      if (res.ok) setStatus((await res.json()) as GpuRuntimeStatus);
+      setStatus(await studioRuntimeApi.getGpuRuntime());
     } catch {
       // backend offline
     }
@@ -63,18 +32,13 @@ export function SettingsGpuAccelCard(props: SettingsGpuAccelCardProps) {
     return () => window.clearInterval(tid);
   }, [status?.job_state]);
 
-  async function handleEnable() {
+  async function handleEnable(backend = "auto") {
     setBusy(true);
     try {
-      const res = await fetch(apiUrl("/api/v2/compute/gpu-runtime/enable"), {
-        method: "POST",
-        headers: buildHeaders(true),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Could not enable GPU acceleration.");
-      setStatus(data as GpuRuntimeStatus);
+      const data = await studioRuntimeApi.enableGpuRuntime(backend);
+      setStatus(data);
       props.onStatusChanged?.();
-      props.onToast?.((data as GpuRuntimeStatus).message);
+      props.onToast?.(data.message);
     } catch (err) {
       props.onToast?.(err instanceof Error ? err.message : "Failed to enable GPU acceleration.");
     } finally {
@@ -85,23 +49,18 @@ export function SettingsGpuAccelCard(props: SettingsGpuAccelCardProps) {
   async function handleDisable() {
     setBusy(true);
     try {
-      const res = await fetch(apiUrl("/api/v2/compute/gpu-runtime/disable"), {
-        method: "POST",
-        headers: buildHeaders(true),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as GpuRuntimeStatus;
-        setStatus(data);
-        props.onStatusChanged?.();
-        props.onToast?.(data.message);
-      }
+      const data = await studioRuntimeApi.disableGpuRuntime();
+      setStatus(data);
+      props.onStatusChanged?.();
+      props.onToast?.(data.message);
     } finally {
       setBusy(false);
     }
   }
 
   const working = busy || status?.job_state === "installing" || status?.job_state === "verifying";
-  const active = Boolean(status?.gpu_enabled || status?.job_state === "active");
+  const active = Boolean(status?.gpu_enabled || (status?.job_state === "active" && status?.configured_provider !== "cpu"));
+  const canUpgradeCuda = Boolean(active && status?.needs_provisioning && !status?.airgapped);
 
   return (
     <div
@@ -110,20 +69,32 @@ export function SettingsGpuAccelCard(props: SettingsGpuAccelCardProps) {
       style={{ background: "var(--bg-canvas)", boxShadow: "none", padding: 12, display: "grid", gap: 8 }}
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <div>
+        <div style={{ minWidth: 0 }}>
           <strong style={{ fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <Zap size={14} color="var(--accent-botanical)" /> Optional GPU Acceleration (ONNX Runtime)
+            <Zap size={14} color="var(--accent-botanical)" /> Vision GPU Acceleration (Auto GPU-First)
           </strong>
           <div className="muted" data-testid="gpu-accel-detected-label" style={{ fontSize: 11.5 }}>
-            {status ? `${status.detected_gpu} • Package: ${status.recommended_package}` : "Probing CUDA / DirectML / CoreML support..."}
+            {status ? `${status.detected_gpu} • Package: ${status.recommended_package}` : "Probing CUDA / DirectML / CoreML / ROCm support..."}
           </div>
         </div>
-        <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+        <div style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
           {active ? (
             <>
-              <span className="badge-pill" data-testid="gpu-accel-active-badge" style={{ background: "rgba(63,163,122,0.16)", color: "var(--accent-botanical)" }}>
-                <CheckCircle2 size={11} /> GPU Active ({status?.recommended_backend.toUpperCase()})
+              <span className="status-badge pass" data-testid="gpu-accel-active-badge">
+                <CheckCircle2 size={11} /> {status?.accelerator_badge || `Auto • GPU (${status?.recommended_backend.toUpperCase()})`}
               </span>
+              {canUpgradeCuda && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  data-testid="gpu-accel-upgrade-btn"
+                  disabled={working}
+                  style={{ padding: "4px 9px", fontSize: 11.5 }}
+                  onClick={() => void handleEnable("auto")}
+                >
+                  <Zap size={12} /> Install {status?.recommended_backend.toUpperCase()} Runtime
+                </button>
+              )}
               {!status?.built_in_automatic && (
                 <button
                   type="button"
@@ -133,7 +104,7 @@ export function SettingsGpuAccelCard(props: SettingsGpuAccelCardProps) {
                   style={{ padding: "4px 9px", fontSize: 11.5 }}
                   onClick={() => void handleDisable()}
                 >
-                  <Cpu size={12} /> Revert to CPU
+                  <Cpu size={12} /> Force CPU Only
                 </button>
               )}
             </>
@@ -142,11 +113,11 @@ export function SettingsGpuAccelCard(props: SettingsGpuAccelCardProps) {
               type="button"
               className="btn btn-primary"
               data-testid="gpu-accel-enable-btn"
-              disabled={working || !status || (!status.can_enable && !status.built_in_automatic) || status.airgapped}
+              disabled={working || !status || (!status.can_enable && !status.built_in_automatic) || (status.airgapped && Boolean(status.needs_provisioning))}
               style={{ padding: "4px 10px", fontSize: 11.5 }}
-              onClick={() => void handleEnable()}
+              onClick={() => void handleEnable("auto")}
             >
-              <Zap size={12} /> {working ? "Installing GPU Runtime..." : "Enable GPU Acceleration"}
+              <Zap size={12} /> {working ? "Installing GPU Runtime..." : status?.configured_provider === "cpu" ? "Restore Auto (GPU)" : "Enable Auto GPU"}
             </button>
           )}
         </div>
@@ -164,7 +135,7 @@ export function SettingsGpuAccelCard(props: SettingsGpuAccelCardProps) {
       {status && status.job_state !== "installing" && status.job_state !== "verifying" && (
         <div className="muted" data-testid="gpu-accel-status-msg" style={{ fontSize: 11.5, display: "flex", alignItems: "center", gap: 6 }}>
           {status.last_error && <ShieldAlert size={13} color="var(--stream-caution)" />}
-          <span>{status.airgapped && !status.built_in_automatic ? "Air-gapped mode active: GPU wheel downloads disabled; CPU runtime remains active." : status.message}</span>
+          <span>{status.airgapped && status.needs_provisioning ? "Air-gapped mode active: GPU wheel downloads disabled; existing runtime remains active." : status.message}</span>
         </div>
       )}
     </div>

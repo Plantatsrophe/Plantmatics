@@ -5,6 +5,7 @@
   --bg-sidebar: #0F1216;
   --bg-lightbox: #0B0D10;
   --bg-panel: #181C22;
+  --bg-surface: #181C22;
   --bg-elevated: #20262E;
   --bg-control: #1A2028;
   --bg-control-hover: #242C37;
@@ -20,7 +21,10 @@
   --shadow-floating: 0 16px 40px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.09);
   --shadow-modal: 0 28px 80px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --text-primary: #F0F4F8;
+  --text-secondary: #C6D1DC;
   --text-muted: #93A1B0;
+  --status-warn: #E69F00;
+  --status-error: #FF6B57;
   --accent-botanical: #38B27E;
   --accent-botanical-hover: #47C58F;
   --accent-soft: rgba(56, 178, 126, 0.14);
@@ -48,6 +52,7 @@
   --bg-sidebar: #0F1216;
   --bg-lightbox: #0B0D10;
   --bg-panel: #181C22;
+  --bg-surface: #181C22;
   --bg-elevated: #20262E;
   --bg-control: #1A2028;
   --bg-control-hover: #242C37;
@@ -60,7 +65,10 @@
   --border-subtle: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.14);
   --text-primary: #F0F4F8;
+  --text-secondary: #C6D1DC;
   --text-muted: #93A1B0;
+  --status-warn: #E69F00;
+  --status-error: #FF6B57;
 }
 
 [data-theme="light-archival"] {
@@ -69,6 +77,7 @@
   --bg-sidebar: #ECE8E0;
   --bg-lightbox: #111418;
   --bg-panel: #FFFFFF;
+  --bg-surface: #FFFFFF;
   --bg-elevated: #F7F5F0;
   --bg-control: #FFFFFF;
   --bg-control-hover: #F7F5F0;
@@ -83,11 +92,19 @@
   --shadow-card: 0 8px 26px rgba(24, 28, 34, 0.07);
   --shadow-modal: 0 24px 70px rgba(20, 24, 30, 0.22);
   --text-primary: #181D23;
-  --text-muted: #5A6572;
-  --accent-botanical: #1F7A55;
-  --accent-botanical-hover: #269166;
-  --accent-soft: rgba(31, 122, 85, 0.11);
-  --accent-type-gold: #9A6B1C;
+  --text-secondary: #333E4A;
+  --text-muted: #525D6A;
+  --status-warn: #945B00;
+  --status-error: #B42318;
+  --accent-botanical: #176B49;
+  --accent-botanical-hover: #1E825A;
+  --accent-soft: rgba(23, 107, 73, 0.11);
+  --accent-type-gold: #8A5C12;
+  --stream-pass: #0B7A57;
+  --stream-conflict: #B54708;
+  --stream-caution: #945B00;
+  --stream-info: #0E6BA8;
+  --stream-neutral: #505D6B;
   --plot-grid: rgba(24, 29, 35, 0.09);
   --plot-axis: #7B8794;
   --plot-label: #4C5763;

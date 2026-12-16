@@ -146,19 +146,19 @@ export function SettingsConnectionsTab(props: SettingsConnectionsTabProps) {
               </div>
 
               {isGbif ? (
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr auto", gap: 6 }}>
+                <div className="form-grid-auto" style={{ gap: 6 }}>
                   <input className="input-ctrl" style={{ fontSize: 11.5 }} placeholder="GBIF username" value={gbifUser} onChange={(e) => setGbifUser(e.target.value)} />
                   <input className="input-ctrl" style={{ fontSize: 11.5 }} type="password" placeholder="GBIF password" value={gbifPwd} onChange={(e) => setGbifPwd(e.target.value)} />
                   <input className="input-ctrl" style={{ fontSize: 11.5 }} placeholder="Email (optional)" value={gbifEmail} onChange={(e) => setGbifEmail(e.target.value)} />
-                  <button type="button" className="btn btn-primary" style={{ fontSize: 11.5, padding: "5px 10px" }} disabled={busyId === sid || !gbifUser.trim() || !gbifPwd.trim()} onClick={() => void saveAndVerify(p)}>
+                  <button type="button" className="btn btn-primary" style={{ fontSize: 11.5, padding: "7px 10px" }} disabled={busyId === sid || !gbifUser.trim() || !gbifPwd.trim()} onClick={() => void saveAndVerify(p)}>
                     <ShieldCheck size={12} /> Save
                   </button>
                 </div>
               ) : (
-                <div style={{ display: "flex", gap: 6 }}>
+                <div className="form-row-inline" style={{ gap: 6 }}>
                   <input
                     className="input-ctrl mono-num"
-                    style={{ flex: 1, fontSize: 11.5 }}
+                    style={{ fontSize: 11.5 }}
                     data-testid={`vault-input-${sid}`}
                     type="password"
                     placeholder={`Paste free ${p.name.split(" ")[0]} key...`}
@@ -189,7 +189,7 @@ export function SettingsConnectionsTab(props: SettingsConnectionsTabProps) {
 
       <div style={{ display: "grid", gap: 8 }}>
         <div style={{ fontWeight: 650, fontSize: 13 }}>Saved Custom Herbarium Endpoints (Reusable Across Studies)</div>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 125px 1.4fr auto", gap: 6 }}>
+        <div className="form-grid-auto" style={{ gap: 6 }}>
           <input className="input-ctrl" style={{ fontSize: 11.5 }} data-testid="custom-portal-name" placeholder="Portal Name (e.g. Regional Flora)" value={cpName} onChange={(e) => setCpName(e.target.value)} />
           <select className="select-ctrl" style={{ fontSize: 11.5 }} value={cpType} onChange={(e) => setCpType(e.target.value as CustomPortalEntry["portal_type"])}>
             <option value="symbiota">Symbiota v2</option>
@@ -202,9 +202,9 @@ export function SettingsConnectionsTab(props: SettingsConnectionsTabProps) {
             <Plus size={13} /> Add
           </button>
         </div>
-        <div style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11.5 }}>
+        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", fontSize: 11.5 }}>
           <span className="muted">Region tag:</span>
-          <select className="select-ctrl" style={{ width: 150, fontSize: 11.5, padding: "3px 6px" }} value={cpRegion} onChange={(e) => setCpRegion(e.target.value)}>
+          <select className="select-ctrl" style={{ width: "min(190px, 100%)", fontSize: 11.5, padding: "4px 8px" }} value={cpRegion} onChange={(e) => setCpRegion(e.target.value)}>
             <option value="global">Global</option>
             <option value="north_america">North America</option>
             <option value="south_america">South America</option>

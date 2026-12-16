@@ -5,6 +5,7 @@ import {
   type ByoTableDraft,
   type ByoTablePreviewResponse,
 } from "../api/studyIntakeHpcApi";
+import { streamBrowserFilesToPaths } from "../utils/nativeFiles";
 
 interface ByoTableMapperPanelProps {
   value: ByoTableDraft | null;
@@ -55,19 +56,17 @@ export function ByoTableMapperPanel(props: ByoTableMapperPanelProps) {
     setError("");
     try {
       const isXlsx = file.name.toLowerCase().endsWith(".xlsx");
-      let raw: { text?: string; b64?: string } = {};
+      let raw: { text?: string; b64?: string; path?: string } = {};
       if (isXlsx) {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        let bin = "";
-        for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
-        raw = { b64: btoa(bin) };
+        const paths = await streamBrowserFilesToPaths([file], "byo");
+        raw = { path: paths[0] };
       } else {
         raw = { text: await file.text() };
       }
       const res = await studyIntakeHpcApi.previewVoucherTable({
         filename: file.name,
         content_text: raw.text,
-        content_base64: raw.b64,
+        file_path: raw.path,
       });
       setPreview(res);
       setMapping(res.suggested_mapping);
@@ -134,7 +133,7 @@ export function ByoTableMapperPanel(props: ByoTableMapperPanelProps) {
             </span>
           </div>
 
-          <div className="grid-2" style={{ gap: 8 }}>
+          <div className="form-grid-auto" style={{ gap: 8 }}>
             {FIELD_LABELS.map((f) => (
               <label key={f.key} style={{ display: "grid", gap: 3 }}>
                 <span className="muted" style={{ fontSize: 11 }}>{f.label}</span>

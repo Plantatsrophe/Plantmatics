@@ -35,39 +35,67 @@ export function CoachMarkOverlay(props: CoachMarkOverlayProps) {
       return;
     }
     const candidates = [cur.target, ...(TARGET_FALLBACKS[cur.target] || [])];
-    const measure = () => {
+    const findTarget = (): HTMLElement | null => {
       for (const tid of candidates) {
         const el = document.querySelector<HTMLElement>(`[data-testid="${tid}"]`);
-        if (el) {
-          const r = el.getBoundingClientRect();
-          if (r.width > 12 && r.height > 12) {
-            setSpotRect({ top: r.top - 4, left: r.left - 4, width: r.width + 8, height: r.height + 8 });
-            return;
-          }
+        if (el) return el;
+      }
+      return null;
+    };
+    const measure = () => {
+      const el = findTarget();
+      if (el) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 12 && r.height > 12) {
+          setSpotRect({ top: r.top - 4, left: r.left - 4, width: r.width + 8, height: r.height + 8 });
+          return;
         }
       }
       setSpotRect(null);
     };
-    const tid = window.setTimeout(measure, 80);
+    const scrollAndMeasure = () => {
+      const el = findTarget();
+      if (el) {
+        const r = el.getBoundingClientRect();
+        if (r.top < 0 || r.bottom > window.innerHeight || r.left < 0 || r.right > window.innerWidth) {
+          el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+        }
+      }
+      measure();
+    };
+    const tid = window.setTimeout(scrollAndMeasure, 80);
+    const tid2 = window.setTimeout(measure, 360);
     window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, { capture: true, passive: true });
     return () => {
       window.clearTimeout(tid);
+      window.clearTimeout(tid2);
       window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
     };
   }, [props.tutorial, props.stepIndex, props.completed, cur]);
 
   useEffect(() => {
     if (!props.tutorial || props.completed) return;
     function onKey(e: KeyboardEvent) {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) return;
+      if (e.key === "Escape") {
+        props.onDismiss();
+        return;
+      }
+      const inCoach = Boolean(target?.closest?.(".coach-bar"));
+      const onNeutralBody = !target || target === document.body;
+      const allowArrows = e.altKey || inCoach || onNeutralBody;
+      if (!allowArrows) return;
       if (e.key === "ArrowRight") {
+        e.preventDefault();
         if (isLast) props.onFinish();
         else props.onNext();
       } else if (e.key === "ArrowLeft" && props.stepIndex > 0) {
+        e.preventDefault();
         props.onPrev();
-      } else if (e.key === "Escape") {
-        props.onDismiss();
       }
     }
     window.addEventListener("keydown", onKey);

@@ -15,6 +15,13 @@ import re
 import subprocess
 from typing import Dict, List, Optional, Sequence, Tuple
 
+from plantmatics.core.runtime.gpu_probes import (
+    probe_combined_onnx_providers,
+    probe_linux_amd_gpu,
+    probe_nvidia_gpu_hardware,
+    probe_onnx_providers_for_executable,
+    probe_windows_video_controller,
+)
 from plantmatics.vision.lm3.onnx_provider_utils import resolve_onnx_providers
 
 
@@ -206,51 +213,28 @@ def detect_gpu_hardware(total_ram_gib: float) -> Tuple[Tuple[str, ...], str, str
     """Return `(avail_providers, primary_provider, gpu_name, vendor, vram_gib, is_unified)`."""
     sys_name = platform.system()
     arch = platform.machine().lower()
-    avail: List[str] = ["CPUExecutionProvider"]
-    try:
-        import onnxruntime as ort
-        got = list(ort.get_available_providers())
-        if got:
-            avail = got
-    except Exception:
-        pass
+    avail = probe_combined_onnx_providers()
     resolved = resolve_onnx_providers(available_providers=avail)
     primary = resolved[0] if resolved else "CPUExecutionProvider"
 
-    nv_out = run_probe_cmd(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"])
-    if nv_out:
-        parts = [p.strip() for p in nv_out.splitlines()[0].split(",")]
-        if len(parts) >= 2:
-            try:
-                return tuple(avail), primary, parts[0], "NVIDIA", round(float(parts[1]) / 1024.0, 2), False
-            except ValueError:
-                pass
+    nv = probe_nvidia_gpu_hardware()
+    if nv is not None:
+        return tuple(avail), primary, str(nv["name"]), "NVIDIA", float(nv.get("vram_gb") or 8.0), False
 
     if sys_name == "Darwin" and arch in {"arm64", "aarch64"}:
         brand = run_probe_cmd(["sysctl", "-n", "machdep.cpu.brand_string"]) or "Apple Silicon"
         return tuple(avail), primary, f"{brand} Neural/GPU", "Apple", round(total_ram_gib * 0.65, 2), True
 
-    if "ROCMExecutionProvider" in avail:
-        rocm_out = run_probe_cmd(["rocm-smi", "--showmeminfo", "vram"])
-        m_v = re.search(r"VRAM Total Memory \(B\):\s*(\d+)", rocm_out)
-        vram_g = round(int(m_v.group(1)) / float(1024 ** 3), 2) if m_v else 8.0
-        return tuple(avail), primary, "AMD ROCm GPU", "AMD", vram_g, False
+    amd_linux = probe_linux_amd_gpu()
+    if amd_linux is not None:
+        return tuple(avail), primary, amd_linux[0], "AMD", amd_linux[1], False
 
-    if sys_name == "Windows" and "DmlExecutionProvider" in avail:
-        ps_out = run_probe_cmd(
-            [
-                "powershell", "-NoProfile", "-Command",
-                "Get-CimInstance Win32_VideoController | Select-Object -First 1 Name,AdapterRAM | Format-List",
-            ],
-            timeout_s=2.5,
-        )
-        m_n = re.search(r"Name\s*:\s*(.+)", ps_out)
-        m_r = re.search(r"AdapterRAM\s*:\s*(\d+)", ps_out)
-        g_name = m_n.group(1).strip() if m_n else "Windows DirectML GPU"
-        vram_g = round(int(m_r.group(1)) / float(1024 ** 3), 2) if m_r else 4.0
-        low = g_name.lower()
-        vendor = "NVIDIA" if "nvidia" in low else ("AMD" if "amd" in low or "radeon" in low else "Intel")
-        return tuple(avail), primary, g_name, vendor, max(1.0, vram_g), (vendor == "Intel")
+    if sys_name == "Windows":
+        win_gpu = probe_windows_video_controller()
+        if win_gpu is not None:
+            return tuple(avail), primary, win_gpu[0], win_gpu[1], win_gpu[2], win_gpu[3]
+        if "DmlExecutionProvider" in avail:
+            return tuple(avail), primary, "Windows DirectML GPU", "GPU", 4.0, False
 
     return tuple(avail), primary, "CPU Only (No Dedicated GPU)", "CPU", 0.0, False
 

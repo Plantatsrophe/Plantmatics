@@ -59,6 +59,10 @@ class ComputeUserSettings:
         if preset not in VALID_PRESETS:
             preset = "balanced"
         prov = str(raw.get("onnx_provider", "auto") or "auto").strip().lower()
+        if prov == "dml":
+            prov = "directml"
+        elif prov == "mps":
+            prov = "coreml"
         if prov not in VALID_PROVIDERS:
             prov = "auto"
 
@@ -138,6 +142,7 @@ class ResolvedComputePlan:
     stat_mode: str = "publication_exact"
     thumb_cache_max_mb: int = 500
     lazy_csv_exports: bool = True
+    configured_onnx_provider: str = "auto"
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -145,12 +150,17 @@ class ResolvedComputePlan:
     def to_runtime_env(self) -> Dict[str, str]:
         """Serialize safe bounded runtime controls to `PLANTMATICS_*` environment variables."""
         use_fp16 = bool(self.fp16_fast_gpu and self.onnx_provider != "CPUExecutionProvider")
+        env_provider = (
+            "CPUExecutionProvider"
+            if self.configured_onnx_provider == "cpu"
+            else ("auto" if self.configured_onnx_provider == "auto" else self.onnx_provider)
+        )
         env: Dict[str, str] = {
             "PLANTMATICS_COMPUTE_PRESET": self.effective_preset,
             "PLANTMATICS_MAX_WORKERS": str(self.cpu_workers),
             "PLANTMATICS_R_MAX_WORKERS": str(self.r_parallel_workers),
             "PLANTMATICS_R_PARALLEL_BACKEND": self.r_parallel_backend,
-            "PLANTMATICS_ONNX_PROVIDER": self.onnx_provider,
+            "PLANTMATICS_ONNX_PROVIDER": env_provider,
             "PLANTMATICS_ONNX_FP16": "1" if use_fp16 else "0",
             "PLANTMATICS_GPU_BATCH_SIZE": str(self.gpu_batch_size),
             "PLANTMATICS_AUTO_OOM_BACKOFF": "1" if self.auto_oom_backoff else "0",
@@ -321,6 +331,7 @@ def resolve_compute_plan(
         stat_mode=cfg.stat_mode,
         thumb_cache_max_mb=cfg.thumb_cache_max_mb,
         lazy_csv_exports=bool(cfg.lazy_csv_exports),
+        configured_onnx_provider=cfg.onnx_provider,
     )
 
 

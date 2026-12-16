@@ -6,6 +6,7 @@ import { EcologyHygienePanel } from "../components/EcologyHygienePanel";
 import { EcologyRasterMapPanel } from "../components/EcologyRasterMapPanel";
 import { tr } from "../i18n/translations";
 import type { EcologyCatalogResponse, EcologySessionResponse, LocaleCode, WorkspaceId } from "../types/plantmatics";
+import { openNativePathDialog, streamBrowserFilesToPaths } from "../utils/nativeFiles";
 
 interface EcologyStudioWorkspaceProps {
   locale?: LocaleCode;
@@ -47,22 +48,9 @@ export function EcologyStudioWorkspace(props: EcologyStudioWorkspaceProps) {
     if (!fileList || fileList.length === 0) return;
     setBusy(true);
     try {
-      const uploads: Array<{ filename: string; content_text?: string; content_base64?: string }> = [];
-      for (const f of Array.from(fileList)) {
-        const lower = f.name.toLowerCase();
-        const isBin = lower.endsWith(".tif") || lower.endsWith(".tiff") || lower.endsWith(".nc") || lower.endsWith(".gpkg") || lower.endsWith(".shp") || lower.endsWith(".zip");
-        if (isBin) {
-          const bytes = new Uint8Array(await f.arrayBuffer());
-          let bin = "";
-          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-          uploads.push({ filename: f.name, content_base64: btoa(bin) });
-        } else {
-          uploads.push({ filename: f.name, content_text: await f.text() });
-        }
-      }
+      const uploadedPaths = await streamBrowserFilesToPaths(fileList, "ecology");
       const res = await apiClient.inspectEcologyInputs({
-        paths: session?.paths || [],
-        upload_files: uploads,
+        paths: Array.from(new Set([...(session?.paths || []), ...uploadedPaths])),
         target_genus: props.activeGenus,
         bauplan_id: props.activeBauplanId,
         enabled_global_domains: session?.profile.enabled_global_domains,
@@ -72,6 +60,25 @@ export function EcologyStudioWorkspace(props: EcologyStudioWorkspaceProps) {
       props.onToast(`Detected ${res.profile.files.length} ecological file(s) and ${res.profile.n_clean_georef} clean localities.`);
     } catch (err) {
       props.onToast(err instanceof Error ? err.message : "Could not inspect ecological files.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleNativePick(directory = false) {
+    const picked = await openNativePathDialog({ title: directory ? "Select Ecology Layer Folder" : "Select Ecological Layers / Tables", directory, multiple: !directory });
+    if (!picked.length) return;
+    setBusy(true);
+    try {
+      const res = await apiClient.inspectEcologyInputs({
+        paths: Array.from(new Set([...(session?.paths || []), ...picked])),
+        target_genus: props.activeGenus,
+        bauplan_id: props.activeBauplanId,
+      });
+      syncSession(res);
+      props.onToast(`Scanned ${res.profile.files.length} ecological source(s).`);
+    } catch (err) {
+      props.onToast(err instanceof Error ? err.message : "Could not scan selected files.");
     } finally {
       setBusy(false);
     }
@@ -203,7 +210,7 @@ export function EcologyStudioWorkspace(props: EcologyStudioWorkspaceProps) {
   const loc: LocaleCode = props.locale || "en";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="ecology-studio-workspace">
+    <div className="workspace-fluid" style={{ gap: 14 }} data-testid="ecology-studio-workspace">
       <div className="panel-card" style={{ padding: "14px 16px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <div>
@@ -214,7 +221,12 @@ export function EcologyStudioWorkspace(props: EcologyStudioWorkspaceProps) {
               {tr(loc, "ecoSub")}
             </p>
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {session && (
+              <button type="button" className="btn btn-ghost" data-testid="ecology-clear-session-btn" disabled={busy} onClick={() => { setSession(null); props.onSessionChange(null); props.onToast("Cleared ecological layer session."); }}>
+                Clear Layers
+              </button>
+            )}
             <button type="button" className="btn" data-testid="ecology-load-demo-btn" disabled={busy} onClick={() => void handleLoadExample()}>
               <Sparkles size={13} /> {tr(loc, "ecoLoadExample")}
             </button>
@@ -250,8 +262,9 @@ export function EcologyStudioWorkspace(props: EcologyStudioWorkspaceProps) {
             <div style={{ border: "1px solid var(--border-subtle)", borderRadius: 12, padding: 14, display: "grid", gap: 8, background: "var(--bg-canvas)" }}>
               <strong style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6 }}><FolderOpen size={14} /> Or Scan Local GIS / Field Folder</strong>
               <span className="muted" style={{ fontSize: 11.5 }}>Point to a directory of custom rasters, shapefiles, or field lab CSVs, or enter comma-separated paths.</span>
-              <div style={{ display: "flex", gap: 6 }}>
-                <input className="input-ctrl" data-testid="ecology-local-path-input" placeholder="/path/to/gis_layers or soil_lab.csv" value={localPathInput} onChange={(e) => setLocalPathInput(e.target.value)} />
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <input className="input-ctrl" style={{ flex: "1 1 180px" }} data-testid="ecology-local-path-input" placeholder="/path/to/gis_layers or soil_lab.csv" value={localPathInput} onChange={(e) => setLocalPathInput(e.target.value)} />
+                <button type="button" className="btn" disabled={busy} onClick={() => void handleNativePick(false)}>Browse...</button>
                 <button type="button" className="btn btn-primary" data-testid="ecology-scan-path-btn" disabled={busy || !localPathInput.trim()} onClick={() => void handleInspectLocalPath()}>
                   Inspect
                 </button>

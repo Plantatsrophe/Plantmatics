@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "../api/client";
+import { studioRuntimeApi } from "../api/studioRuntimeApi";
 import { registerClientError } from "../utils/errorCatalog";
 import type { AuditHistoryEntry } from "../components/CurationHistoryDrawer";
 import type { StudySummary } from "./useSessionPersistence";
@@ -9,6 +10,7 @@ interface UndoRecord {
   catalogNumber: string;
   prevVoucher: SandboxVoucher;
   actionLabel: string;
+  actionId?: number;
 }
 
 const INITIAL_PROGRESS: PipelineProgressState = {
@@ -79,27 +81,55 @@ export function usePipelineRunner(showToast: (msg: string, undoable?: boolean) =
       setPipelineProgress({
         active: true,
         jobId: res.job_id,
-        pct: 12,
+        pct: 0,
         stageLabel: dryRun
           ? `Validating ${args.modalities.length} pipeline stages (Dry Run)...`
-          : `Running ${args.modalities.length} live pipeline stages for ${args.activeGenus}...`,
+          : `Initializing cohort preflight for ${args.activeGenus}...`,
         completed: false,
-        steps: steps.map((s, idx) => ({ ...s, status: idx === 0 ? "running" : "pending" })),
+        elapsedSec: 0,
+        etaSec: null,
+        etaCalibrated: false,
+        etaLabel: dryRun ? "Validating plan..." : "Calibrating ETA...",
+        itemsDone: null,
+        itemsTotal: null,
+        itemsUnit: "",
+        stageBreakdown: [],
+        steps,
       });
       const stepToMod: Record<number, string> = { 1: "harvest", 2: "vision", 3: "morphometrics", 4: "morphometrics", 5: "ecology", 6: "genomics", 7: "synthesis" };
       const ws = apiClient.openJobWebSocket(res.job_id, (ev) => {
-        if (ev.type === "progress" || ev.type === "stage") {
-          const pct = Math.min(95, Number(ev.pct ?? ev.progress_pct ?? 55));
+        if (ev.type === "progress" || ev.type === "stage" || ev.type === "status") {
+          const rawPct = ev.pct ?? ev.progress_pct;
           const activeMod = typeof ev.step === "number" ? stepToMod[ev.step] : undefined;
+          const breakdown = Array.isArray(ev.stage_breakdown)
+            ? (ev.stage_breakdown as PipelineProgressState["stageBreakdown"])
+            : undefined;
           setPipelineProgress((prev) => {
+            const parsedPct = typeof rawPct === "number" && Number.isFinite(rawPct) ? Math.max(prev.pct, Math.min(99.9, rawPct)) : prev.pct;
             const activeIdx = activeMod ? prev.steps.findIndex((s) => s.id === activeMod) : -1;
-            const nextSteps = activeIdx >= 0
-              ? prev.steps.map((s, i) => ({ ...s, status: i < activeIdx ? "done" as const : i === activeIdx ? "running" as const : "pending" as const }))
-              : prev.steps;
+            const nextSteps = breakdown && breakdown.length > 0
+              ? prev.steps.map((s) => {
+                  const matching = breakdown.filter((b) => b.id === s.id);
+                  if (matching.length === 0) return s;
+                  if (matching.every((b) => b.status === "done" || b.status === "cached")) return { ...s, status: "done" as const };
+                  if (matching.some((b) => b.status === "running")) return { ...s, status: "running" as const };
+                  return s;
+                })
+              : activeIdx >= 0
+                ? prev.steps.map((s, i) => ({ ...s, status: i < activeIdx ? "done" as const : i === activeIdx ? "running" as const : "pending" as const }))
+                : prev.steps;
             return {
               ...prev,
-              pct,
-              stageLabel: String(ev.message || "Running analysis stages..."),
+              pct: Number(parsedPct.toFixed(1)),
+              stageLabel: ev.message ? String(ev.message) : prev.stageLabel,
+              elapsedSec: typeof ev.elapsed_sec === "number" ? ev.elapsed_sec : prev.elapsedSec,
+              etaSec: typeof ev.eta_sec === "number" ? ev.eta_sec : ev.eta_sec === null ? null : prev.etaSec,
+              etaCalibrated: typeof ev.eta_calibrated === "boolean" ? ev.eta_calibrated : prev.etaCalibrated,
+              etaLabel: typeof ev.eta_label === "string" ? ev.eta_label : prev.etaLabel,
+              itemsDone: typeof ev.items_done === "number" ? ev.items_done : ev.items_done === null ? null : prev.itemsDone,
+              itemsTotal: typeof ev.items_total === "number" ? ev.items_total : ev.items_total === null ? null : prev.itemsTotal,
+              itemsUnit: typeof ev.items_unit === "string" ? ev.items_unit : prev.itemsUnit,
+              stageBreakdown: breakdown ?? prev.stageBreakdown,
               steps: nextSteps,
             };
           });
@@ -109,9 +139,13 @@ export function usePipelineRunner(showToast: (msg: string, undoable?: boolean) =
             active: false,
             completed: true,
             pct: 100,
+            etaSec: 0,
+            etaCalibrated: true,
+            etaLabel: "Completed",
             stageLabel: dryRun
               ? `Analysis plan validated cleanly (${prev.steps.length} stages verified)`
               : `Live analysis completed cleanly (${prev.steps.length} stages finished)`,
+            stageBreakdown: prev.stageBreakdown?.map((b) => ({ ...b, pct: 100, status: b.status === "cached" ? "cached" : "done" })),
             steps: prev.steps.map((s) => ({ ...s, status: "done" })),
           }));
           showToast(dryRun ? "Analysis plan validated cleanly." : "Live analysis pipeline completed cleanly.");
@@ -207,9 +241,9 @@ export function useStudioUndoAndProjects(showToast: (msg: string, undoable?: boo
     }
   }, []);
 
-  const pushUndoSnapshot = useCallback((voucher: SandboxVoucher, actionLabel: string) => {
+  const pushUndoSnapshot = useCallback((voucher: SandboxVoucher, actionLabel: string, actionId?: number) => {
     setUndoStack((prev) =>
-      [{ catalogNumber: voucher.catalogNumber, prevVoucher: { ...voucher }, actionLabel }, ...prev].slice(0, 20),
+      [{ catalogNumber: voucher.catalogNumber, prevVoucher: { ...voucher }, actionLabel, actionId }, ...prev].slice(0, 20),
     );
   }, []);
 
@@ -224,14 +258,18 @@ export function useStudioUndoAndProjects(showToast: (msg: string, undoable?: boo
       setUndoStack((prev) => prev.slice(1));
       setVouchers((prev) => prev.map((v) => (v.catalogNumber === top.catalogNumber ? top.prevVoucher : v)));
       try {
-        await apiClient.recordCuratorialAction({
-          catalogNumber: top.catalogNumber,
-          action_type: "DETERMINATION_REASSIGN",
-          new_value: { species_standardized: top.prevVoucher.species_standardized },
-          curator_name: curatorName,
-          curator_orcid: curatorOrcid,
-          rationale: `Undo: reverted ${top.actionLabel}`,
-        });
+        if (typeof top.actionId === "number" && top.actionId > 0) {
+          await studioRuntimeApi.undoCuratorialAction(top.actionId);
+        } else {
+          await apiClient.recordCuratorialAction({
+            catalogNumber: top.catalogNumber,
+            action_type: "DETERMINATION_REASSIGN",
+            new_value: { species_standardized: top.prevVoucher.species_standardized },
+            curator_name: curatorName,
+            curator_orcid: curatorOrcid,
+            rationale: `Undo: reverted ${top.actionLabel}`,
+          });
+        }
         await refreshHistory();
         showToast(`Reverted ${top.actionLabel} on ${top.catalogNumber}.`);
       } catch (err) {

@@ -14,6 +14,7 @@ from urllib.parse import quote
 from plantmatics.core.db.store.db import get_db_connection, upsert_vouchers_records
 from plantmatics.core.db.store.db_type_designations import list_active_type_designations
 from plantmatics.core.runtime.io_utils import safe_finite_float
+from plantmatics.gui_backend.study_organ_hydration import load_voucher_organ_regions
 from plantmatics.gui_backend.ui_contracts import build_voucher_evidence_pills
 
 _STUDY_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
@@ -62,7 +63,11 @@ def _format_study_image_uri(raw_path: str, study_dir: Path, study_id: str) -> st
     txt = str(raw_path or "").strip()
     if not txt:
         return ""
-    if txt.startswith(("http://", "https://", "/tutorial_assets/", "/api/v2/projects/")):
+    if txt.startswith(("/tutorial_assets/", "/api/v2/projects/", "/api/v2/media/")):
+        return txt
+    if txt.startswith("https://"):
+        return f"/api/v2/media/remote-proxy?url={quote(txt, safe='')}"
+    if txt.startswith("http://127.0.0.1") or txt.startswith("http://localhost"):
         return txt
     p = Path(txt)
     if not p.is_absolute():
@@ -186,25 +191,19 @@ def load_study_vouchers(
         v_cols = [d[0] for d in cur.description]
         v_rows = [dict(zip(v_cols, r)) for r in cur.fetchall()]
         if latest_run:
-            triage_by_cat = _load_table_lookup(
-                conn,
-                "SELECT * FROM triage_queue WHERE run_id = ? ORDER BY catalogNumber ASC;",
-                (latest_run,),
-            )
+            triage_by_cat = _load_table_lookup(conn, "SELECT * FROM triage_queue WHERE run_id = ? ORDER BY catalogNumber ASC;", (latest_run,))
             morph_by_cat = _load_table_lookup(
                 conn,
-                "SELECT catalogNumber, PC1, PC2, mean_blade_length_cm AS blade_length_cm, "
-                "mean_blade_width_cm AS blade_width_cm, mean_lobe_depth_ratio AS lobe_depth_ratio, "
-                "mean_vest_density AS vest_density, capitula_count FROM otu_morphometrics WHERE run_id = ?;",
+                "SELECT catalogNumber, PC1, PC2, mean_blade_length_cm AS blade_length_cm, mean_blade_width_cm AS blade_width_cm, "
+                "mean_lobe_depth_ratio AS lobe_depth_ratio, mean_vest_density AS vest_density, capitula_count FROM otu_morphometrics WHERE run_id = ?;",
                 (latest_run,),
             )
         else:
             triage_by_cat = _load_table_lookup(conn, "SELECT * FROM triage_queue ORDER BY run_id DESC, catalogNumber ASC;")
             morph_by_cat = _load_table_lookup(
                 conn,
-                "SELECT catalogNumber, PC1, PC2, mean_blade_length_cm AS blade_length_cm, "
-                "mean_blade_width_cm AS blade_width_cm, mean_lobe_depth_ratio AS lobe_depth_ratio, "
-                "mean_vest_density AS vest_density, capitula_count FROM otu_morphometrics ORDER BY run_id DESC;",
+                "SELECT catalogNumber, PC1, PC2, mean_blade_length_cm AS blade_length_cm, mean_blade_width_cm AS blade_width_cm, "
+                "mean_lobe_depth_ratio AS lobe_depth_ratio, mean_vest_density AS vest_density, capitula_count FROM otu_morphometrics ORDER BY run_id DESC;",
             )
         micro_map: Dict[str, List[Dict[str, Any]]] = {}
         if not is_summary:
@@ -224,6 +223,7 @@ def load_study_vouchers(
                         })
             except sqlite3.OperationalError:
                 pass
+        organ_regions_map = {} if is_summary else load_voucher_organ_regions(conn)
         desig_by_cat: Dict[str, Dict[str, Any]] = {}
         for td in list_active_type_designations(conn):
             cn_d = str(td.get("catalogNumber") or "").strip()
@@ -308,6 +308,7 @@ def load_study_vouchers(
             "sheet_image_uri": sheet_uri,
             "thumb_image_uri": thumb_uri,
             "micro_images": micro_map.get(cat, []),
+            "organ_regions": organ_regions_map.get(cat, []),
             "pills": pills,
             "pill_states": {p["stream"]: p["status"] for p in pills},
         })

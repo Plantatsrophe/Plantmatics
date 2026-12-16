@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, Bug, Check, CheckCircle2, ChevronDown, ChevronRight, Copy, Info, Undo2, X } from "lucide-react";
 import { formatErrorForClipboard, type StructuredErrorInfo } from "../utils/errorCatalog";
+import { formatShortcut } from "../utils/formatters";
 
 export type ToastKind = "success" | "error" | "info";
 
@@ -12,10 +13,10 @@ export interface ToastNotice {
 }
 
 const ERROR_PATTERN =
-  /\b(fail(?:ed|ure)?|error|could not|unable|invalid|unavailable|denied|missing|blocked|cannot|must|stopped|rejected|offline)\b/i;
+  /^(?:error|failed|could not|unable to|exception|blocked)\b|\b(?:failed to|failure:|could not |unable to |denied|rejected|traceback)\b/i;
 
 export function inferToastKind(msg: string): ToastKind {
-  return /\[PM-[A-Z]+-\d{3}\]/.test(msg) || ERROR_PATTERN.test(msg) ? "error" : "success";
+  return /\[PM-[A-Z]+-\d{3}\]/.test(msg) || ERROR_PATTERN.test(msg.trim()) ? "error" : "success";
 }
 
 interface ActionFeedbackPopupProps {
@@ -126,7 +127,7 @@ export function ActionFeedbackPopup({ toast, canUndo, onUndo, onReportBug, onDis
           style={{ padding: "4px 9px", fontSize: 11.5 }}
           onClick={onUndo}
         >
-          <Undo2 size={12} /> Undo (⌘Z)
+          <Undo2 size={12} /> Undo ({formatShortcut("Mod+Z")})
         </button>
       )}
       <button

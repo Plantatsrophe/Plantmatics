@@ -1,11 +1,18 @@
 import { useState } from "react";
-import { Archive, BookOpen, CheckCircle2, Edit3, FileCheck2, FileSpreadsheet, FolderOpen, Lock, Printer, Save, Settings, ShieldCheck } from "lucide-react";
+import { Archive, CheckCircle2, Edit3, FileCheck2, Lock, Save, ShieldCheck } from "lucide-react";
 import { apiClient } from "../api/client";
+import { BotanicalMarkdownView } from "../components/BotanicalMarkdownView";
 import { GlossaryTip } from "../components/GlossaryTip";
+import {
+  PublicationStudioHeader,
+  type FloraKeyStyle,
+  type SlipBatchScope,
+} from "../components/PublicationStudioHeader";
 import { TypeReadinessBar } from "../components/TypeReadinessBar";
 import { tr } from "../i18n/translations";
 import type { CuratorProfile, LocaleCode, SandboxVoucher, TypeModalRequest, TypificationConcept } from "../types/plantmatics";
 import type { CaptionMethodsBundle } from "../types/synthesis";
+import { isTauriDesktop, openNativePathDialog, streamBrowserFilesToPaths } from "../utils/nativeFiles";
 
 interface PublicationStudioProps {
   vouchers: SandboxVoucher[];
@@ -25,11 +32,10 @@ interface PublicationStudioProps {
   onToast: (msg: string) => void;
 }
 
-type FloraKeyStyle = "fsus" | "fna" | "phytokeys" | "systematic_botany" | "phytotaxa" | "flora_europaea" | "flora_of_australia" | "kew_bulletin";
-
 export function PublicationStudio(props: PublicationStudioProps) {
   const [keyStyle, setKeyStyle] = useState<FloraKeyStyle>("fsus");
   const [dwcPortal, setDwcPortal] = useState<"symbiota" | "specify7" | "brahms">("symbiota");
+  const [slipBatch, setSlipBatch] = useState<SlipBatchScope>("all");
   const [activeTab, setActiveTab] = useState<"key" | "specimens" | "methods" | "iucn" | "reader">("key");
   const [monoRes, setMonoRes] = useState<Record<string, unknown> | null>(null);
   const [methodsRes, setMethodsRes] = useState<Record<string, unknown> | null>(null);
@@ -49,7 +55,7 @@ export function PublicationStudio(props: PublicationStudioProps) {
   const taxa = Array.from(new Set(props.vouchers.map((v) => v.species_standardized)));
   const focalTaxon = selectedConcept?.display_taxon_label || taxa[0] || `${props.activeGenus} sp.`;
   const sisterTaxa = taxa.filter((t) => t !== focalTaxon);
-  const baseOutDir = props.studyExportsDir || `/tmp/plantmatics_gui_pub_${props.activeGenus.toLowerCase()}`;
+  const baseOutDir = props.studyExportsDir || `exports/pub_${props.activeGenus.toLowerCase().replace(/[^a-z0-9_-]+/g, "_")}`;
 
   async function handleGenerateMonograph(useEditedDraft = false) {
     setBusy(true);
@@ -165,7 +171,17 @@ export function PublicationStudio(props: PublicationStudioProps) {
     setBusy(true);
     setErrMsg("");
     try {
-      const entries = props.vouchers.slice(0, 12).map((v) => ({
+      const pool = slipBatch === "verified"
+        ? props.vouchers.filter((v) => props.verifiedCatalogs.includes(v.catalogNumber))
+        : slipBatch === "reassigned"
+          ? props.vouchers.filter((v) => v.triage_status === "Curator_Reassigned")
+          : slipBatch === "types"
+            ? props.vouchers.filter((v) => v.is_type_specimen || Boolean(v.designated_type_status))
+            : slipBatch === "first12"
+              ? props.vouchers.slice(0, 12)
+              : props.vouchers.slice(0, 500);
+      const chosen = pool.length ? pool : props.vouchers.slice(0, 12);
+      const entries = chosen.map((v) => ({
         catalogNumber: v.catalogNumber, institutionCode: v.institutionCode, species_standardized: v.species_standardized,
         type_status_badge: v.designated_type_status || "", curator_name: props.curator.curatorName,
         curator_orcid: props.curator.curatorOrcid, date: new Date().toISOString().slice(0, 10),
@@ -186,103 +202,57 @@ export function PublicationStudio(props: PublicationStudioProps) {
     }
   }
 
+  async function handleOpenExternalRocrate(file?: File) {
+    setBusy(true);
+    setErrMsg("");
+    try {
+      let p = "";
+      if (file) {
+        const paths = await streamBrowserFilesToPaths([file], "rocrate");
+        p = paths[0] || "";
+      } else {
+        const picked = await openNativePathDialog({ title: "Open .plantmatics Peer-Review Archive", multiple: false, filters: [{ name: "Plantmatics Archive", extensions: ["plantmatics", "zip"] }] });
+        p = picked[0] || "";
+      }
+      if (!p) return;
+      const inspected = await apiClient.inspectRocrate(p);
+      setReaderRes(inspected);
+      setActiveTab("reader");
+      props.onToast(inspected.valid ? "Verified external .plantmatics RO-Crate 1.1 archive (SHA-256 OK)." : "RO-Crate SHA-256 verification flagged mismatches.");
+    } catch (err) {
+      const em = err instanceof Error ? err.message : String(err);
+      setErrMsg(em);
+      props.onToast(`RO-Crate inspection failed: ${em}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const iucnMap = (methodsRes?.iucn_metrics as Record<string, Record<string, unknown>> | undefined) || {};
   const methodsBlock = (methodsRes?.methods as Record<string, string> | undefined) || {};
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 1360, margin: "0 auto" }}>
-      <section className="panel-card">
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
-          <div>
-            <strong style={{ fontSize: 15 }}>{tr(props.locale, "pubStudioTitle")}</strong>
-            <div className="muted" style={{ fontSize: 12.5 }}>
-              Warm archival paper surface for dichotomous keys, protologues, IUCN protection, and zero-compute peer review.
-            </div>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <select
-              className="select-ctrl"
-              aria-label="Dichotomous key style"
-              data-testid="key-style-select"
-              value={keyStyle}
-              onChange={(e) => setKeyStyle(e.target.value as typeof keyStyle)}
-            >
-              <option value="fsus">FSUS Indented Style</option>
-              <option value="fna">Flora of North America</option>
-              <option value="phytokeys">PhytoKeys Bracketed</option>
-              <option value="systematic_botany">Systematic Botany</option>
-              <option value="phytotaxa">Phytotaxa</option>
-              <option value="flora_europaea">Flora Europaea</option>
-              <option value="flora_of_australia">Flora of Australia</option>
-              <option value="kew_bulletin">Kew Bulletin</option>
-            </select>
-            <button type="button" className="icon-btn" title="Configure IUCN Vault Passphrase in Settings" onClick={props.onOpenVaultSettings}>
-              <Settings size={15} />
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              data-testid="export-monograph-btn"
-              disabled={busy}
-              onClick={() => void handleGenerateMonograph()}
-            >
-              <BookOpen size={14} /> Generate Monograph & IUCN
-            </button>
-            <button
-              type="button"
-              className="btn"
-              data-testid="reader-inspect-btn"
-              disabled={busy}
-              onClick={() => void handleBuildAndInspectRocrate()}
-            >
-              <Archive size={14} /> Verify RO-Crate
-            </button>
-          </div>
-        </div>
-
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border-subtle)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
-            <select
-              className="select-ctrl"
-              aria-label="Herbarium portal write-back format"
-              style={{ padding: "5px 9px", fontSize: 12 }}
-              value={dwcPortal}
-              onChange={(e) => setDwcPortal(e.target.value as typeof dwcPortal)}
-            >
-              <option value="symbiota">Symbiota DwC CSV</option>
-              <option value="specify7">Specify 7 DwC CSV</option>
-              <option value="brahms">BRAHMS DwC CSV</option>
-            </select>
-            <button type="button" className="btn" style={{ padding: "6px 11px", fontSize: 12 }} data-testid="export-dwc-btn" disabled={busy} onClick={() => void handleExportDwc()}>
-              <FileSpreadsheet size={13} /> Export Herbarium Write-Back
-            </button>
-            <button type="button" className="btn" style={{ padding: "6px 11px", fontSize: 12 }} data-testid="export-slips-btn" disabled={busy} onClick={() => void handleExportSlips()}>
-              <Printer size={13} /> Printable Annotation Slips
-            </button>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            style={{ padding: "6px 11px", fontSize: 12 }}
-            data-testid="reveal-exports-btn"
-            onClick={() => props.onRevealExports(lastExportDir || baseOutDir)}
-          >
-            <FolderOpen size={13} /> Reveal Exports Folder
-          </button>
-        </div>
-
-        {exportPct > 0 && (
-          <div style={{ marginTop: 12 }} data-testid="export-progress-bar">
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 5 }}>
-              <span className="muted">{exportLabel}</span>
-              <span className="mono-num" style={{ color: "var(--accent-botanical)", fontWeight: 600 }}>{exportPct}%</span>
-            </div>
-            <div className="progress-track">
-              <div className={`progress-fill ${busy ? "active" : ""}`} style={{ width: `${exportPct}%` }} />
-            </div>
-          </div>
-        )}
-      </section>
+    <div className="workspace-fluid" style={{ gap: 14 }}>
+      <PublicationStudioHeader
+        locale={props.locale}
+        keyStyle={keyStyle}
+        dwcPortal={dwcPortal}
+        slipBatch={slipBatch}
+        voucherCount={props.vouchers.length}
+        verifiedCount={props.verifiedCatalogs.length}
+        busy={busy}
+        exportPct={exportPct}
+        exportLabel={exportLabel}
+        onChangeKeyStyle={setKeyStyle}
+        onChangeDwcPortal={setDwcPortal}
+        onChangeSlipBatch={setSlipBatch}
+        onOpenVaultSettings={props.onOpenVaultSettings}
+        onGenerateMonograph={() => void handleGenerateMonograph()}
+        onBuildRocrate={() => void handleBuildAndInspectRocrate()}
+        onExportDwc={() => void handleExportDwc()}
+        onExportSlips={() => void handleExportSlips()}
+        onRevealExports={() => props.onRevealExports(lastExportDir || baseOutDir)}
+      />
 
       {errMsg && <div className="guardrail-banner err" role="alert">{errMsg}</div>}
 
@@ -365,15 +335,24 @@ export function PublicationStudio(props: PublicationStudioProps) {
                     </label>
                   </div>
                 ) : (
-                  <div data-testid="rendered-key-output" style={{ whiteSpace: "pre-wrap", fontFamily: "var(--font-serif)", fontSize: 15, lineHeight: 1.65 }}>
-                    {String(monoRes.key_markdown || "")}
-                  </div>
+                  <BotanicalMarkdownView markdown={String(monoRes.key_markdown || "")} testId="rendered-key-output" />
                 )}
                 <div style={{ marginTop: 18, display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  {["TaxPub JATS XML", "Word Monograph (.docx)", "LaTeX Protologue", "DELTA + Lucid Multi-Access"].map((fmt) => (
-                    <span key={fmt} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 11px", borderRadius: 999, fontSize: 12, border: "1px solid var(--reading-border)", background: "rgba(31,122,85,0.08)" }}>
-                      <FileCheck2 size={13} color="#1F7A55" /> {fmt} • Ready
-                    </span>
+                  {[
+                    ["TaxPub JATS XML", String(monoRes.taxpub_xml_path || baseOutDir)],
+                    ["Word Monograph (.docx)", String(monoRes.docx_path || baseOutDir)],
+                    ["LaTeX Protologue", String(monoRes.latex_path || baseOutDir)],
+                    ["DELTA + Lucid Multi-Access", String(monoRes.lucid_json_path || baseOutDir)],
+                  ].map(([fmt, targetPath]) => (
+                    <button
+                      key={fmt}
+                      type="button"
+                      className="btn"
+                      onClick={() => props.onRevealExports(targetPath)}
+                      style={{ padding: "5px 11px", borderRadius: 999, fontSize: 12, borderColor: "var(--reading-border)", background: "rgba(31,122,85,0.08)", color: "#1B2025" }}
+                    >
+                      <FileCheck2 size={13} color="#1F7A55" /> {fmt} • Open
+                    </button>
                   ))}
                 </div>
               </>
@@ -394,9 +373,10 @@ export function PublicationStudio(props: PublicationStudioProps) {
                 {String(monoRes?.type_citation || "")}
               </div>
             )}
-            <div data-testid="specimens-examined-output" style={{ fontFamily: "var(--font-serif)", fontSize: 14.5, whiteSpace: "pre-wrap", lineHeight: 1.65 }}>
-              {String(monoRes?.specimens_examined || "Generate monograph to format hierarchical ICN Specimens Examined.")}
-            </div>
+            <BotanicalMarkdownView
+              markdown={String(monoRes?.specimens_examined || "Generate monograph to format hierarchical ICN Specimens Examined.")}
+              testId="specimens-examined-output"
+            />
           </div>
         )}
 
@@ -410,9 +390,9 @@ export function PublicationStudio(props: PublicationStudioProps) {
                 <div style={{ fontFamily: "var(--font-serif)", fontSize: 13, color: "var(--reading-muted)", lineHeight: 1.5 }}>{props.syncedCaptionBundle.methods_snippet}</div>
               </div>
             )}
-            <div style={{ whiteSpace: "pre-wrap", fontFamily: "var(--font-serif)", fontSize: 14.5, lineHeight: 1.65 }}>
-              {methodsBlock.methods_markdown || "Click Generate Monograph & IUCN to synthesize Methods tailored to your active Composer stages."}
-            </div>
+            <BotanicalMarkdownView
+              markdown={methodsBlock.methods_markdown || "Click Generate Monograph & IUCN to synthesize Methods tailored to your active Composer stages."}
+            />
           </div>
         )}
 
@@ -449,10 +429,22 @@ export function PublicationStudio(props: PublicationStudioProps) {
 
         {activeTab === "reader" && (
           <div data-testid="rocrate-reader-pane">
-            <h2 style={{ marginTop: 0, fontFamily: "var(--font-serif)" }}>
-              <ShieldCheck size={17} style={{ verticalAlign: "middle", marginRight: 6 }} />
-              Zero-Compute Reviewer Reader Mode
-            </h2>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+              <h2 style={{ margin: 0, fontFamily: "var(--font-serif)" }}>
+                <ShieldCheck size={17} style={{ verticalAlign: "middle", marginRight: 6 }} />
+                Zero-Compute Reviewer Reader Mode
+              </h2>
+              {isTauriDesktop() ? (
+                <button type="button" className="btn" data-testid="reader-open-external-btn" style={{ color: "#1B2025", borderColor: "var(--reading-border)" }} disabled={busy} onClick={() => void handleOpenExternalRocrate()}>
+                  <Archive size={13} /> Open .plantmatics Archive...
+                </button>
+              ) : (
+                <label className="btn" data-testid="reader-open-external-btn" style={{ color: "#1B2025", borderColor: "var(--reading-border)", cursor: "pointer" }}>
+                  <Archive size={13} /> Open .plantmatics Archive...
+                  <input type="file" accept=".plantmatics,.zip" style={{ display: "none" }} onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleOpenExternalRocrate(f); e.target.value = ""; }} />
+                </label>
+              )}
+            </div>
             {readerRes ? (
               <div style={{ display: "grid", gap: 10 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700, color: readerRes.valid ? "#1B7A52" : "#B54708" }}>

@@ -10,7 +10,6 @@ export function useInstallManager(showToast: (msg: string, undoableOrKind?: bool
   const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
   const seenErrorsRef = useRef<Record<string, string>>({});
-  const autoStartedModelsRef = useRef(false);
   const autoCheckedUpdateRef = useRef(false);
 
   const refreshInstallStatus = useCallback(async (checkFirstLaunch = false) => {
@@ -25,22 +24,6 @@ export function useInstallManager(showToast: (msg: string, undoableOrKind?: bool
         typeof window !== "undefined" && window.localStorage.getItem(WIZARD_DONE_KEY) === "1";
       if (!status.setup_completed && !doneLocally) {
         setWizardOpen(true);
-        if (
-          status.auto_download_models &&
-          !status.all_installed &&
-          !status.airgapped_mode &&
-          status.active_downloads === 0 &&
-          !autoStartedModelsRef.current
-        ) {
-          autoStartedModelsRef.current = true;
-          void apiClient
-            .startInstallBatch({ profile: "full" })
-            .then((next) => {
-              setInstallStatus(next);
-              showToast("Downloading Vision Models automatically...", "info");
-            })
-            .catch(() => undefined);
-        }
       }
       if (
         status.auto_download_models &&
@@ -79,7 +62,7 @@ export function useInstallManager(showToast: (msg: string, undoableOrKind?: bool
     if (!isBusy) return;
     const id = window.setInterval(() => {
       void apiClient.getInstallStatus().then(setInstallStatus).catch(() => undefined);
-    }, 160);
+    }, 650);
     return () => window.clearInterval(id);
   }, [isBusy]);
 
@@ -123,10 +106,14 @@ export function useInstallManager(showToast: (msg: string, undoableOrKind?: bool
   );
 
   const startInstallBatch = useCallback(
-    async (profile: "full" | "custom" | "core", assetIds?: string[]) => {
+    async (profile: "full" | "custom" | "core", assetIds?: string[], includeGpuRuntime?: boolean) => {
       try {
         seenErrorsRef.current = {};
-        const next = await apiClient.startInstallBatch({ profile, asset_ids: assetIds });
+        const next = await apiClient.startInstallBatch({
+          profile,
+          asset_ids: assetIds,
+          ...(includeGpuRuntime !== undefined ? { include_gpu_runtime: includeGpuRuntime } : {}),
+        });
         setInstallStatus(next);
         showToast(
           profile === "full"
@@ -167,6 +154,13 @@ export function useInstallManager(showToast: (msg: string, undoableOrKind?: bool
     [showToast],
   );
 
+  const pauseAllDownloads = useCallback(async () => {
+    const targets = assets.filter((a) => a.status === "downloading" || a.status === "verifying");
+    await Promise.allSettled(targets.map((a) => apiClient.pauseDownload(a.asset_id)));
+    await refreshInstallStatus(false);
+    showToast("Paused active package downloads.", "info");
+  }, [assets, refreshInstallStatus, showToast]);
+
   return {
     installStatus,
     updateStatus,
@@ -177,6 +171,7 @@ export function useInstallManager(showToast: (msg: string, undoableOrKind?: bool
     refreshInstallStatus,
     startDownloadAsset,
     pauseDownloadAsset,
+    pauseAllDownloads,
     startInstallBatch,
     finishInstallWizard,
     toggleAssetEnabled,

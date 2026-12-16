@@ -51,7 +51,7 @@ class JobManager:
                 pass
 
     def _default_execute(self, params: Dict[str, Any], emit_fn: Callable[[Dict[str, Any]], None]) -> Dict[str, Any]:
-        emit_fn({"type": "progress", "stage": "dag_init", "pct": 8, "progress_pct": 8, "message": "Building cross-platform DAG plan"})
+        emit_fn({"type": "progress", "stage": "dag_init", "pct": 0, "progress_pct": 0, "eta_calibrated": False, "eta_label": "Calibrating ETA...", "message": "Initializing cohort preflight & DAG plan..."})
         app_sock = ""
         if self._warm_r_manager is not None and not bool(params.get("demo", False)):
             try:
@@ -90,9 +90,11 @@ class JobManager:
         emit_fn({
             "type": "progress",
             "stage": "dag_execute",
-            "pct": 15 if not dry_run else 55,
-            "progress_pct": 15 if not dry_run else 55,
-            "message": f"Executing steps {list(engine.plan.active_steps)} ({'dry-run validation' if dry_run else 'live execution'})",
+            "pct": 0 if not dry_run else 50,
+            "progress_pct": 0 if not dry_run else 50,
+            "eta_calibrated": False,
+            "eta_label": "Validating plan..." if dry_run else "Calibrating ETA...",
+            "message": f"Preparing steps {list(engine.plan.active_steps)} ({'dry-run validation' if dry_run else 'live execution'})",
         })
         return engine.execute(dry_run=dry_run)
 
@@ -119,7 +121,7 @@ class JobManager:
         def _worker() -> None:
             with self._lock:
                 self._jobs[job_id]["status"] = "running"
-            self._emit(job_id, {"type": "status", "status": "running", "progress_pct": 5})
+            self._emit(job_id, {"type": "status", "status": "running", "pct": 0, "progress_pct": 0, "eta_calibrated": False, "eta_label": "Calibrating ETA..."})
             try:
                 if self._executor_fn is not None:
                     res = self._executor_fn(job_params, lambda ev: self._emit(job_id, ev))

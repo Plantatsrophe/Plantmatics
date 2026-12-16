@@ -265,7 +265,7 @@ export function SettingsComputeTab(props: SettingsComputeTabProps) {
             </div>
           </div>
 
-          <div className="grid-2" style={{ gap: 10 }}>
+          <div className="form-grid-auto-wide" style={{ gap: 10 }}>
             <label style={{ display: "grid", gap: 4 }}>
               <span style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
                 <span className="muted">CPU Worker Threads</span>
@@ -343,7 +343,7 @@ export function SettingsComputeTab(props: SettingsComputeTabProps) {
 
             {showAdvanced && (
               <div style={{ display: "grid", gap: 10, paddingTop: 10 }} data-testid="compute-advanced-drawer">
-                <div className="grid-3" style={{ gap: 8 }}>
+                <div className="form-grid-auto" style={{ gap: 8 }}>
                   <label style={{ display: "grid", gap: 4 }}>
                     <span className="muted" style={{ fontSize: 11.5 }}>Vision Batch Size</span>
                     <select
@@ -387,7 +387,7 @@ export function SettingsComputeTab(props: SettingsComputeTabProps) {
                   </label>
                 </div>
 
-                <div className="grid-2" style={{ gap: 8 }}>
+                <div className="form-grid-auto-wide" style={{ gap: 8 }}>
                   <label style={{ display: "grid", gap: 4 }}>
                     <span className="muted" style={{ fontSize: 11.5 }}>Max RAM Ceiling (GB)</span>
                     <input

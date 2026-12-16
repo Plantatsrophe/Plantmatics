@@ -81,6 +81,7 @@ class DownloadStartRequest(BaseModel):
 class InstallBatchRequest(BaseModel):
     profile: str = "full"
     asset_ids: Optional[List[str]] = None
+    include_gpu_runtime: Optional[bool] = None
 
 
 class AssetToggleRequest(BaseModel):
@@ -101,7 +102,7 @@ def api_install_regional_packs() -> Dict[str, Any]:
 @router.post("/install/start-batch")
 def api_install_start_batch(body: InstallBatchRequest) -> Dict[str, Any]:
     try:
-        return start_install_batch(profile=body.profile, asset_ids=body.asset_ids)
+        return start_install_batch(profile=body.profile, asset_ids=body.asset_ids, include_gpu_runtime=body.include_gpu_runtime)
     except AirGappedNetworkError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 

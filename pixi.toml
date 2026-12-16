@@ -116,6 +116,14 @@ onnxruntime-gpu = ">=1.20"
 [feature.directml.target.win-64.pypi-dependencies]
 onnxruntime-directml = ">=1.20"
 
+[feature.default-onnx.target.unix.pypi-dependencies]
+# macOS arm64 exposes CoreMLExecutionProvider automatically; Linux uses CPU-safe base + first-run CUDA/ROCm provisioning
+onnxruntime = ">=1.20"
+
+[feature.default-onnx.target.win-64.pypi-dependencies]
+# Windows bundles lightweight DirectML (~35 MB) so Auto runs on NVIDIA/AMD/Intel GPUs out of the box
+onnxruntime-directml = ">=1.20"
+
 [feature.cpu.pypi-dependencies]
 onnxruntime = ">=1.20"
 
@@ -124,7 +132,8 @@ python = ">=3.12,<3.13"
 conda-pack = ">=0.8"
 
 [environments]
-default = { features = ["cpu"], solve-group = "default" }
+default = { features = ["default-onnx"], solve-group = "default" }
+cpu = { features = ["cpu"], solve-group = "cpu" }
 cuda = { features = ["cuda"], solve-group = "cuda" }
 directml = { features = ["directml"], solve-group = "directml" }
 pack = { features = ["pack"], no-default-feature = true }

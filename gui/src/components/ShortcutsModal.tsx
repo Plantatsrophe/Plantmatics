@@ -7,6 +7,7 @@ import {
   type ErrorCatalogEntry,
   type StructuredErrorInfo,
 } from "../utils/errorCatalog";
+import { modKeyLabel } from "../utils/formatters";
 import { HelpBugReportTab } from "./HelpBugReportTab";
 import { ModalShell } from "./ModalShell";
 
@@ -23,13 +24,15 @@ interface ShortcutsModalProps {
   onClose: () => void;
 }
 
+const MOD = modKeyLabel();
+
 const SHORTCUT_GROUPS: Array<{ title: string; items: Array<{ keys: string[]; desc: string }> }> = [
   {
     title: "Global Studio Navigation",
     items: [
-      { keys: ["Ctrl/⌘", "K"], desc: "Open Command Palette" },
-      { keys: ["Ctrl/⌘", "B"], desc: "Toggle Collapsible Sidebar" },
-      { keys: ["Ctrl/⌘", "Z"], desc: "Undo Last Curatorial Action" },
+      { keys: [MOD, "K"], desc: "Open Command Palette" },
+      { keys: [MOD, "B"], desc: "Toggle Collapsible Sidebar" },
+      { keys: [MOD, "Z"], desc: "Undo Last Curatorial Action" },
       { keys: ["?"], desc: "Open Help, Error Codes & Bug Reporter" },
       { keys: ["Esc"], desc: "Close Active Dialog or Popover" },
     ],
@@ -51,7 +54,7 @@ const SHORTCUT_GROUPS: Array<{ title: string; items: Array<{ keys: string[]; des
     title: "Triage, Maps & Tutorials",
     items: [
       { keys: ["P"], desc: "Toggle Linked Brushing vs. 300-DPI Plate" },
-      { keys: ["←", "→"], desc: "Step Backward / Forward in Active Tutorial" },
+      { keys: ["Alt+←", "Alt+→"], desc: "Step Backward / Forward in Active Tutorial" },
     ],
   },
 ];

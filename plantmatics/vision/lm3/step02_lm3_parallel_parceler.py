@@ -16,6 +16,7 @@ import cv2
 from plantmatics.core.config.config import resolve_max_workers
 from plantmatics.core.runtime.hardware_profiler import get_available_ram_gib, get_memory_snapshot_gib
 from plantmatics.core.runtime.io_utils import open_sqlite_readonly
+from plantmatics.pipeline.dag.progress_estimator import emit_progress_marker
 from plantmatics.vision.lm3.step02_multi_image_merge import group_staged_stems_by_catalog, parcel_and_readout_voucher_group
 
 logger = logging.getLogger("SegmentAndExtract")
@@ -151,6 +152,8 @@ def run_parallel_lm3_parcel_and_readout(
         if failure:
             all_failed_records.append(failure)
         pending_batch.append((cat_m, img_s, extracted, failure))
+        if (processed_count % 8) == 0 or len(pending_batch) >= sql_flush_sz:
+            emit_progress_marker(2, processed_count + skipped_count, max(1, total_vouchers), "sheets", "parceling")
         if len(pending_batch) >= sql_flush_sz:
             _flush_sql_batch()
             logger.info(

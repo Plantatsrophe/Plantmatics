@@ -243,10 +243,10 @@
   background: var(--accent-soft);
 }
 
-/* Global action confirmation & error pop-up (always floats above modals & drawers) */
+/* Global action confirmation & error pop-up (docked bottom-right so it never covers top-bar controls) */
 .toast-pill {
   position: fixed;
-  top: 20px;
+  bottom: 20px;
   right: 24px;
   z-index: 120;
   display: flex;

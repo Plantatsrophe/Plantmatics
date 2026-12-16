@@ -78,7 +78,7 @@ export function SettingsHpcExportCard(props: SettingsHpcExportCardProps) {
         </button>
       </div>
 
-      <div className="grid-3" style={{ gap: 8 }}>
+      <div className="form-grid-auto" style={{ gap: 8 }}>
         <label style={{ display: "grid", gap: 3 }}>
           <span className="muted" style={{ fontSize: 11 }}>Scheduler</span>
           <select
@@ -118,9 +118,7 @@ export function SettingsHpcExportCard(props: SettingsHpcExportCardProps) {
             onChange={(e) => setMemGb(Math.max(4, Number(e.target.value) || 4))}
           />
         </label>
-      </div>
 
-      <div className="grid-3" style={{ gap: 8 }}>
         <label style={{ display: "grid", gap: 3 }}>
           <span className="muted" style={{ fontSize: 11 }}>GPUs (0 for CPU)</span>
           <input

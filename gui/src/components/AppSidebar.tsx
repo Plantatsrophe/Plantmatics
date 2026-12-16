@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { tr } from "../i18n/translations";
 import type { DownloadAsset, LocaleCode, WorkspaceId } from "../types/plantmatics";
-import { formatBauplanLabel } from "../utils/formatters";
+import { formatBauplanLabel, formatShortcut } from "../utils/formatters";
 
 interface AppSidebarProps {
   workspace: WorkspaceId;
@@ -27,6 +27,7 @@ interface AppSidebarProps {
   activeStudyName?: string;
   misidCount: number;
   sessionErrorCount?: number;
+  labReadiness?: { morph?: boolean; eco?: boolean; geno?: boolean; harvest?: boolean };
   downloads: DownloadAsset[];
   collapsed: boolean;
   onToggleCollapse: () => void;
@@ -44,31 +45,36 @@ export function AppSidebar(props: AppSidebarProps) {
 
   const sections: Array<{
     heading: string;
-    items: Array<{ id: WorkspaceId; label: string; icon: typeof Sparkles; badge?: number }>;
+    items: Array<{ id: WorkspaceId; label: string; icon: typeof Sparkles; badge?: number; ready?: boolean }>;
   }> = [
     {
-      heading: "Discover",
+      heading: tr(props.locale, "secOverview"),
       items: [{ id: "welcome_hub", label: tr(props.locale, "navWelcome"), icon: Sparkles }],
     },
     {
-      heading: "Workflow",
+      heading: tr(props.locale, "secIntake"),
+      items: [
+        { id: "voucher_harvester", label: tr(props.locale, "navHarvester"), icon: CloudDownload, ready: props.labReadiness?.harvest },
+        { id: "specimen_bench_3col", label: tr(props.locale, "navBench"), icon: Microscope, badge: props.misidCount },
+      ],
+    },
+    {
+      heading: tr(props.locale, "secLabs"),
+      items: [
+        { id: "morphometrics_studio", label: tr(props.locale, "navMorphometrics"), icon: Ruler, ready: props.labReadiness?.morph },
+        { id: "ecology_studio", label: tr(props.locale, "navEcology"), icon: Globe2, ready: props.labReadiness?.eco },
+        { id: "genomics_studio", label: tr(props.locale, "navGenomics"), icon: Dna, ready: props.labReadiness?.geno },
+      ],
+    },
+    {
+      heading: tr(props.locale, "secRunDelimit"),
       items: [
         { id: "composer", label: tr(props.locale, "navComposer"), icon: Layers },
         { id: "triage_maps", label: tr(props.locale, "navTriage"), icon: MapIcon },
       ],
     },
     {
-      heading: "Evidence Labs",
-      items: [
-        { id: "voucher_harvester", label: tr(props.locale, "navHarvester"), icon: CloudDownload },
-        { id: "specimen_bench_3col", label: tr(props.locale, "navBench"), icon: Microscope, badge: props.misidCount },
-        { id: "morphometrics_studio", label: tr(props.locale, "navMorphometrics"), icon: Ruler },
-        { id: "ecology_studio", label: tr(props.locale, "navEcology"), icon: Globe2 },
-        { id: "genomics_studio", label: tr(props.locale, "navGenomics"), icon: Dna },
-      ],
-    },
-    {
-      heading: "Publish & Extend",
+      heading: tr(props.locale, "secPublishExtend"),
       items: [
         { id: "publication_studio", label: tr(props.locale, "navPublication"), icon: BookOpen },
         { id: "sidecar_studio", label: tr(props.locale, "navSidecar"), icon: Cpu },
@@ -84,7 +90,7 @@ export function AppSidebar(props: AppSidebarProps) {
             <img src="/plantmatics-logo.png" alt="Plantmatics" className="brand-mark-img" />
           </div>
           {!props.collapsed && (
-            <div style={{ minWidth: 0 }}>
+            <div className="sidebar-brand-text" style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 700, fontSize: 14.5, letterSpacing: "-0.02em" }}>Plantmatics</div>
               <div className="muted" style={{ fontSize: 11, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                 <span className="taxon-serif" data-testid="active-genus-badge">{props.activeGenus}</span> •{" "}
@@ -96,11 +102,11 @@ export function AppSidebar(props: AppSidebarProps) {
         {!props.collapsed && (
           <button
             type="button"
-            className="icon-btn"
+            className="icon-btn sidebar-collapse-desktop"
             style={{ width: 26, height: 26, borderRadius: 7 }}
             data-testid="sidebar-collapse-btn"
             aria-label="Collapse sidebar"
-            title="Collapse Sidebar (Ctrl+B)"
+            title={`Collapse Sidebar (${formatShortcut("Mod+B")})`}
             onClick={props.onToggleCollapse}
           >
             <PanelLeftClose size={14} />
@@ -115,7 +121,7 @@ export function AppSidebar(props: AppSidebarProps) {
           style={{ width: 32, height: 32 }}
           data-testid="sidebar-collapse-btn"
           aria-label="Expand sidebar"
-          title="Expand Sidebar (Ctrl+B)"
+          title={`Expand Sidebar (${formatShortcut("Mod+B")})`}
           onClick={props.onToggleCollapse}
         >
           <PanelLeftOpen size={15} />
@@ -151,6 +157,13 @@ export function AppSidebar(props: AppSidebarProps) {
                         {item.badge}
                       </span>
                     )}
+                    {!props.collapsed && !item.badge && item.ready && (
+                      <span
+                        aria-label="Configured"
+                        title="Data configured"
+                        style={{ marginLeft: "auto", width: 7, height: 7, borderRadius: 99, background: "var(--stream-pass)" }}
+                      />
+                    )}
                   </button>
                 );
               })}
@@ -171,7 +184,7 @@ export function AppSidebar(props: AppSidebarProps) {
           {!props.collapsed && (
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
-                <span>Downloads</span>
+                <span>{tr(props.locale, "navDownloads")}</span>
                 {activeDls.length > 0 && <span className="mono-num" style={{ color: "var(--accent-botanical)" }}>{avgPct}%</span>}
               </div>
               {activeDls.length > 0 && (
@@ -191,7 +204,7 @@ export function AppSidebar(props: AppSidebarProps) {
           onClick={props.onOpenShortcuts}
         >
           <Keyboard size={16} aria-hidden="true" />
-          {!props.collapsed && <span>Help &amp; Bugs</span>}
+          {!props.collapsed && <span>{tr(props.locale, "navHelpBugs")}</span>}
           {!props.collapsed && (props.sessionErrorCount || 0) > 0 && (
             <span className="attention-badge mono-num" title={`${props.sessionErrorCount} session error(s)`}>
               {props.sessionErrorCount}
@@ -208,7 +221,7 @@ export function AppSidebar(props: AppSidebarProps) {
           onClick={props.onOpenSettings}
         >
           <Settings size={16} aria-hidden="true" />
-          {!props.collapsed && <span>Settings</span>}
+          {!props.collapsed && <span>{tr(props.locale, "navSettings")}</span>}
         </button>
       </div>
     </aside>

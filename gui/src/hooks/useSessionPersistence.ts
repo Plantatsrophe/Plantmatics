@@ -52,7 +52,10 @@ export interface PersistedSession {
   activeEvoMode: string;
   curator: CuratorProfile;
   activeStudy: StudySummary | null;
+  lastLiveStudy?: StudySummary | null;
 }
+
+const LEGACY_PLACEHOLDER_PASSPHRASE = "HerbariumVault#2027";
 
 const DEFAULT_SESSION: PersistedSession = {
   theme: "dark-hybrid",
@@ -73,12 +76,13 @@ const DEFAULT_SESSION: PersistedSession = {
   activeBauplanId: "herb_rosette_cauline",
   activeEvoMode: "bifurcating_sexual_msc",
   curator: {
-    curatorName: "Brandon Fuller",
-    curatorOrcid: "0000-0002-1234-5678",
+    curatorName: "",
+    curatorOrcid: "",
     herbariumHeader: "",
-    vaultPassphrase: "HerbariumVault#2027",
+    vaultPassphrase: "",
   },
   activeStudy: null,
+  lastLiveStudy: null,
 };
 
 function readStoredSession(): PersistedSession {
@@ -87,10 +91,19 @@ function readStoredSession(): PersistedSession {
     const raw = window.localStorage.getItem(SESSION_KEY);
     if (!raw) return DEFAULT_SESSION;
     const parsed = JSON.parse(raw) as Partial<PersistedSession>;
+    const rawCur = parsed.curator || ({} as Partial<CuratorProfile>);
+    const cleanPass =
+      rawCur.vaultPassphrase && rawCur.vaultPassphrase !== LEGACY_PLACEHOLDER_PASSPHRASE
+        ? ""
+        : "";
     return {
       ...DEFAULT_SESSION,
       ...parsed,
-      curator: { ...DEFAULT_SESSION.curator, ...(parsed.curator || {}) },
+      curator: {
+        ...DEFAULT_SESSION.curator,
+        ...rawCur,
+        vaultPassphrase: cleanPass,
+      },
     };
   } catch {
     return DEFAULT_SESSION;
@@ -102,7 +115,14 @@ export function useSessionPersistence() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      const sanitized: PersistedSession = {
+        ...session,
+        curator: {
+          ...session.curator,
+          vaultPassphrase: "",
+        },
+      };
+      window.localStorage.setItem(SESSION_KEY, JSON.stringify(sanitized));
     } catch {
       // ignore storage quota failures
     }
@@ -115,6 +135,7 @@ export function applyStudyToSession(prev: PersistedSession, study: StudySummary)
   return {
     ...prev,
     activeStudy: study,
+    lastLiveStudy: study,
     activeTaxonRankMode: study.taxon_rank_mode || (study.target_family && !study.target_genera?.length ? "family" : "genus"),
     activeGenus: study.target_genus || prev.activeGenus,
     activeGenera: study.target_genera?.length ? study.target_genera : (study.target_genus ? [study.target_genus] : []),

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, BookOpen, Database, Plus, ShieldAlert, Sparkles } from "lucide-react";
+import { AlertTriangle, BookOpen, ShieldAlert, Sparkles } from "lucide-react";
 import {
   visionTrainingApi,
   type BauplanStarterPreset,
@@ -8,6 +8,12 @@ import {
 } from "../api/visionTrainingApi";
 import type { CuratorProfile, SandboxVoucher } from "../types/plantmatics";
 import { VisionTrainingEvalSteps } from "./VisionTrainingEvalSteps";
+import { VisionTrainingStep1Form } from "./VisionTrainingStep1Form";
+import {
+  VisionTrainingStep2Canvas,
+  type DrawnTrainingBox,
+  type DrawnTrainingKeypoint,
+} from "./VisionTrainingStep2Canvas";
 
 interface VisionTrainingWizardProps {
   activeBauplanId: string;
@@ -45,6 +51,8 @@ export function VisionTrainingWizard(props: VisionTrainingWizardProps) {
   const [session, setSession] = useState<TrainingSessionSnapshot | null>(null);
   const [activeCat, setActiveCat] = useState("");
   const [scoreInput, setScoreInput] = useState("2");
+  const [drawnBoxes, setDrawnBoxes] = useState<DrawnTrainingBox[]>([]);
+  const [drawnKeypoints, setDrawnKeypoints] = useState<DrawnTrainingKeypoint[]>([]);
   const [leaveOneHerbOut, setLeaveOneHerbOut] = useState(false);
   const [onnxPathInput, setOnnxPathInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -152,16 +160,28 @@ export function VisionTrainingWizard(props: VisionTrainingWizardProps) {
         payload.value = fv;
         payload.label = `${fv} ${schema.unit}`;
       } else if (schema.template_id === "keypoint_landmarker") {
-        payload.keypoints = schema.landmark_names.map((nm, j) => ({ name: nm, x: 25 + j * 14, y: 28 + j * 12 }));
-        payload.value = 50;
-        payload.label = `${schema.landmark_names.length} landmarks`;
+        if (drawnKeypoints.length === 0) {
+          props.onToast("Click on the herbarium sheet to place at least one homologous landmark before saving.");
+          setBusy(false);
+          return;
+        }
+        payload.keypoints = drawnKeypoints;
+        payload.value = drawnKeypoints.length;
+        payload.label = `${drawnKeypoints.length} landmarks`;
       } else {
-        payload.boxes = [{ x: 30, y: 26, w: 22, h: 20, label: schema.class_labels[0] || schema.organ_target }];
-        payload.value = 1;
-        payload.label = `1x ${schema.class_labels[0] || schema.organ_target}`;
+        if (drawnBoxes.length === 0) {
+          props.onToast("Drag on the herbarium sheet to draw at least one organ bounding box before saving.");
+          setBusy(false);
+          return;
+        }
+        payload.boxes = drawnBoxes;
+        payload.value = drawnBoxes.length;
+        payload.label = `${drawnBoxes.length}x ${schema.class_labels[0] || schema.organ_target}`;
       }
       const snap = await visionTrainingApi.upsertAnnotation(session.session_id, payload);
       setSession(snap);
+      setDrawnBoxes([]);
+      setDrawnKeypoints([]);
       if (snap.active_learning_queue[0]) setActiveCat(snap.active_learning_queue[0].catalogNumber);
       props.onToast(hardNegKind ? `Tagged ${hardNegKind} hard negative on ${cat}.` : `Saved label for ${cat}.`);
     } catch (err) {
@@ -290,105 +310,27 @@ export function VisionTrainingWizard(props: VisionTrainingWizardProps) {
       )}
 
       {step === 1 && (
-        <div style={{ display: "grid", gap: 12 }}>
-          {catalog?.bauplan_starter_presets && catalog.bauplan_starter_presets.length > 0 && (
-            <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
-              <span className="muted" style={{ fontSize: 11.5 }}><Sparkles size={12} /> Editable Bauplan Starter Chips:</span>
-              {catalog.bauplan_starter_presets.map((p) => (
-                <button key={p.preset_id} type="button" className="chip" data-testid={`vtrain-preset-${p.preset_id}`} onClick={() => applyStarterPreset(p)}>
-                  {p.chip_label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 8 }}>
-            {(catalog?.templates || []).map((t) => (
-              <button
-                key={t.template_id}
-                type="button"
-                className="panel-card"
-                data-testid={`vtrain-template-${t.template_id}`}
-                onClick={() => setTemplateId(t.template_id)}
-                style={{
-                  textAlign: "left", padding: 11, boxShadow: "none", cursor: "pointer",
-                  background: templateId === t.template_id ? "rgba(0,158,115,0.12)" : "var(--bg-canvas)",
-                  borderColor: templateId === t.template_id ? "var(--accent-botanical)" : "var(--border-subtle)",
-                }}
-              >
-                <div style={{ fontWeight: 700, fontSize: 12.5 }}>{t.short_label}</div>
-                <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>{t.description}</div>
-              </button>
-            ))}
-          </div>
-
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 10 }}>
-            <label style={{ display: "grid", gap: 4 }}>
-              <span className="muted" style={{ fontSize: 11.5 }}>Custom Trait Name (propagates to DB, MFA & Keys)</span>
-              <input className="input-ctrl" data-testid="vtrain-trait-name-input" value={traitName} onChange={(e) => setTraitName(e.target.value)} placeholder="e.g., Indusium Shape or Perigynium Beak Length" />
-            </label>
-            <label style={{ display: "grid", gap: 4 }}>
-              <span className="muted" style={{ fontSize: 11.5 }}>Target Bauplan Organ</span>
-              <input className="input-ctrl" data-testid="vtrain-organ-target-input" value={organTarget} onChange={(e) => setOrganTarget(e.target.value)} placeholder="e.g., sorus, cupule, perigynium" />
-            </label>
-          </div>
-
-          {(templateId === "discrete_classifier" || templateId === "organ_detection_mask") && (
-            <label style={{ display: "grid", gap: 4 }}>
-              <span className="muted" style={{ fontSize: 11.5 }}>Custom Class Labels (comma-separated)</span>
-              <input className="input-ctrl" data-testid="vtrain-class-labels-input" value={classLabelsText} onChange={(e) => setClassLabelsText(e.target.value)} />
-            </label>
-          )}
-          {templateId === "continuous_regressor" && (
-            <label style={{ display: "grid", gap: 4, maxWidth: 220 }}>
-              <span className="muted" style={{ fontSize: 11.5 }}>Physical Measurement Unit</span>
-              <input className="input-ctrl" data-testid="vtrain-unit-input" value={unit} onChange={(e) => setUnit(e.target.value)} placeholder="mm, cm, count, ratio" />
-            </label>
-          )}
-          {templateId === "keypoint_landmarker" && (
-            <label style={{ display: "grid", gap: 4 }}>
-              <span className="muted" style={{ fontSize: 11.5 }}>Ordered Homologous Landmark Names LM1..LMk (comma-separated)</span>
-              <input className="input-ctrl" data-testid="vtrain-landmarks-input" value={landmarksText} onChange={(e) => setLandmarksText(e.target.value)} />
-            </label>
-          )}
-          {templateId === "coral_ordinal" && (
-            <div style={{ display: "grid", gap: 6 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span className="muted" style={{ fontSize: 11.5 }}>Custom CORAL Ordinal Levels (0 to {ordinalAnchors.length - 1})</span>
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ padding: "2px 8px", fontSize: 11 }}
-                  onClick={() => setOrdinalAnchors((p) => [...p, { level: p.length, label: `Level ${p.length}`, description: "Anchor description" }])}
-                >
-                  <Plus size={11} /> Add Level
-                </button>
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 6 }}>
-                {ordinalAnchors.map((anc, i) => (
-                  <div key={i} style={{ display: "flex", gap: 6, alignItems: "center", background: "var(--bg-canvas)", padding: 6, borderRadius: 7 }}>
-                    <span className="mono-num" style={{ fontWeight: 700, fontSize: 11 }}>{i}</span>
-                    <input
-                      className="input-ctrl"
-                      style={{ flex: 1, padding: "3px 6px", fontSize: 11.5 }}
-                      value={anc.label}
-                      onChange={(e) => setOrdinalAnchors((p) => p.map((r, j) => (j === i ? { ...r, label: e.target.value } : r)))}
-                    />
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, paddingTop: 4 }}>
-            <span className="mono-num muted" style={{ fontSize: 11.5 }} data-testid="vtrain-slug-preview">
-              <Database size={12} /> SQLite / MFA / Key Column: <strong>{previewSlug}</strong>
-            </span>
-            <button type="button" className="btn btn-primary" data-testid="vtrain-create-session-btn" disabled={busy || !traitName.trim()} onClick={() => void handleCreateSession()}>
-              Create Trait Training Session & Begin Labeling
-            </button>
-          </div>
-        </div>
+        <VisionTrainingStep1Form
+          catalog={catalog}
+          templateId={templateId}
+          traitName={traitName}
+          organTarget={organTarget}
+          classLabelsText={classLabelsText}
+          unit={unit}
+          landmarksText={landmarksText}
+          ordinalAnchors={ordinalAnchors}
+          previewSlug={previewSlug}
+          busy={busy}
+          onSelectTemplate={setTemplateId}
+          onApplyPreset={applyStarterPreset}
+          onChangeTraitName={setTraitName}
+          onChangeOrganTarget={setOrganTarget}
+          onChangeClassLabels={setClassLabelsText}
+          onChangeUnit={setUnit}
+          onChangeLandmarks={setLandmarksText}
+          onChangeOrdinalAnchors={setOrdinalAnchors}
+          onCreateSession={() => void handleCreateSession()}
+        />
       )}
 
       {step === 2 && session && (
@@ -423,11 +365,20 @@ export function VisionTrainingWizard(props: VisionTrainingWizardProps) {
           <div className="grid-golden">
             <div style={{ display: "grid", gap: 8 }}>
               <div style={{ fontSize: 12, fontWeight: 650 }}>Active Sheet: {activeVoucher?.catalogNumber || activeCat} ({activeVoucher?.species_standardized || "Custom Study"})</div>
-              {activeVoucher && (
-                <div style={{ height: 190, background: "var(--bg-lightbox)", borderRadius: 10, display: "flex", justifyContent: "center", overflow: "hidden" }}>
-                  <img src={activeVoucher.sheet_image_uri} alt={activeVoucher.catalogNumber} style={{ height: "100%", objectFit: "contain" }} />
-                </div>
-              )}
+              <VisionTrainingStep2Canvas
+                templateId={session.trait_schema.template_id}
+                imageUri={activeVoucher?.sheet_image_uri}
+                catalogNumber={activeVoucher?.catalogNumber || activeCat}
+                organLabel={session.trait_schema.class_labels[0] || session.trait_schema.organ_target}
+                landmarkNames={session.trait_schema.landmark_names || []}
+                ordinalAnchors={session.trait_schema.ordinal_anchors || []}
+                scoreInput={scoreInput}
+                boxes={drawnBoxes}
+                keypoints={drawnKeypoints}
+                onChangeScore={setScoreInput}
+                onChangeBoxes={setDrawnBoxes}
+                onChangeKeypoints={setDrawnKeypoints}
+              />
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                 <input
                   className="input-ctrl"

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { ArrowRight, CheckCircle2, CloudDownload, KeyRound, Play, Search, ShieldCheck } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowRight, CheckCircle2, CloudDownload, KeyRound, Play, Search, ShieldCheck, Square } from "lucide-react";
 import { apiClient } from "../api/client";
 import { HarvesterGeoQualityPanel } from "../components/HarvesterGeoQualityPanel";
 import { HarvesterPortalMatrix } from "../components/HarvesterPortalMatrix";
@@ -85,6 +85,7 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
   const [session, setSession] = useState<HarvestSessionSummary | null>(null);
   const [busy, setBusy] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
+  const cancelRef = useRef(false);
 
   const loadCatalog = useCallback(async () => {
     try {
@@ -234,16 +235,19 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
   }
 
   async function runHarvest(demo: boolean) {
+    cancelRef.current = false;
     setBusy(true);
-    setProgressPct(28);
+    setProgressPct(15);
     setTab("queue");
     try {
       const res = await apiClient.runGlobalHarvest(buildPayload(demo));
+      if (cancelRef.current) return;
       setProgressPct(100);
       setSession(res);
       props.onSessionChange(res);
       props.onToast(`Harvested ${res.n_unique_vouchers} deduplicated vouchers across ${res.selected_portals.length} global portal(s).`);
     } catch (err) {
+      if (cancelRef.current) return;
       setProgressPct(0);
       props.onToast(`Voucher harvest failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -260,7 +264,7 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
       const res = await apiClient.importHarvesterDropin({
         iiif_manifest_urls: iiifDraft.trim() ? [iiifDraft.trim()] : [],
         jstor_refs: jstorDraft.trim() ? [jstorDraft.trim()] : [],
-        offline_demo: true,
+        offline_demo: !props.activeStudyId,
       });
       const parsedN = res.jstor_parsed.filter((x) => x.parsed).length;
       props.onToast(`Validated ${parsedN} JSTOR bridge reference(s) and ${res.imported_count} drop-in sheet(s).`);
@@ -273,7 +277,7 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
   const loc: LocaleCode = props.locale || "en";
 
   return (
-    <div style={{ display: "grid", gap: 14, maxWidth: 1180, margin: "0 auto" }} data-testid="voucher-harvester-workspace">
+    <div className="workspace-fluid" style={{ gap: 14 }} data-testid="voucher-harvester-workspace">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
         <div>
           <h1 style={{ margin: 0, fontSize: 21, fontWeight: 750, letterSpacing: "-0.02em" }}>{tr(loc, "harvesterTitle")}</h1>
@@ -285,11 +289,19 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
           <button type="button" className="btn" data-testid="harvester-open-vault-btn" onClick={props.onOpenPortalSettings}>
             <KeyRound size={14} /> {tr(loc, "harvesterApiVault")}
           </button>
-          <button type="button" className="btn" data-testid="harvester-estimate-btn" disabled={busy} onClick={() => void runDryEstimate(true)}>
+          <button type="button" className="btn" data-testid="harvester-estimate-btn" disabled={busy} onClick={() => void runDryEstimate(!props.activeStudyId)}>
             <Search size={14} /> {tr(loc, "harvesterDryRun")}
           </button>
-          <button type="button" className="btn btn-primary" data-testid="harvester-run-demo-btn" disabled={busy} onClick={() => void runHarvest(true)}>
+          {busy && (
+            <button type="button" className="btn btn-warn" data-testid="harvester-cancel-btn" onClick={() => { cancelRef.current = true; setBusy(false); setProgressPct(0); props.onToast("Cancelled voucher harvest request."); }}>
+              <Square size={13} /> Cancel Harvest
+            </button>
+          )}
+          <button type="button" className="btn" data-testid="harvester-run-demo-btn" disabled={busy} onClick={() => void runHarvest(true)}>
             <CloudDownload size={14} /> {tr(loc, "harvesterRunPreview")}
+          </button>
+          <button type="button" className="btn btn-primary" data-testid="harvester-run-live-btn" disabled={busy} onClick={() => void runHarvest(false)}>
+            <Play size={14} /> Run Live Online Harvest
           </button>
         </div>
       </div>
