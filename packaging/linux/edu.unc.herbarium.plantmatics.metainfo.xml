@@ -29,6 +29,11 @@
   </categories>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.2.0" date="2026-12-16">
+      <description>
+        <p>Public-readiness UI/UX overhaul: Auto-GPU default vision acceleration (CUDA, bundled Windows DirectML, CoreML, ROCm), full-screen portrait and 4K fluid layouts with zero overlapping form controls, hardware-calibrated 0–100% pipeline progress and EWMA ETA, native-pixel lightbox caliper/landmarks, atomic curatorial undo, Study CRUD and .plantmatics RO-Crate import, guided workflow IA, Light Archival WCAG 2.2 AA contrast, and expanded 5-language localization.</p>
+      </description>
+    </release>
     <release version="1.1.1" date="2026-12-15">
       <description>
         <p>Split UI+Backend tarball (latest.json) and Ed25519 native binary (tauri-latest.json) updater feeds, automatic rolling Beta/Pre-release updates via updater-feeds, and softer ecoregion basemap overlay opacity.</p>
