@@ -3,7 +3,7 @@ schema_version: 1
 
 context:
   name: plantmatics-core
-  version: "1.1.0"
+  version: "1.1.1"
 
 package:
   name: ${{ name }}
