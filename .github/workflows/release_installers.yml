@@ -566,6 +566,7 @@ jobs:
         with:
           files: release_out/*
           body_path: release_notes.md
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          make_latest: ${{ contains(github.ref_name, '-') && 'false' || 'true' }}
+          # Keep releases labeled Pre-release until Plantmatics Studio reaches general availability
+          prerelease: true
+          make_latest: false
           generate_release_notes: true

@@ -24,6 +24,7 @@ from plantmatics.packaging_tools.resumable_downloader import (
 
 DEFAULT_STABLE_FEED_URL = "https://github.com/Plantatsrophe/Plantmatics/releases/latest/download/latest.json"
 DEFAULT_BETA_FEED_URL = "https://github.com/Plantatsrophe/Plantmatics/releases/latest/download/latest-beta.json"
+DEFAULT_RELEASES_API_URL = "https://api.github.com/repos/Plantatsrophe/Plantmatics/releases?per_page=10"
 
 _PLATFORM_LOOKUP_ORDER = {
     "macos-arm64": ("darwin-aarch64", "macos-arm64"),
@@ -52,6 +53,22 @@ def _fetch_json_url(url: str, timeout_s: float = 8.0) -> Dict[str, Any]:
     )
     with opener.open(req, timeout=timeout_s) as resp:
         return json.loads(resp.read().decode("utf-8"))
+
+
+def _fetch_latest_prerelease_feed(*, prefer_beta: bool = False) -> Optional[Dict[str, Any]]:
+    """Fallback to GitHub Releases API so in-app updates still work while all releases are Pre-releases."""
+    rels = _fetch_json_url(DEFAULT_RELEASES_API_URL)
+    if not isinstance(rels, list):
+        return None
+    wanted = ("latest-beta.json", "latest.json") if prefer_beta else ("latest.json",)
+    for rel in rels:
+        if not isinstance(rel, dict) or rel.get("draft"):
+            continue
+        assets = {str(a.get("name") or ""): str(a.get("browser_download_url") or "") for a in (rel.get("assets") or []) if isinstance(a, dict)}
+        for fname in wanted:
+            if assets.get(fname):
+                return _fetch_json_url(assets[fname])
+    return None
 
 
 class AppUpdateManager:
@@ -179,27 +196,24 @@ class AppUpdateManager:
 
         eff_url = self._resolve_effective_feed_url(feed_override_url)
         is_default_github = eff_url in {DEFAULT_STABLE_FEED_URL, DEFAULT_BETA_FEED_URL}
+        feed: Optional[Dict[str, Any]] = None
         try:
             feed = _fetch_json_url(eff_url)
         except urllib.error.HTTPError as err:
-            with self._lock:
-                self._prefs["last_checked_utc"] = now_utc
-                self._save_prefs()
-                if err.code == 404 and is_default_github:
-                    self._state.update({
-                        "state": "up_to_date",
-                        "latest_version": self.current_version,
-                        "update_available": False,
-                        "release_notes": "You are running the latest available Plantmatics release.",
-                        "error_message": "",
-                    })
-                else:
-                    self._state.update({
-                        "state": "error",
-                        "update_available": False,
-                        "error_message": f"Update server returned HTTP {err.code}.",
-                    })
-            return self.get_status()
+            if err.code == 404 and is_default_github:
+                try:
+                    feed = _fetch_latest_prerelease_feed(prefer_beta=(eff_url == DEFAULT_BETA_FEED_URL))
+                except Exception:
+                    feed = None
+            if feed is None:
+                with self._lock:
+                    self._prefs["last_checked_utc"] = now_utc
+                    self._save_prefs()
+                    if err.code == 404 and is_default_github:
+                        self._state.update({"state": "up_to_date", "latest_version": self.current_version, "update_available": False, "release_notes": "You are running the latest available Plantmatics release.", "error_message": ""})
+                    else:
+                        self._state.update({"state": "error", "update_available": False, "error_message": f"Update server returned HTTP {err.code}."})
+                return self.get_status()
         except Exception as exc:
             with self._lock:
                 self._prefs["last_checked_utc"] = now_utc
