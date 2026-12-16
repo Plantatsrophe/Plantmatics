@@ -301,14 +301,20 @@ def measure_lm3_white_peak_and_roughness(
         return {"used_frac": 1.0, "white_excl_frac": 0.0, "boundary_roughness": 1.0}
     w_excl = 0.0
     if rgb_patch is not None and rgb_patch.ndim == 3 and rgb_patch.shape[:2] == mask_u8.shape[:2] and n_fg >= 400:
+        l_px = rgb_patch[fg]
         try:
             from leafmachine3.core.green_index.pixel_exclusion import find_white_cut, whiteness
-            l_px = rgb_patch[fg]
             wp = find_white_cut(l_px)
             if wp.cut is not None:
                 w_excl = float((whiteness(l_px) > wp.cut).mean())
         except Exception:
-            w_excl = 0.0
+            w_score = np.min(l_px.astype(np.float32), axis=1)
+            if float((w_score >= 195.0).mean()) >= 0.05 and float((w_score <= 175.0).mean()) >= 0.15:
+                hist, _ = np.histogram(w_score, bins=256, range=(0, 256))
+                cut = 160 + int(np.argmin(hist[160:225]))
+                w_excl = float((w_score > cut).mean())
+            else:
+                w_excl = 0.0
     cnts, _ = cv2.findContours((fg.astype(np.uint8)) * 255, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     b_rough = 1.0
     if cnts:

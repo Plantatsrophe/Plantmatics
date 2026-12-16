@@ -157,10 +157,14 @@ def _fb_outer_polygons(mask: np.ndarray) -> List[np.ndarray]:
     return [c.reshape(-1, 2).astype(np.float64) for c in cnts if len(c) >= 3]
 
 
-def _fb_polygon_mask(polygons: Sequence[np.ndarray], shape: Tuple[int, int]) -> np.ndarray:
+def _fb_polygon_mask(polygons: Any, shape: Tuple[int, int]) -> np.ndarray:
     h, w = int(shape[0]), int(shape[1])
     canvas = np.zeros((h, w), dtype=np.uint8)
-    valid = [np.round(np.asarray(p)).astype(np.int32).reshape(-1, 1, 2) for p in polygons if len(p) >= 3]
+    if isinstance(polygons, np.ndarray) and polygons.ndim == 2 and polygons.shape[1] == 2:
+        poly_list: Sequence[Any] = [polygons]
+    else:
+        poly_list = list(polygons) if polygons is not None else []
+    valid = [np.round(np.asarray(p)).astype(np.int32).reshape(-1, 1, 2) for p in poly_list if len(p) >= 3]
     if valid:
         cv2.fillPoly(canvas, valid, 1)
     return canvas > 0

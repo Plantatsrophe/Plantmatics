@@ -18,6 +18,7 @@ import numpy as np
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 LM3_SCHEMA_SQL = PROJECT_ROOT / "LeafMachine3" / "leafmachine3" / "core" / "schema.sql"
+_FALLBACK_SCHEMA_SQL = Path(__file__).resolve().parent / "_lm3_fallback_schema.sql"
 
 
 def _mask_to_poly_rings_json(mask_u8: np.ndarray, offset_xy: Tuple[float, float] = (0.0, 0.0), scale: float = 1.0) -> List[str]:
@@ -53,7 +54,8 @@ def seed_lm3_sqlite_and_assets(
     db_path.unlink(missing_ok=True)
     conn = sqlite3.connect(str(db_path))
     try:
-        conn.executescript(LM3_SCHEMA_SQL.read_text(encoding="utf-8"))
+        schema_p = LM3_SCHEMA_SQL if LM3_SCHEMA_SQL.is_file() else _FALLBACK_SCHEMA_SQL
+        conn.executescript(schema_p.read_text(encoding="utf-8"))
         conn.execute("PRAGMA foreign_keys = ON")
         det_id_seq, leaf_id_seq = 1, 1
         kpt_map: Dict[str, int] = {}

@@ -106,7 +106,7 @@ class TestStep02Lm3RunnerAndParceling(unittest.TestCase):
             self.assertEqual((len(active_map), len(pre_fails)), (2, 1))
             sf = [Path(m["staged_path"]) for m in active_map.values()]
             self.assertTrue(sf[0].is_symlink() and not sf[1].is_symlink() and os.stat(sf[1]).st_ino == os.stat(shared_img).st_ino)
-            self.assertIn(str((PROJECT_ROOT / "LeafMachine3").resolve()), build_lm3_subprocess_env().get("PYTHONPATH", ""))
+            self.assertIn(str((root / "LeafMachine3").resolve()), build_lm3_subprocess_env(project_root=root).get("PYTHONPATH", ""))
 
         with patch("sys.argv", ["02_segment_and_extract.py", "--workers", "32", "--batch-size", "16", "--wave-size", "24", "--prefetch-workers", "16", "--prep-workers", "24", "--post-workers", "32"]):
             p2 = step02.parse_args()
