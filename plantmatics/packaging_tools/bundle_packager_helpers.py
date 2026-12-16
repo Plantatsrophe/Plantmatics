@@ -97,7 +97,7 @@ def build_tauri_flavor_override(
             "updater": {
                 "active": bool(create_updater_artifacts and not is_offline),
                 "endpoints": [
-                    "https://github.com/Plantatsrophe/Plantmatics/releases/latest/download/latest.json"
+                    "https://github.com/Plantatsrophe/Plantmatics/releases/latest/download/tauri-latest.json"
                 ],
                 "pubkey": updater_pubkey,
             }

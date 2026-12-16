@@ -259,17 +259,22 @@ class TestV11MapsVisionGpuUpdates(unittest.TestCase):
                 with tarfile.open(app_tars[0], "r:gz") as tf:
                     self.assertIn("gui_dist/index.html", set(tf.getnames()))
 
-            # Verify release_publisher merges optional Ed25519 .sig into latest.json
+            # Verify release_publisher keeps latest.json pointing at tarball+SHA-256 and writes signed tauri-latest.json
             sig_dir = tmp / "sigs"
             sig_dir.mkdir(parents=True, exist_ok=True)
             (sig_dir / "Plantmatics_Studio_1.1.0_amd64.AppImage.sig").write_text("dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduCg==", encoding="utf-8")
+            tauri_feed_p = tmp / "tauri-latest.json"
             feed = build_unified_updater_feed(
-                [Path(rec["updater_manifest"])], version="1.1.0", notes="Signed v1.1.0", sig_dir=sig_dir
+                [Path(rec["updater_manifest"])], version="1.1.0", notes="Signed v1.1.0",
+                sig_dir=sig_dir, tauri_output_path=tauri_feed_p,
             )
             lin = feed["platforms"]["linux-x86_64"]
-            self.assertTrue(lin["url"].endswith(".AppImage"))
-            self.assertEqual(lin["signature"], "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduCg==")
-            self.assertTrue(lin["fallback_tarball_url"].endswith(".tar.gz"))
+            self.assertTrue(lin["url"].endswith(".tar.gz"))
+            self.assertEqual(lin["native_signature"], "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduCg==")
+            self.assertTrue(tauri_feed_p.is_file())
+            tauri_lin = json.loads(tauri_feed_p.read_text(encoding="utf-8"))["platforms"]["linux-x86_64"]
+            self.assertTrue(tauri_lin["url"].endswith(".AppImage"))
+            self.assertEqual(tauri_lin["signature"], "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduCg==")
 
 
 if __name__ == "__main__":

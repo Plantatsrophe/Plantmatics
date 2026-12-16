@@ -471,7 +471,8 @@ jobs:
             --notes "Plantmatics $REL_TAG desktop installer release." \
             --input-dir release_assets \
             --sig-dir release_out \
-            --output release_out/latest.json
+            --output release_out/latest.json \
+            --tauri-output release_out/tauri-latest.json
           if [ "$CHAN" = "beta" ]; then cp release_out/latest.json release_out/latest-beta.json; fi
 
           if [ -n "$GPG_PRIVATE_KEY" ]; then
@@ -552,7 +553,8 @@ jobs:
           lines.extend([
               "### Checksums & Metadata",
               f"- **SHA-256 Checksums:** [SHA256SUMS.txt]({base}/SHA256SUMS.txt)",
-              f"- **Updater Feed:** [latest.json]({base}/latest.json)",
+              f"- **Updater Feed (UI + Backend):** [latest.json]({base}/latest.json)",
+              f"- **Signed Native Binary Feed (Ed25519):** [tauri-latest.json]({base}/tauri-latest.json)",
               "- Portable app-only tarballs (`plantmatics-*-core.tar.gz`) are available in the **Assets** drawer below.",
               "",
           ])

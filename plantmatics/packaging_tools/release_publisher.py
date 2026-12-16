@@ -139,87 +139,63 @@ def build_unified_updater_feed(
     channel: str = "stable",
     output_path: Optional[Path] = None,
     sig_dir: Optional[Path] = None,
+    tauri_output_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    """Merge per-platform installer manifests (plus optional Ed25519 .sig files) into latest.json."""
+    """Merge per-platform manifests into `latest.json` (tarball + SHA-256) and optional `tauri-latest.json` (Ed25519)."""
     parse_semver(version)
     eff_channel = str(channel or "stable").strip().lower()
     if eff_channel not in {"stable", "beta"}:
         raise ValueError("Update channel must be 'stable' or 'beta'.")
 
     merged_platforms: Dict[str, Dict[str, Any]] = {}
+    tauri_platforms: Dict[str, Dict[str, Any]] = {}
     for mf_path in sorted(Path(p) for p in platform_manifests):
         data = json.loads(mf_path.read_text(encoding="utf-8"))
         for plat_key, entry in (data.get("platforms") or {}).items():
             signed = _find_signed_native_artifact(Path(sig_dir), plat_key, version) if (sig_dir and Path(sig_dir).is_dir()) else None
             clean_entry = {
-                "url": signed["url"] if signed else str(entry.get("url") or ""),
-                "signature": signed["signature"] if signed else str(entry.get("signature") or ""),
+                "url": str(entry.get("url") or ""),
+                "signature": str(entry.get("signature") or ""),
                 "sha256": str(entry.get("sha256") or ""),
                 "size_mb": float(entry.get("size_mb") or 0.0),
-                **({"fallback_tarball_url": str(entry.get("url") or "")} if signed else {}),
+                **({"native_url": signed["url"], "native_signature": signed["signature"]} if signed else {}),
             }
             for alias in TAURI_PLATFORM_ALIASES.get(plat_key, [plat_key]):
                 merged_platforms[alias] = dict(clean_entry)
+                if signed:
+                    tauri_platforms[alias] = dict(signed)
 
+    pub_date = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    eff_notes = notes.strip() or f"Plantmatics {version} release."
     feed: Dict[str, Any] = {
-        "version": version,
-        "channel": eff_channel,
-        "notes": notes.strip() or f"Plantmatics {version} release.",
-        "pub_date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "min_schema_version": 20270101,
-        "platforms": merged_platforms,
+        "version": version, "channel": eff_channel, "notes": eff_notes,
+        "pub_date": pub_date, "min_schema_version": 20270101, "platforms": merged_platforms,
     }
     if output_path is not None:
         _atomic_write_text(Path(output_path), json.dumps(feed, indent=2) + "\n")
+    if tauri_output_path is not None and tauri_platforms:
+        tauri_feed = {"version": version, "notes": eff_notes, "pub_date": pub_date, "platforms": tauri_platforms}
+        _atomic_write_text(Path(tauri_output_path), json.dumps(tauri_feed, indent=2) + "\n")
     return feed
 
 
 def prepare_release_tag(
-    *,
-    new_version: str,
-    notes: str,
-    channel: str = "stable",
-    push: bool = False,
-    dry_run: bool = False,
-    project_root: Path = PROJECT_ROOT,
+    *, new_version: str, notes: str, channel: str = "stable", push: bool = False,
+    dry_run: bool = False, project_root: Path = PROJECT_ROOT,
 ) -> Dict[str, Any]:
     """Bump version manifests, create an annotated vX.Y.Z release tag, and optionally push to trigger CI."""
     parse_semver(new_version)
     tag_name = f"v{new_version}"
     if dry_run:
-        return {
-            "dry_run": True,
-            "current_version": PLANTMATICS_VERSION,
-            "target_version": new_version,
-            "tag_name": tag_name,
-            "channel": channel,
-            "notes": notes,
-            "would_push": push,
-        }
-
+        return {"dry_run": True, "current_version": PLANTMATICS_VERSION, "target_version": new_version, "tag_name": tag_name, "channel": channel, "notes": notes, "would_push": push}
     changed = bump_all_version_manifests(new_version, project_root=project_root)
     if changed:
         subprocess.run(["git", "add", *changed], cwd=str(project_root), check=True)
-        subprocess.run(
-            ["git", "commit", "-m", f"chore(release): bump Plantmatics to {tag_name}"],
-            cwd=str(project_root),
-            check=True,
-        )
-    subprocess.run(
-        ["git", "tag", "-a", tag_name, "-m", f"Plantmatics {tag_name} ({channel})\n\n{notes.strip()}"],
-        cwd=str(project_root),
-        check=True,
-    )
+        subprocess.run(["git", "commit", "-m", f"chore(release): bump Plantmatics to {tag_name}"], cwd=str(project_root), check=True)
+    subprocess.run(["git", "tag", "-a", tag_name, "-m", f"Plantmatics {tag_name} ({channel})\n\n{notes.strip()}"], cwd=str(project_root), check=True)
     if push:
         subprocess.run(["git", "push", "origin", "HEAD", tag_name], cwd=str(project_root), check=True)
-    return {
-        "dry_run": False,
-        "target_version": new_version,
-        "tag_name": tag_name,
-        "channel": channel,
-        "updated_files": changed,
-        "pushed": push,
-    }
+    return {"dry_run": False, "target_version": new_version, "tag_name": tag_name, "channel": channel, "updated_files": changed, "pushed": push}
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -236,6 +212,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p_merge.add_argument("--input-dir", type=Path, required=True)
     p_merge.add_argument("--sig-dir", type=Path, default=None)
     p_merge.add_argument("--output", type=Path, required=True)
+    p_merge.add_argument("--tauri-output", type=Path, default=None)
 
     p_pub = sub.add_parser("publish", help="Bump versions, tag vX.Y.Z, and push to trigger signed release CI")
     p_pub.add_argument("--version", required=True)
@@ -255,7 +232,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.command == "merge-feed":
         files = sorted(Path(args.input_dir).rglob("latest-*.json"))
         feed = build_unified_updater_feed(
-            files, version=args.version, notes=args.notes, channel=args.channel, output_path=args.output, sig_dir=args.sig_dir
+            files, version=args.version, notes=args.notes, channel=args.channel,
+            output_path=args.output, sig_dir=args.sig_dir, tauri_output_path=args.tauri_output,
         )
         print(json.dumps(feed, indent=2))
         return 0

@@ -79,7 +79,7 @@
     "updater": {
       "active": true,
       "endpoints": [
-        "https://github.com/Plantatsrophe/Plantmatics/releases/latest/download/latest.json"
+        "https://github.com/Plantatsrophe/Plantmatics/releases/latest/download/tauri-latest.json"
       ],
       "pubkey": "PLANTMATICS_TAURI_UPDATER_PUBKEY_PLACEHOLDER"
     }

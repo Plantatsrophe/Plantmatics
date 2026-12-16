@@ -228,13 +228,14 @@ class AppUpdateManager:
             self._prefs["last_checked_utc"] = now_utc
             self._save_prefs()
             if newer and candidate_ver != str(self._prefs.get("skipped_version") or ""):
+                dl_url = str(plat_entry.get("fallback_tarball_url") or plat_entry.get("url") or "")
                 self._state.update({
                     "state": "update_available",
                     "latest_version": candidate_ver,
                     "update_available": True,
                     "release_notes": str(feed.get("notes") or f"Plantmatics {candidate_ver} update."),
                     "pub_date": str(feed.get("pub_date") or ""),
-                    "download_url": str(plat_entry.get("url") or ""),
+                    "download_url": dl_url,
                     "expected_sha256": str(plat_entry.get("sha256") or ""),
                     "total_mb": float(plat_entry.get("size_mb") or 0.0),
                     "download_pct": 0.0,
@@ -244,7 +245,7 @@ class AppUpdateManager:
                     "pending_restart": False,
                     "error_message": "",
                 })
-                trigger_auto_dl = bool(self._prefs.get("auto_download") and plat_entry.get("url"))
+                trigger_auto_dl = bool(self._prefs.get("auto_download") and dl_url)
             else:
                 self._state.update({
                     "state": "up_to_date",
