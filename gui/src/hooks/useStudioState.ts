@@ -315,6 +315,18 @@ export function useStudioHotkeys(opts: {
       } else if (!inField && !e.ctrlKey && !e.metaKey && e.key === "?") {
         e.preventDefault();
         onToggleShortcuts();
+      } else if (e.key === "F11") {
+        e.preventDefault();
+        const tauri = (window as unknown as {
+          __TAURI_INTERNALS__?: { invoke?: (cmd: string) => Promise<unknown> };
+        }).__TAURI_INTERNALS__;
+        if (tauri?.invoke) {
+          void tauri.invoke("toggle_window_fullscreen").catch(() => {});
+        } else if (document.fullscreenElement) {
+          void document.exitFullscreen?.().catch(() => {});
+        } else {
+          void document.documentElement.requestFullscreen?.().catch(() => {});
+        }
       }
     }
     window.addEventListener("keydown", onGlobalKey);

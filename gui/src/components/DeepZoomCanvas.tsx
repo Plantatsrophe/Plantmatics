@@ -3,6 +3,7 @@ import { ClipboardList, Columns2, Crosshair, Eye, EyeOff, Hand, Link2, Microscop
 import { tr } from "../i18n/translations";
 import type { VisionPreviewResult } from "../api/visionPreviewApi";
 import type { LocaleCode, MicroOrganImage, SandboxVoucher } from "../types/plantmatics";
+import { resolveMediaUrl } from "../utils/mediaUrl";
 import { LandmarkBenchDrawer, type BenchTraitEntry, type PlacedLandmark } from "./LandmarkBenchDrawer";
 import { VisionPreviewOverlaySvg } from "./VisionPreviewOverlaySvg";
 import {
@@ -174,7 +175,7 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
   }
 
   const selectedOrgan = organs.find((o) => o.id === selectedOrganId) || null;
-  const stageImageUri = swapMicroToStage && activeMicro ? activeMicro.image_uri : props.voucher.sheet_image_uri;
+  const stageImageUri = resolveMediaUrl(swapMicroToStage && activeMicro ? activeMicro.image_uri : props.voucher.sheet_image_uri);
   const transformStr = `translate(${pan.x}px, ${pan.y}px) scale(${zoomPct / 100})`;
   const refVoucher = props.holotypeVoucher || props.voucher;
 
@@ -265,6 +266,7 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
           >
             <div style={{ position: "relative", display: "inline-block", lineHeight: 0, maxHeight: "100%", maxWidth: "100%" }}>
               <img
+                className="lightbox-sheet-img"
                 src={stageImageUri}
                 draggable={false}
                 alt={`Herbarium voucher ${props.voucher.catalogNumber} (${props.voucher.species_standardized})`}
@@ -273,7 +275,6 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
                   const nh = e.currentTarget.naturalHeight;
                   if (nw > 0 && nh > 0) setImgNaturalSize({ w: nw, h: nh });
                 }}
-                style={{ maxHeight: "calc(100vh - 235px)", maxWidth: "100%", objectFit: "contain", borderRadius: 3, display: "block" }}
               />
               {props.showMask && !swapMicroToStage && props.visionPreview && (
                 <VisionPreviewOverlaySvg
@@ -406,10 +407,10 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
               }}
             >
               <img
-                src={refVoucher.sheet_image_uri}
+                className="lightbox-ref-img"
+                src={resolveMediaUrl(refVoucher.sheet_image_uri)}
                 draggable={false}
                 alt={`Holotype reference ${refVoucher.catalogNumber}`}
-                style={{ maxHeight: "calc(100vh - 270px)", maxWidth: "100%", objectFit: "contain", borderRadius: 3, display: "block" }}
               />
             </div>
           </div>
@@ -451,7 +452,7 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
                   borderRadius: 8, cursor: "pointer", textAlign: "left",
                 }}
               >
-                <img src={m.image_uri} alt={m.organ} style={{ width: 62, height: 42, borderRadius: 5, objectFit: "cover" }} />
+                <img src={resolveMediaUrl(m.image_uri)} alt={m.organ} style={{ width: 62, height: 42, borderRadius: 5, objectFit: "cover" }} />
                 <div>
                   <div style={{ fontSize: 12, fontWeight: 600 }}>{m.organ}</div>
                   <div className="muted" style={{ fontSize: 10.5 }}>{m.magnification}</div>

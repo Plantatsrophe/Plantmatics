@@ -45,6 +45,56 @@ def resolve_frontend_override_dir(workspace_root: Path) -> Optional[Path]:
     return None
 
 
+_TUTORIAL_IMAGE_EXTS = frozenset({".webp", ".jpg", ".jpeg", ".png", ".svg"})
+
+
+def _dir_has_tutorial_images(directory: Path) -> bool:
+    if not directory.is_dir():
+        return False
+    try:
+        for entry in directory.iterdir():
+            if entry.is_file() and entry.suffix.lower() in _TUTORIAL_IMAGE_EXTS:
+                return True
+    except OSError:
+        return False
+    return False
+
+
+def resolve_tutorial_assets_dir(
+    workspace_root: Path,
+    frontend_override_dir: Optional[Path] = None,
+) -> Optional[Path]:
+    """Locate the tutorial assets folder containing real `.webp` herbarium images.
+
+    Avoids mounting manifest-only stub directories (such as an `override_app` tree's
+    `gui/public/tutorial_assets` containing only `tutorials_real_manifest.json`) that
+    would shadow `gui_dist/tutorial_assets` or the installed Tauri resource bundle.
+    """
+    candidates: list[Path] = []
+    if frontend_override_dir is not None:
+        candidates.append(frontend_override_dir / "tutorial_assets")
+    env_dir = str(os.environ.get("PLANTMATICS_TUTORIAL_ASSETS_DIR", "")).strip()
+    if env_dir:
+        candidates.append(Path(env_dir))
+    candidates.extend([
+        PROJECT_ROOT / "gui" / "public" / "tutorial_assets",
+        PROJECT_ROOT / "gui_dist" / "tutorial_assets",
+        PROJECT_ROOT / "resources" / "tutorial_assets",
+        PROJECT_ROOT.parent / "resources" / "tutorial_assets",
+        PROJECT_ROOT.parent / "tutorial_assets",
+        workspace_root / "gui" / "public" / "tutorial_assets",
+        workspace_root / "gui_dist" / "tutorial_assets",
+        workspace_root / "tutorial_assets",
+    ])
+    for cand in candidates:
+        if _dir_has_tutorial_images(cand):
+            return cand.resolve()
+    for cand in candidates:
+        if cand.is_dir():
+            return cand.resolve()
+    return None
+
+
 def register_gui_routers_and_static(app: FastAPI, workspace_root: Path) -> None:
     """Attach all Plantmatics Studio API routers, tutorial assets, and optional updated SPA bundle."""
     for rtr in (
@@ -68,11 +118,13 @@ def register_gui_routers_and_static(app: FastAPI, workspace_root: Path) -> None:
     ):
         app.include_router(rtr)
 
-    tut_assets = PROJECT_ROOT / "gui" / "public" / "tutorial_assets"
-    if tut_assets.is_dir():
-        app.mount("/tutorial_assets", StaticFiles(directory=str(tut_assets)), name="tutorial_assets")
-
     fe_dir = resolve_frontend_override_dir(workspace_root)
     app.state.frontend_override_dir = str(fe_dir) if fe_dir else ""
+
+    tut_assets = resolve_tutorial_assets_dir(workspace_root, fe_dir)
+    app.state.tutorial_assets_dir = str(tut_assets) if tut_assets else ""
+    if tut_assets is not None:
+        app.mount("/tutorial_assets", StaticFiles(directory=str(tut_assets)), name="tutorial_assets")
+
     if fe_dir is not None:
         app.mount("/", StaticFiles(directory=str(fe_dir), html=True), name="frontend_override")

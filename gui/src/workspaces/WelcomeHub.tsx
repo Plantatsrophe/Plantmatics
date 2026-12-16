@@ -15,6 +15,7 @@ import { WelcomeHubStudyCard } from "../components/WelcomeHubStudyCard";
 import type { StudySummary } from "../hooks/useSessionPersistence";
 import { tr } from "../i18n/translations";
 import type { GoalRecipe, InstallStatusResponse, LocaleCode, TutorialSummary } from "../types/plantmatics";
+import { resolveMediaUrl } from "../utils/mediaUrl";
 import { isTauriDesktop } from "../utils/nativeFiles";
 
 interface WelcomeHubProps {
@@ -179,7 +180,7 @@ export function WelcomeHub(props: WelcomeHubProps) {
                 <div className="tutorial-cover">
                   {tut.cover_image_uri && (
                     <img
-                      src={tut.cover_image_uri}
+                      src={resolveMediaUrl(tut.cover_image_uri)}
                       alt={`Real herbarium sheet preview for ${tut.target_genus}`}
                       data-testid={`tutorial-cover-${tut.tutorial_id}`}
                     />

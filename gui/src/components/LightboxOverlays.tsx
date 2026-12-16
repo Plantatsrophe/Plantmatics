@@ -1,5 +1,6 @@
 import { EyeOff, Maximize2, RotateCcw, Tag, X } from "lucide-react";
 import type { MicroOrganImage } from "../types/plantmatics";
+import { resolveMediaUrl } from "../utils/mediaUrl";
 
 export interface OrganRegion {
   id: string;
@@ -242,7 +243,7 @@ export function FloatingMicroLoupe({ micro, swapped, onSwapMain, onClose }: Floa
         </div>
       </div>
       <div style={{ height: 148, background: "#090B0E", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-        <img src={micro.image_uri} alt={micro.organ} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        <img src={resolveMediaUrl(micro.image_uri)} alt={micro.organ} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
       </div>
     </div>
   );
@@ -264,7 +265,7 @@ export function NavigatorMinimap({ imageUri, zoomPct, panX, panY }: NavigatorMin
 
   return (
     <div className="navigator-minimap" data-testid="lightbox-minimap" aria-hidden="true">
-      <img src={imageUri} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: 0.72 }} />
+      <img src={resolveMediaUrl(imageUri)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: 0.72 }} />
       <div
         style={{
           position: "absolute", left: `${left}%`, top: `${top}%`, width: `${boxW}%`, height: `${boxH}%`,

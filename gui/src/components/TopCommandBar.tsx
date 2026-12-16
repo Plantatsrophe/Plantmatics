@@ -55,8 +55,8 @@ export function TopCommandBar(props: TopCommandBarProps) {
 
   return (
     <header className="top-bar" role="banner">
-      <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-        <span style={{ fontWeight: 650, fontSize: 14.5, letterSpacing: "-0.015em" }}>
+      <div className="top-bar-left" style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flexWrap: "wrap" }}>
+        <span style={{ fontWeight: 650, fontSize: 14.5, letterSpacing: "-0.015em", whiteSpace: "nowrap" }}>
           {titleMap[props.workspace]}
         </span>
         <span className="chip" style={{ pointerEvents: "none" }}>
@@ -108,14 +108,14 @@ export function TopCommandBar(props: TopCommandBarProps) {
         data-testid="open-command-palette-btn"
         onClick={props.onOpenPalette}
       >
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-          <Search size={14} aria-hidden="true" />
-          {tr(props.locale, "searchPlaceholder")}
+        <span className="search-trigger-label">
+          <Search size={14} aria-hidden="true" style={{ flexShrink: 0 }} />
+          <span className="search-trigger-text">{tr(props.locale, "searchPlaceholder")}</span>
         </span>
-        <span className="mono-num" style={{ fontSize: 11, opacity: 0.75 }}>{formatShortcut("Mod+K")}</span>
+        <span className="mono-num search-trigger-kbd" style={{ fontSize: 11, opacity: 0.75 }}>{formatShortcut("Mod+K")}</span>
       </button>
 
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <div className="top-bar-right" style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
         {(props.updateAvailable || props.updateStatus?.state === "ready_to_restart") && (
           <button
             type="button"

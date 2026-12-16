@@ -6,6 +6,7 @@ import { DropVisionPreviewBar } from "../components/DropVisionPreviewBar";
 import { EvidenceInspector } from "../components/EvidenceInspector";
 import { tr } from "../i18n/translations";
 import type { CuratorProfile, LocaleCode, SandboxVoucher, TypeModalRequest } from "../types/plantmatics";
+import { resolveMediaUrl } from "../utils/mediaUrl";
 
 interface SpecimenBenchProps {
   vouchers: SandboxVoucher[];
@@ -163,7 +164,7 @@ export function SpecimenBench(props: SpecimenBenchProps) {
 
     const runPrefetch = () => {
       for (const nv of neighbors) {
-        const uri = nv.thumb_image_uri || nv.sheet_image_uri;
+        const uri = resolveMediaUrl(nv.thumb_image_uri || nv.sheet_image_uri);
         if (uri) {
           const img = new Image();
           img.decoding = "async";
@@ -338,7 +339,7 @@ export function SpecimenBench(props: SpecimenBenchProps) {
                       }}
                     >
                       <img
-                        src={v.thumb_image_uri || v.sheet_image_uri}
+                        src={resolveMediaUrl(v.thumb_image_uri || v.sheet_image_uri)}
                         loading="lazy"
                         decoding="async"
                         alt={`Thumbnail of ${v.catalogNumber}`}

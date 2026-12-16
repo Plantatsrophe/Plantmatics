@@ -14,6 +14,7 @@ import {
 } from "../utils/mapGeometry";
 import { buildMapLibreStyle, detectThemeBasemap } from "../utils/mapLibreStyle";
 import { computeGlobalMapBounds } from "../utils/offlineBasemap";
+import { resolveMediaUrl } from "../utils/mediaUrl";
 import { MapFallbackSvg } from "./MapFallbackSvg";
 
 export interface DynamicWorldMapProps {
@@ -413,7 +414,7 @@ export function DynamicWorldMap(props: DynamicWorldMapProps) {
           >
             {(hoverInfo.voucher.thumb_image_uri || hoverInfo.voucher.sheet_image_uri) && (
               <img
-                src={hoverInfo.voucher.thumb_image_uri || hoverInfo.voucher.sheet_image_uri}
+                src={resolveMediaUrl(hoverInfo.voucher.thumb_image_uri || hoverInfo.voucher.sheet_image_uri)}
                 alt={hoverInfo.voucher.catalogNumber}
                 style={{ width: 38, height: 50, objectFit: "cover", borderRadius: 4, background: "#0B0D10" }}
               />

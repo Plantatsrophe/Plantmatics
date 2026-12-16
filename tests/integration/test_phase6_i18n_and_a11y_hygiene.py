@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
+import tempfile
 import unittest
+from unittest.mock import patch
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 GUI_SRC = PROJECT_ROOT / "gui" / "src"
@@ -72,11 +75,58 @@ class TestPhase6I18nAndA11yHygiene(unittest.TestCase):
     def test_tauri_conf_nsis_languages_and_portrait_min_dimensions(self) -> None:
         conf = json.loads((PROJECT_ROOT / "gui" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
         win = conf["app"]["windows"][0]
-        self.assertLessEqual(win["minWidth"], 720)
-        self.assertLessEqual(win["minHeight"], 560)
+        self.assertLessEqual(win["minWidth"], 600)
+        self.assertLessEqual(win["minHeight"], 480)
+        self.assertTrue(win.get("resizable"))
+        self.assertTrue(win.get("maximizable"))
         langs = conf["bundle"]["windows"]["nsis"]["languages"]
         for req in ("English", "Spanish", "PortugueseBR", "French", "SimpChinese"):
             self.assertIn(req, langs, f"Missing NSIS language {req}")
+        lib_rs = (PROJECT_ROOT / "gui" / "src-tauri" / "src" / "lib.rs").read_text(encoding="utf-8")
+        self.assertIn("configure_adaptive_window", lib_rs)
+        self.assertIn("toggle_window_fullscreen", lib_rs)
+
+    def test_harvester_demo_preview_images_exist_on_disk(self) -> None:
+        harv_src = (PROJECT_ROOT / "plantmatics" / "gui_backend" / "routes_harvester.py").read_text(encoding="utf-8")
+        refs = sorted(set(re.findall(r"/tutorial_assets/([A-Za-z0-9_.\-]+)", harv_src)))
+        self.assertGreaterEqual(len(refs), 3)
+        tut_dir = PROJECT_ROOT / "gui" / "public" / "tutorial_assets"
+        for fname in refs:
+            self.assertTrue((tut_dir / fname).is_file(), f"Missing harvester demo image {fname} in {tut_dir}")
+
+    def test_override_app_tutorial_assets_skips_manifest_only_stub_dir(self) -> None:
+        from fastapi.testclient import TestClient
+        from plantmatics.gui_backend import app as app_mod
+        from plantmatics.gui_backend import routes_registry
+
+        with tempfile.TemporaryDirectory(prefix="pm_override_img_") as td:
+            fake_root = Path(td) / "override_app"
+            stub_tut = fake_root / "gui" / "public" / "tutorial_assets"
+            stub_tut.mkdir(parents=True, exist_ok=True)
+            (stub_tut / "tutorials_real_manifest.json").write_text("{}", encoding="utf-8")
+
+            fe_dist = fake_root / "gui_dist"
+            dist_tut = fe_dist / "tutorial_assets"
+            dist_tut.mkdir(parents=True, exist_ok=True)
+            (fe_dist / "index.html").write_text("<!doctype html><html><body>ok</body></html>", encoding="utf-8")
+            sample_bytes = b"RIFF\x14\x00\x00\x00WEBPVP8 \x08\x00\x00\x0001234567"
+            (dist_tut / "packera_01_NCU00377925.webp").write_bytes(sample_bytes)
+
+            ws_dir = Path(td) / "user_data"
+            ws_dir.mkdir(parents=True, exist_ok=True)
+            env_patch = {
+                "PLANTMATICS_FRONTEND_OVERRIDE_DIR": str(fe_dist),
+                "PLANTMATICS_TUTORIAL_ASSETS_DIR": "",
+            }
+            with patch.dict(os.environ, env_patch, clear=False), patch.object(
+                routes_registry, "PROJECT_ROOT", fake_root
+            ):
+                app = app_mod.create_plantmatics_app(db_path=ws_dir / "test.sqlite", workspace_root=ws_dir)
+                client = TestClient(app)
+                resp = client.get("/tutorial_assets/packera_01_NCU00377925.webp")
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.content, sample_bytes)
+                self.assertEqual(Path(app.state.tutorial_assets_dir).resolve(), dist_tut.resolve())
 
     def test_a11y_focus_scroll_and_hook_hygiene(self) -> None:
         app_tsx = (GUI_SRC / "App.tsx").read_text(encoding="utf-8")

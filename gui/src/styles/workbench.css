@@ -203,6 +203,7 @@
   border: 1px solid var(--border-subtle);
   background: var(--bg-canvas);
   color: var(--text-primary);
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -287,6 +288,22 @@
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.lightbox-sheet-img {
+  max-height: calc(100vh - 235px);
+  max-width: 100%;
+  object-fit: contain;
+  border-radius: 3px;
+  display: block;
+}
+
+.lightbox-ref-img {
+  max-height: calc(100vh - 270px);
+  max-width: 100%;
+  object-fit: contain;
+  border-radius: 3px;
+  display: block;
 }
 
 .annotation-slip-preview {

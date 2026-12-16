@@ -13,6 +13,7 @@ import type { MapBbox } from "../types/maps";
 import type { LocaleCode, SandboxVoucher, TypeModalRequest } from "../types/plantmatics";
 import type { CaptionMethodsBundle } from "../types/synthesis";
 import { formatTriageBadge } from "../utils/formatters";
+import { resolveMediaUrl } from "../utils/mediaUrl";
 
 interface TriageMapsWorkspaceProps {
   vouchers: SandboxVoucher[];
@@ -370,7 +371,7 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
                   </span>
                 </div>
                 <div className="triage-preview-img-box">
-                  <img src={activeVoucher.thumb_image_uri || activeVoucher.sheet_image_uri} alt={activeVoucher.catalogNumber} loading="lazy" decoding="async" style={{ height: "100%", maxWidth: "100%", objectFit: "contain" }} />
+                  <img src={resolveMediaUrl(activeVoucher.thumb_image_uri || activeVoucher.sheet_image_uri)} alt={activeVoucher.catalogNumber} loading="lazy" decoding="async" style={{ height: "100%", maxWidth: "100%", objectFit: "contain" }} />
                 </div>
                 <div>
                   <div className="taxon-serif" style={{ fontSize: 16, fontWeight: 600 }}>{activeVoucher.species_standardized}</div>

@@ -163,7 +163,7 @@ def _build_demo_global_harvest(body: HarvestRunRequest, vault: CredentialVault) 
             "tdwg_range_status": "native_tdwg", "georef_qc_status": "valid",
             "data_source": "GBIF", "_portal_id": "gbif", "_portal_label": "GBIF",
             "media": [{"type": "StillImage", "identifier": "https://images.ala.org.au/image/proxyImage/mel245102"}],
-            "image_preview": "/tutorial_assets/packera_NCU001.jpg",
+            "image_preview": "/tutorial_assets/packera_01_NCU00377925.webp",
         },
         {
             # Overlapping mirror of the exact same MEL sheet returned by AVH / ALA
@@ -174,7 +174,7 @@ def _build_demo_global_harvest(body: HarvestRunRequest, vault: CredentialVault) 
             "year": 1804, "typeStatus": "ISOTYPE", "tdwg_range_status": "native_tdwg", "georef_qc_status": "valid",
             "data_source": "AVH / ALA", "_portal_id": "avh_ala", "_portal_label": "AVH / ALA",
             "media": [{"type": "StillImage", "identifier": "https://iiif.rbg.vic.gov.au/mel245102/full/max/0/default.jpg"}],
-            "image_preview": "/tutorial_assets/packera_NCU001.jpg",
+            "image_preview": "/tutorial_assets/packera_01_NCU00377925.webp",
         },
         {
             "catalogNumber": "K000841299", "institutionCode": "K", "scientificName": sp1,
@@ -184,7 +184,7 @@ def _build_demo_global_harvest(body: HarvestRunRequest, vault: CredentialVault) 
             "tdwg_range_status": "native_tdwg", "georef_qc_status": "valid",
             "data_source": "DiSSCo", "_portal_id": "dissco", "_portal_label": "DiSSCo",
             "media": [{"type": "StillImage", "identifier": "https://iiif.kew.org/K000841299/full/max/0/default.jpg"}],
-            "image_preview": "/tutorial_assets/quercus_NCU002.jpg",
+            "image_preview": "/tutorial_assets/quercus_01_CCUH0007128.webp",
         },
         {
             "catalogNumber": "L.2881044", "institutionCode": "L", "scientificName": sp2,
@@ -194,7 +194,7 @@ def _build_demo_global_harvest(body: HarvestRunRequest, vault: CredentialVault) 
             "tdwg_range_status": "ungeoreferenced_morph_only", "georef_qc_status": "ungeoreferenced_morph_only",
             "data_source": "Naturalis (L/WAG/U)", "_portal_id": "naturalis", "_portal_label": "Naturalis (L/WAG/U)",
             "media": [{"type": "StillImage", "identifier": "https://medialib.naturalis.nl/file/id/L.2881044/format/large"}],
-            "image_preview": "/tutorial_assets/asplenium_NCU003.jpg",
+            "image_preview": "/tutorial_assets/asplenium_01_CSUNIV0000620.webp",
         },
         {
             "catalogNumber": "CANB0041288", "institutionCode": "CANB", "scientificName": sp2,
@@ -204,7 +204,7 @@ def _build_demo_global_harvest(body: HarvestRunRequest, vault: CredentialVault) 
             "tdwg_range_status": "native_tdwg", "georef_qc_status": "valid",
             "data_source": "AVH / ALA", "_portal_id": "avh_ala", "_portal_label": "AVH / ALA",
             "media": [{"type": "StillImage", "identifier": "https://images.ala.org.au/image/proxyImage/canb0041288"}],
-            "image_preview": "/tutorial_assets/quercus_NCU002.jpg",
+            "image_preview": "/tutorial_assets/quercus_01_CCUH0007128.webp",
         },
         {
             "catalogNumber": "NCU004512", "institutionCode": "NCU", "scientificName": sp2,
@@ -214,7 +214,7 @@ def _build_demo_global_harvest(body: HarvestRunRequest, vault: CredentialVault) 
             "tdwg_range_status": "native_tdwg", "georef_qc_status": "valid",
             "data_source": "Symbiota:SERNEC", "_portal_id": "symbiota", "_portal_label": "Symbiota:SERNEC",
             "media": [{"type": "StillImage", "identifier": "https://sernecportal.org/imglib/orig/NCU004512_lg.jpg"}],
-            "image_preview": "/tutorial_assets/packera_NCU001.jpg",
+            "image_preview": "/tutorial_assets/packera_01_NCU00377925.webp",
         },
     ]
     if "specieslink" in selected and vault.get_api_key("specieslink"):
@@ -226,7 +226,7 @@ def _build_demo_global_harvest(body: HarvestRunRequest, vault: CredentialVault) 
             "tdwg_range_status": "native_tdwg", "georef_qc_status": "valid",
             "data_source": "speciesLink (CRIA)", "_portal_id": "specieslink", "_portal_label": "speciesLink (CRIA)",
             "media": [{"type": "StillImage", "identifier": "https://images.splink.org.br/large/RB00612844.jpg"}],
-            "image_preview": "/tutorial_assets/quercus_NCU002.jpg",
+            "image_preview": "/tutorial_assets/quercus_01_CCUH0007128.webp",
         })
 
     bbox_t = (float(body.bbox[0]), float(body.bbox[1]), float(body.bbox[2]), float(body.bbox[3])) if body.bbox and len(body.bbox) == 4 else None

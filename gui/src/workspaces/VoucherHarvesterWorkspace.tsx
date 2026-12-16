@@ -13,6 +13,7 @@ import type {
 } from "../types/harvester";
 import { tr } from "../i18n/translations";
 import type { LocaleCode, WorkspaceId } from "../types/plantmatics";
+import { resolveMediaUrl } from "../utils/mediaUrl";
 import {
   parseCommaSeparatedSpecies,
   parseCsvList,
@@ -418,7 +419,7 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
                   {session.sample_records.map((rec) => (
                     <div key={rec.catalogNumber} className="panel-card" data-testid={`harvested-card-${rec.catalogNumber}`} style={{ padding: 10, boxShadow: "none", background: "var(--bg-canvas)", display: "flex", gap: 10, alignItems: "center" }}>
                       {rec.image_preview && (
-                        <img src={rec.image_preview} alt={rec.catalogNumber} style={{ width: 52, height: 68, objectFit: "cover", borderRadius: 6, border: "1px solid var(--border-subtle)" }} />
+                        <img src={resolveMediaUrl(rec.image_preview)} alt={rec.catalogNumber} style={{ width: 52, height: 68, objectFit: "cover", borderRadius: 6, border: "1px solid var(--border-subtle)" }} />
                       )}
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ fontWeight: 650, fontSize: 12.5 }}>

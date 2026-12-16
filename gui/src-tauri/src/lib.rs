@@ -64,6 +64,44 @@ fn set_window_theme(window: tauri::WebviewWindow, theme: String) -> Result<(), S
 }
 
 #[tauri::command]
+fn toggle_window_fullscreen(window: tauri::WebviewWindow) -> Result<bool, String> {
+    let next = !window.is_fullscreen().unwrap_or(false);
+    window.set_fullscreen(next).map_err(|e| e.to_string())?;
+    Ok(next)
+}
+
+fn configure_adaptive_window(app: &tauri::App) {
+    let Some(win) = app.get_webview_window("main") else {
+        return;
+    };
+    let _ = win.set_resizable(true);
+    let _ = win.set_maximizable(true);
+    let _ = win.set_min_size(Some(tauri::LogicalSize::new(560.0, 460.0)));
+    let _ = win.set_max_size::<tauri::LogicalSize<f64>>(None);
+
+    let monitor = win
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| win.primary_monitor().ok().flatten());
+    if let Some(mon) = monitor {
+        let scale = mon.scale_factor().max(1.0);
+        let work = mon.work_area();
+        let max_w = (work.size.width as f64 / scale - 24.0).max(560.0);
+        let max_h = (work.size.height as f64 / scale - 48.0).max(460.0);
+        if let Ok(cur) = win.inner_size() {
+            let cur_w = cur.width as f64 / scale;
+            let cur_h = cur.height as f64 / scale;
+            if cur_w > max_w || cur_h > max_h {
+                let target_w = cur_w.min(max_w).max(560.0);
+                let target_h = cur_h.min(max_h).max(460.0);
+                let _ = win.set_size(tauri::LogicalSize::new(target_w, target_h));
+            }
+        }
+    }
+}
+
+#[tauri::command]
 fn set_remote_ssh_backend(
     state: State<'_, BackendState>,
     base_url: String,
@@ -240,6 +278,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .setup(move |app| {
+            configure_adaptive_window(app);
             let native_updater_ok = has_valid_updater_pubkey(app);
             if native_updater_ok {
                 let _ = app.handle().plugin(tauri_plugin_updater::Builder::new().build());
@@ -395,6 +434,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_backend_config,
             set_window_theme,
+            toggle_window_fullscreen,
             set_remote_ssh_backend,
             set_active_work_guard,
             restart_application,

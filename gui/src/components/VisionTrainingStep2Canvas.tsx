@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { RotateCcw, Trash2 } from "lucide-react";
+import { resolveMediaUrl } from "../utils/mediaUrl";
 
 export interface DrawnTrainingBox {
   x: number;
@@ -108,7 +109,7 @@ export function VisionTrainingStep2Canvas(props: VisionTrainingStep2CanvasProps)
             }
           }}
         >
-          <img src={props.imageUri} draggable={false} alt={props.catalogNumber} style={{ height: "100%", objectFit: "contain" }} />
+          <img src={resolveMediaUrl(props.imageUri)} draggable={false} alt={props.catalogNumber} style={{ height: "100%", objectFit: "contain" }} />
           {props.boxes.map((b, i) => (
             <div
               key={i}

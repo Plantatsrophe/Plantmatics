@@ -35,10 +35,14 @@ def _make_pills(morph: str, niche: str, pheno: str, dna: str, type_s: str, summa
 
 def _resolve_real_manifest_path() -> Optional[Path]:
     candidates: List[Path] = []
+    fe_dir = str(os.environ.get("PLANTMATICS_FRONTEND_OVERRIDE_DIR", "")).strip()
+    if fe_dir:
+        candidates.append(Path(fe_dir) / "tutorial_assets" / "tutorials_real_manifest.json")
     env_dir = str(os.environ.get("PLANTMATICS_TUTORIAL_ASSETS_DIR", "")).strip()
     if env_dir:
         candidates.append(Path(env_dir) / "tutorials_real_manifest.json")
     candidates.extend([
+        PROJECT_ROOT / "gui_dist" / "tutorial_assets" / "tutorials_real_manifest.json",
         REAL_MANIFEST_PATH,
         PROJECT_ROOT / "resources" / "tutorial_assets" / "tutorials_real_manifest.json",
         PROJECT_ROOT.parent / "resources" / "tutorial_assets" / "tutorials_real_manifest.json",

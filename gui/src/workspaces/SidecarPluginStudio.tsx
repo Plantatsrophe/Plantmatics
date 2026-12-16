@@ -6,6 +6,7 @@ import { GlossaryTip } from "../components/GlossaryTip";
 import { VisionTrainingTutorialModal } from "../components/VisionTrainingTutorialModal";
 import { VisionTrainingWizard } from "../components/VisionTrainingWizard";
 import { tr } from "../i18n/translations";
+import { resolveMediaUrl } from "../utils/mediaUrl";
 import type {
   CommunityPlugin,
   CuratorProfile,
@@ -231,7 +232,7 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
           >
             {props.sampleVoucher && (
               <img
-                src={props.sampleVoucher.sheet_image_uri}
+                src={resolveMediaUrl(props.sampleVoucher.sheet_image_uri)}
                 draggable={false}
                 alt="Real herbarium sheet organ annotator"
                 style={{ height: "100%", objectFit: "contain" }}

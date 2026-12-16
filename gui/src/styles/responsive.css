@@ -129,7 +129,26 @@
 
 .search-trigger {
   min-width: 0;
-  flex: 0 1 300px;
+  flex: 1 1 200px;
+  max-width: 340px;
+}
+
+.search-trigger-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.search-trigger-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-trigger-kbd {
+  flex-shrink: 0;
 }
 
 /* Portrait & compact desktop monitors (<= 1120px, including 1080x1920 & 900x1600) */
@@ -179,8 +198,16 @@
 
   .bench-3col {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(440px, 54vh) auto;
+    grid-template-rows: auto minmax(440px, 56vh) auto;
     height: auto;
+  }
+
+  .lightbox-sheet-img {
+    max-height: clamp(320px, 46vh, 960px);
+  }
+
+  .lightbox-ref-img {
+    max-height: clamp(220px, 34vh, 640px);
   }
 
   .bench-3col .filmstrip-list {
@@ -197,6 +224,16 @@
 
 /* Narrow portrait & tiled split panes (<= 920px) */
 @media (max-width: 920px) {
+  .top-bar {
+    gap: 8px;
+    padding: 8px 12px;
+  }
+
+  .search-trigger {
+    flex: 1 1 160px;
+    max-width: none;
+  }
+
   .grid-2 {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -60,8 +60,29 @@ test.describe("Phase 2 Responsive Layout & Zero-Overlap Form Gate", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
     await expect(page.getByTestId("welcome-heading")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("tutorial-cover-packera_flatrock")).toBeVisible({ timeout: 15_000 });
 
-    // 1. Verify fluid full-width expansion at 4K (no 1380px centered island)
+    // 1. Verify tutorial cover images actually render (non-zero naturalWidth)
+    const coverStats = await page.evaluate(async () => {
+      const imgs = Array.from(document.querySelectorAll<HTMLImageElement>("[data-testid^='tutorial-cover-']"));
+      await Promise.all(
+        imgs.map((img) =>
+          img.complete
+            ? Promise.resolve()
+            : new Promise<void>((res) => {
+                img.addEventListener("load", () => res(), { once: true });
+                img.addEventListener("error", () => res(), { once: true });
+              }),
+        ),
+      );
+      return imgs.map((i) => ({ src: i.getAttribute("src"), nw: i.naturalWidth, nh: i.naturalHeight }));
+    });
+    expect(coverStats.length).toBeGreaterThanOrEqual(3);
+    for (const c of coverStats) {
+      expect(c.nw, `Broken tutorial cover image: ${c.src}`).toBeGreaterThan(100);
+    }
+
+    // 2. Verify fluid full-width expansion at 4K (no 1380px centered island)
     await page.setViewportSize({ width: 3840, height: 2160 });
     const widths = await page.evaluate(() => {
       const body = document.querySelector<HTMLElement>(".workspace-body");
@@ -74,9 +95,25 @@ test.describe("Phase 2 Responsive Layout & Zero-Overlap Form Gate", () => {
     expect(widths.fluidW).toBeGreaterThan(widths.bodyW * 0.85);
     expect(widths.fluidW).toBeGreaterThan(2200);
 
-    // 2. Sweep viewports across key workspaces and Settings modal tabs
+    // 3. Sweep viewports across key workspaces and Settings modal tabs
     for (const vp of VIEWPORTS) {
       await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.waitForTimeout(80);
+
+      const frameMetrics = await page.evaluate(() => {
+        const frame = document.querySelector<HTMLElement>(".app-frame");
+        const searchBtn = document.querySelector<HTMLElement>("[data-testid='open-command-palette-btn']");
+        return {
+          frameW: frame ? Math.round(frame.getBoundingClientRect().width) : 0,
+          frameH: frame ? Math.round(frame.getBoundingClientRect().height) : 0,
+          scrollW: document.documentElement.scrollWidth,
+          searchH: searchBtn ? Math.round(searchBtn.getBoundingClientRect().height) : 0,
+        };
+      });
+      expect(frameMetrics.frameW, `${vp.name} frame width did not fill viewport`).toBeGreaterThanOrEqual(vp.width - 2);
+      expect(frameMetrics.frameH, `${vp.name} frame height did not fill viewport`).toBeGreaterThanOrEqual(vp.height - 2);
+      expect(frameMetrics.scrollW, `${vp.name} horizontal overflow`).toBeLessThanOrEqual(vp.width + 2);
+      expect(frameMetrics.searchH, `${vp.name} top-bar search trigger wrapped onto 2 lines`).toBeLessThanOrEqual(42);
 
       for (const navId of ["welcome_hub", "voucher_harvester", "composer"]) {
         await page.getByTestId(`nav-${navId}`).click();
