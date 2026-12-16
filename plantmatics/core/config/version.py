@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import List, Tuple, Union
 
-PLANTMATICS_VERSION = "1.2.0"
+PLANTMATICS_VERSION = "1.2.1"
 
 _SEMVER_RE = re.compile(
     r"^v?(?P<major>0|[1-9]\d*)\.(?P<minor>0|[1-9]\d*)\.(?P<patch>0|[1-9]\d*)"
