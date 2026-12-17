@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { ArrowDownCircle, CheckCircle2, RefreshCw, RotateCcw, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowDownCircle, CheckCircle2, ExternalLink, RefreshCw, RotateCcw, ShieldCheck, Sparkles } from "lucide-react";
 import { apiClient } from "../api/client";
 import type { AppUpdateStatus } from "../types/plantmatics";
+import { isTauriDesktop, openExternalUrl, restartDesktopApp } from "../utils/nativeFiles";
 
 interface SettingsUpdatesTabProps {
   status: AppUpdateStatus | null;
@@ -11,6 +12,7 @@ interface SettingsUpdatesTabProps {
 
 export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
   const [checking, setChecking] = useState(false);
+  const [restarting, setRestarting] = useState(false);
   const [nativeDownloading, setNativeDownloading] = useState(false);
   const [nativeProg, setNativeProg] = useState<{ downloaded: number; total: number } | null>(null);
   const [feedDraft, setFeedDraft] = useState(props.status?.feed_url || "");
@@ -125,29 +127,46 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
     }
   }
 
+  async function handleRestartApp() {
+    if (restarting) return;
+    setRestarting(true);
+    setFeedErr("");
+    if (isTauriDesktop()) {
+      try {
+        props.onToast("Restarting Plantmatics Studio to activate the verified update...", "info");
+        await restartDesktopApp();
+        return;
+      } catch (err) {
+        const em = err instanceof Error ? err.message : String(err);
+        setRestarting(false);
+        const isLegacyAcl = em.toLowerCase().includes("not allowed by acl");
+        const msg = isLegacyAcl
+          ? "Update verified and staged! Close and reopen Plantmatics once to activate it, then install the updated desktop package below so future updates restart automatically."
+          : `Could not auto-restart (${em}). Close and reopen Plantmatics to complete the update.`;
+        setFeedErr(msg);
+        props.onToast(msg, "info");
+        return;
+      }
+    }
+    setRestarting(false);
+    props.onToast("Verified update staged. Please restart Plantmatics to activate it.", "info");
+  }
+
   async function handleApply() {
+    if (restarting) return;
     setFeedErr("");
     try {
       const next = await apiClient.applyStagedUpdate();
       props.onStatusChange(next);
-      props.onToast(`Verified v${next.latest_version} staged for restart.`);
+      if (isTauriDesktop()) {
+        await handleRestartApp();
+      } else {
+        props.onToast(`Verified v${next.latest_version} staged for restart.`);
+      }
     } catch (err) {
       const em = err instanceof Error ? err.message : String(err);
       setFeedErr(em);
       props.onToast(`Failed to stage update: ${em}`);
-    }
-  }
-
-  async function handleRestartApp() {
-    const t = (window as unknown as { __TAURI_INTERNALS__?: { invoke?: (c: string, a?: Record<string, unknown>) => Promise<unknown> } }).__TAURI_INTERNALS__;
-    if (t?.invoke) {
-      try {
-        await t.invoke("restart_application");
-      } catch (err) {
-        props.onToast(`Please close and reopen Plantmatics to complete the update: ${err instanceof Error ? err.message : String(err)}`, "info");
-      }
-    } else {
-      props.onToast("Please restart Plantmatics to apply the verified update.", "info");
     }
   }
 
@@ -197,6 +216,7 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
             </div>
             <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
               Flavor: {st.app_flavor === "offline" ? "Air-Gapped Offline" : "Fast Core"} • Platform: {st.platform}
+              {st.shell_version ? ` • Shell: v${st.shell_version}` : ""}
               {st.last_checked_utc ? ` • Checked ${st.last_checked_utc.replace("T", " ").replace("Z", " UTC")}` : ""}
             </div>
           </div>
@@ -205,13 +225,50 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
             type="button"
             className="btn btn-primary"
             data-testid="updates-check-btn"
-            disabled={checking || isDownloading}
+            disabled={checking || isDownloading || restarting}
             onClick={() => void handleCheckNow()}
           >
             <RefreshCw size={14} />
             {checking ? "Checking..." : "Check for Updates"}
           </button>
         </div>
+
+        {(st.shell_outdated || (isTauriDesktop() && !st.shell_version)) && (
+          <div
+            className="panel-card"
+            data-testid="updates-shell-outdated-banner"
+            style={{
+              marginTop: 10,
+              padding: "10px 12px",
+              background: "rgba(86, 180, 233, 0.08)",
+              borderColor: "rgba(86, 180, 233, 0.35)",
+              boxShadow: "none",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              flexWrap: "wrap",
+            }}
+          >
+            <div style={{ fontSize: 12, lineHeight: 1.45, flex: "1 1 260px" }}>
+              <strong>Desktop Shell Update Recommended</strong>{" "}
+              <span className="muted">
+                {st.shell_version
+                  ? `Installed desktop shell is v${st.shell_version} while the active app runtime is v${st.current_version}.`
+                  : `Your installed desktop package is an older binary shell than v${st.current_version}.`}{" "}
+                Install the latest system package (.deb / .rpm / installer) once to activate native portrait full-screen and one-click auto-restart fixes.
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn"
+              data-testid="updates-download-shell-btn"
+              onClick={() => void openExternalUrl(st.native_release_url || "https://github.com/Plantatsrophe/Plantmatics/releases")}
+            >
+              <ExternalLink size={13} /> Download Desktop Package
+            </button>
+          </div>
+        )}
 
         {(st.error_message || feedErr) && (
           <div className="guardrail-banner err" role="alert" data-testid="updates-error-banner" style={{ marginTop: 10, marginBottom: 0 }}>
@@ -306,9 +363,10 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
                 type="button"
                 className="btn btn-primary"
                 data-testid="updates-apply-btn"
+                disabled={restarting}
                 onClick={() => void handleApply()}
               >
-                <RotateCcw size={14} /> Restart & Install Update
+                <RotateCcw size={14} /> {restarting ? "Restarting Plantmatics Studio..." : "Restart & Install Update"}
               </button>
             )}
 
@@ -321,9 +379,10 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
                   type="button"
                   className="btn btn-primary"
                   data-testid="updates-restart-now-btn"
+                  disabled={restarting}
                   onClick={() => void handleRestartApp()}
                 >
-                  <RotateCcw size={14} /> Restart Now
+                  <RotateCcw size={14} /> {restarting ? "Restarting..." : "Restart Now"}
                 </button>
               </>
             )}

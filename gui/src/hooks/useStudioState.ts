@@ -296,8 +296,9 @@ export function useStudioHotkeys(opts: {
   onToggleSidebar: () => void;
   onUndo: () => void;
   onToggleShortcuts: () => void;
+  onToggleFullscreen?: () => void;
 }) {
-  const { onTogglePalette, onToggleSidebar, onUndo, onToggleShortcuts } = opts;
+  const { onTogglePalette, onToggleSidebar, onUndo, onToggleShortcuts, onToggleFullscreen } = opts;
   useEffect(() => {
     function onGlobalKey(e: KeyboardEvent) {
       const key = e.key.toLowerCase();
@@ -317,19 +318,12 @@ export function useStudioHotkeys(opts: {
         onToggleShortcuts();
       } else if (e.key === "F11") {
         e.preventDefault();
-        const tauri = (window as unknown as {
-          __TAURI_INTERNALS__?: { invoke?: (cmd: string) => Promise<unknown> };
-        }).__TAURI_INTERNALS__;
-        if (tauri?.invoke) {
-          void tauri.invoke("toggle_window_fullscreen").catch(() => {});
-        } else if (document.fullscreenElement) {
-          void document.exitFullscreen?.().catch(() => {});
-        } else {
-          void document.documentElement.requestFullscreen?.().catch(() => {});
+        if (onToggleFullscreen) {
+          onToggleFullscreen();
         }
       }
     }
     window.addEventListener("keydown", onGlobalKey);
     return () => window.removeEventListener("keydown", onGlobalKey);
-  }, [onTogglePalette, onToggleSidebar, onUndo, onToggleShortcuts]);
+  }, [onTogglePalette, onToggleSidebar, onUndo, onToggleShortcuts, onToggleFullscreen]);
 }

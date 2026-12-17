@@ -83,6 +83,10 @@ export interface InstallStatusResponse {
 
 export interface AppUpdateStatus {
   current_version: string;
+  shell_version?: string;
+  package_format?: string;
+  shell_outdated?: boolean;
+  native_release_url?: string;
   latest_version: string;
   platform: string;
   app_flavor: "core" | "offline";

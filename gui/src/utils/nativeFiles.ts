@@ -1,4 +1,4 @@
-/** Native Tauri file/folder dialog wrapper with streamed multipart fallback (zero WebView base64 OOM). */
+/** Native Tauri file/folder dialog, window control, and desktop lifecycle wrappers. */
 
 import { studioRuntimeApi } from "../api/studioRuntimeApi";
 
@@ -14,21 +14,23 @@ interface NativeDialogOptions {
   filters?: TauriDialogFilter[];
 }
 
+type TauriInvokeFn = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+
+function getTauriInvoke(): TauriInvokeFn | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as { __TAURI_INTERNALS__?: { invoke?: TauriInvokeFn } };
+  return typeof w.__TAURI_INTERNALS__?.invoke === "function" ? w.__TAURI_INTERNALS__.invoke : null;
+}
+
 export function isTauriDesktop(): boolean {
-  if (typeof window === "undefined") return false;
-  const w = window as unknown as { __TAURI_INTERNALS__?: { invoke?: unknown } };
-  return typeof w.__TAURI_INTERNALS__?.invoke === "function";
+  return getTauriInvoke() !== null;
 }
 
 export async function openNativePathDialog(options: NativeDialogOptions): Promise<string[]> {
-  if (!isTauriDesktop()) return [];
-  const w = window as unknown as {
-    __TAURI_INTERNALS__?: {
-      invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<string | string[] | null>;
-    };
-  };
+  const invoke = getTauriInvoke();
+  if (!invoke) return [];
   try {
-    const res = await w.__TAURI_INTERNALS__?.invoke?.("plugin:dialog|open", {
+    const res = await invoke("plugin:dialog|open", {
       options: {
         title: options.title,
         directory: Boolean(options.directory),
@@ -55,9 +57,67 @@ export async function streamBrowserFilesToPaths(
 }
 
 export function syncTauriActiveWorkGuard(active: boolean): void {
-  if (!isTauriDesktop()) return;
-  const w = window as unknown as {
-    __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
+  const invoke = getTauriInvoke();
+  if (!invoke) return;
+  void invoke("set_active_work_guard", { active }).catch(() => undefined);
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (!url) return;
+  const invoke = getTauriInvoke();
+  if (invoke) {
+    try {
+      await invoke("plugin:shell|open", { path: url });
+      return;
+    } catch {
+      // fall back to window.open below
+    }
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+export async function getDesktopWindowState(): Promise<{ is_fullscreen: boolean; is_maximized: boolean }> {
+  const invoke = getTauriInvoke();
+  if (invoke) {
+    try {
+      const res = (await invoke("get_window_state")) as { is_fullscreen?: boolean; is_maximized?: boolean } | null;
+      return {
+        is_fullscreen: Boolean(res?.is_fullscreen),
+        is_maximized: Boolean(res?.is_maximized),
+      };
+    } catch {
+      // fall back to browser state
+    }
+  }
+  return {
+    is_fullscreen: typeof document !== "undefined" && Boolean(document.fullscreenElement),
+    is_maximized: false,
   };
-  void w.__TAURI_INTERNALS__?.invoke?.("set_active_work_guard", { active }).catch(() => undefined);
+}
+
+export async function toggleDesktopFullscreen(): Promise<boolean> {
+  const invoke = getTauriInvoke();
+  if (invoke) {
+    try {
+      const next = await invoke("toggle_window_fullscreen");
+      return Boolean(next);
+    } catch {
+      // Fall back to DOM fullscreen API if running inside an older shell binary
+    }
+  }
+  if (typeof document === "undefined") return false;
+  if (document.fullscreenElement) {
+    await document.exitFullscreen?.().catch(() => undefined);
+    return false;
+  }
+  await document.documentElement.requestFullscreen?.().catch(() => undefined);
+  return Boolean(document.fullscreenElement);
+}
+
+export async function restartDesktopApp(): Promise<void> {
+  const invoke = getTauriInvoke();
+  if (!invoke) {
+    throw new Error("NOT_TAURI_DESKTOP");
+  }
+  await invoke("restart_application");
 }

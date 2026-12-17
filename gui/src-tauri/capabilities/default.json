@@ -3,6 +3,7 @@
   "identifier": "default",
   "description": "Default desktop capabilities for Plantmatics Studio (loopback-only IPC + optional updater)",
   "windows": ["main"],
+  "local": true,
   "remote": {
     "urls": ["http://127.0.0.1:*/*"]
   },
@@ -10,6 +11,16 @@
     "core:default",
     "dialog:default",
     "shell:default",
-    "updater:default"
+    "updater:default",
+    "allow-get-backend-config",
+    "allow-set-window-theme",
+    "allow-get-window-state",
+    "allow-toggle-window-fullscreen",
+    "allow-toggle-window-maximize",
+    "allow-set-remote-ssh-backend",
+    "allow-set-active-work-guard",
+    "allow-restart-application",
+    "allow-get-native-update-progress",
+    "allow-check-and-install-native-update"
   ]
 }

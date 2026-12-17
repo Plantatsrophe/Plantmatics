@@ -82,31 +82,16 @@ class AppUpdateManager:
         self._lock = threading.RLock()
         self._prefs: Dict[str, Any] = self._load_prefs()
         self._state: Dict[str, Any] = {
-            "state": "idle",
-            "latest_version": self.current_version,
-            "update_available": False,
-            "release_notes": "",
-            "pub_date": "",
-            "download_url": "",
-            "expected_sha256": "",
-            "download_pct": 0.0,
-            "downloaded_mb": 0.0,
-            "total_mb": 0.0,
-            "speed_mbps": 0.0,
-            "sha256_verified": False,
-            "staged_installer_path": "",
-            "pending_restart": False,
-            "error_message": "",
+            "state": "idle", "latest_version": self.current_version, "update_available": False,
+            "release_notes": "", "pub_date": "", "download_url": "", "expected_sha256": "",
+            "download_pct": 0.0, "downloaded_mb": 0.0, "total_mb": 0.0, "speed_mbps": 0.0,
+            "sha256_verified": False, "staged_installer_path": "", "pending_restart": False, "error_message": "",
         }
 
     def _load_prefs(self) -> Dict[str, Any]:
         defaults = {
-            "channel": "stable",
-            "auto_check": True,
-            "auto_download": False,
-            "feed_url": "",
-            "skipped_version": "",
-            "last_checked_utc": "",
+            "channel": "stable", "auto_check": True, "auto_download": False,
+            "feed_url": "", "skipped_version": "", "last_checked_utc": "",
         }
         if self.prefs_path.is_file():
             try:
@@ -131,14 +116,27 @@ class AppUpdateManager:
             return saved
         return DEFAULT_BETA_FEED_URL if self._prefs.get("channel") == "beta" else DEFAULT_STABLE_FEED_URL
 
+    def has_pending_update_handoff(self) -> bool:
+        return (self.updates_dir / "pending_update_apply.json").is_file()
+
     def get_status(self) -> Dict[str, Any]:
         host_plat = detect_host_platform()
         app_flavor = str(os.environ.get("PLANTMATICS_APP_FLAVOR", "")).strip().lower()
         if app_flavor not in {"core", "offline"}:
             app_flavor = "offline" if os.environ.get("PLANTMATICS_OFFLINE_BUNDLE_DIR") else "core"
+        shell_version = str(os.environ.get("PLANTMATICS_SHELL_VERSION", "")).strip()
+        package_format = str(os.environ.get("PLANTMATICS_PACKAGE_FORMAT", "")).strip()
+        shell_outdated = bool(shell_version and is_newer_version(self.current_version, shell_version))
         with self._lock:
+            target_ver = str(self._state.get("latest_version") or self.current_version).strip() or self.current_version
+            release_tag_ver = target_ver if is_newer_version(target_ver, self.current_version) else self.current_version
+            native_release_url = f"https://github.com/Plantatsrophe/Plantmatics/releases/tag/v{release_tag_ver}"
             return {
                 "current_version": self.current_version,
+                "shell_version": shell_version,
+                "package_format": package_format,
+                "shell_outdated": shell_outdated,
+                "native_release_url": native_release_url,
                 "platform": host_plat,
                 "app_flavor": app_flavor,
                 "airgapped_mode": is_airgapped_mode(),
@@ -153,13 +151,8 @@ class AppUpdateManager:
             }
 
     def update_preferences(
-        self,
-        *,
-        channel: Optional[str] = None,
-        auto_check: Optional[bool] = None,
-        auto_download: Optional[bool] = None,
-        feed_url: Optional[str] = None,
-        skipped_version: Optional[str] = None,
+        self, *, channel: Optional[str] = None, auto_check: Optional[bool] = None,
+        auto_download: Optional[bool] = None, feed_url: Optional[str] = None, skipped_version: Optional[str] = None,
     ) -> Dict[str, Any]:
         with self._lock:
             if channel is not None:

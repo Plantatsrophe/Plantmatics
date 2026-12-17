@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import os
+import signal
+import threading
+import time
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, HTTPException, Request
@@ -65,3 +69,19 @@ def api_updates_apply(request: Request) -> Dict[str, Any]:
         return request.app.state.updater.apply_staged_update()
     except (ValueError, ChecksumMismatchError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/shutdown-for-restart")
+def api_updates_shutdown_for_restart(request: Request) -> Dict[str, Any]:
+    """Allow an orphaned loopback backend to exit cleanly when a verified staged update is pending."""
+    if not request.app.state.updater.has_pending_update_handoff():
+        raise HTTPException(status_code=409, detail="No verified pending update handoff exists on disk.")
+
+    def _exit_soon() -> None:
+        time.sleep(0.08)
+        if os.name == "nt":
+            os._exit(0)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    threading.Thread(target=_exit_soon, daemon=True).start()
+    return {"shutting_down": True}

@@ -1,4 +1,4 @@
-import { ArrowDownCircle, Cpu, DownloadCloud, Search, Settings, Zap } from "lucide-react";
+import { ArrowDownCircle, Cpu, DownloadCloud, Maximize2, Minimize2, Search, Settings, Zap } from "lucide-react";
 import type { StudySummary } from "../hooks/useSessionPersistence";
 import { tr } from "../i18n/translations";
 import type { AppUpdateStatus, DownloadAsset, LocaleCode, PipelineProgressState, WorkspaceId } from "../types/plantmatics";
@@ -30,6 +30,8 @@ interface TopCommandBarProps {
   onOpenSettings: () => void;
   onOpenComputeSettings?: () => void;
   onOpenUpdates?: () => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
 }
 
 export function TopCommandBar(props: TopCommandBarProps) {
@@ -151,6 +153,19 @@ export function TopCommandBar(props: TopCommandBarProps) {
             <span style={{ fontSize: 12.5 }}>{tr(props.locale, "activityLabel")}</span>
           )}
         </button>
+
+        {props.onToggleFullscreen && (
+          <button
+            type="button"
+            className="icon-btn"
+            data-testid="toggle-fullscreen-btn"
+            aria-label={props.isFullscreen ? "Exit Full Screen" : "Enter Full Screen"}
+            title={props.isFullscreen ? "Exit Full Screen (F11)" : "Enter Full Screen (F11)"}
+            onClick={props.onToggleFullscreen}
+          >
+            {props.isFullscreen ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
+          </button>
+        )}
 
         <button
           type="button"

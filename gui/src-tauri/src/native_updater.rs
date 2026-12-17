@@ -1,7 +1,10 @@
 use serde::Serialize;
+use std::io::Write;
+use std::net::TcpStream;
 use std::process::Child;
 use std::sync::{Arc, Mutex};
-use tauri::{Emitter, State};
+use std::time::{Duration, Instant};
+use tauri::{Emitter, Manager, State};
 use tauri_plugin_updater::UpdaterExt;
 
 use crate::BackendState;
@@ -24,6 +27,33 @@ impl Drop for InFlightGuard {
             g.active = false;
         }
     }
+}
+
+pub fn detect_package_format() -> &'static str {
+    #[cfg(target_os = "linux")]
+    {
+        if std::env::var_os("APPIMAGE").is_some() {
+            "appimage"
+        } else {
+            "deb_rpm"
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        "macos_app"
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "windows_installer"
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    {
+        "desktop"
+    }
+}
+
+pub fn port_is_listening(port: u16) -> bool {
+    TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(120)).is_ok()
 }
 
 pub fn has_valid_updater_pubkey(app: &tauri::App) -> bool {
@@ -98,7 +128,7 @@ pub async fn check_and_install_native_update(
     let Some(update) = updater.check().await.map_err(|e| e.to_string())? else {
         return Ok("UP_TO_DATE".to_string());
     };
-    let _ver = update.version.clone();
+    let ver = update.version.clone();
     let app_for_dl = app.clone();
     let prog_arc = Arc::clone(&state.native_update_progress);
     let mut downloaded: u64 = 0;
@@ -123,17 +153,113 @@ pub async fn check_and_install_native_update(
         .await
         .map_err(|e| e.to_string())?;
 
-    stop_sidecar(&state.sidecar);
-    app.restart();
-    #[allow(unreachable_code)]
-    Ok(format!("INSTALLED:{_ver}"))
+    let token = state.config.lock().ok().and_then(|g| g.api_token.clone());
+    schedule_clean_restart(
+        app,
+        Arc::clone(&state.sidecar),
+        Arc::clone(&state.active_work_guard),
+        state.port,
+        token,
+    );
+    Ok(format!("INSTALLED:{ver}"))
 }
 
-pub fn stop_sidecar(sidecar: &Arc<Mutex<Option<Child>>>) {
+pub fn stop_sidecar(sidecar: &Arc<Mutex<Option<Child>>>) -> bool {
     if let Ok(mut guard) = sidecar.lock() {
         if let Some(mut proc_h) = guard.take() {
             let _ = proc_h.kill();
             let _ = proc_h.wait();
+            return true;
         }
+    }
+    false
+}
+
+fn request_orphan_backend_shutdown(port: u16, api_token: Option<&str>) {
+    if let Ok(mut stream) =
+        TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(250))
+    {
+        let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
+        let auth_hdr = api_token
+            .filter(|t| !t.trim().is_empty())
+            .map(|t| format!("Authorization: Bearer {}\r\n", t.trim()))
+            .unwrap_or_default();
+        let req = format!(
+            "POST /api/v2/updates/shutdown-for-restart HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth_hdr}Content-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        let _ = stream.write_all(req.as_bytes());
+        let _ = stream.flush();
+    }
+}
+
+pub fn stop_sidecar_and_wait_port(
+    sidecar: &Arc<Mutex<Option<Child>>>,
+    active_work_guard: &Arc<Mutex<bool>>,
+    port: u16,
+    api_token: Option<&str>,
+    timeout: Duration,
+) -> bool {
+    if let Ok(mut g) = active_work_guard.lock() {
+        *g = false;
+    }
+    let killed_child = stop_sidecar(sidecar);
+    if !killed_child && port_is_listening(port) {
+        request_orphan_backend_shutdown(port, api_token);
+    }
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if !port_is_listening(port) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    !port_is_listening(port)
+}
+
+pub fn schedule_clean_restart(
+    app: tauri::AppHandle,
+    sidecar: Arc<Mutex<Option<Child>>>,
+    active_work_guard: Arc<Mutex<bool>>,
+    port: u16,
+    api_token: Option<String>,
+) {
+    if let Ok(mut g) = active_work_guard.lock() {
+        *g = false;
+    }
+    std::thread::spawn(move || {
+        // Give the IPC reply a short window to flush back to the WebView cleanly.
+        std::thread::sleep(Duration::from_millis(120));
+        let _ = stop_sidecar_and_wait_port(
+            &sidecar,
+            &active_work_guard,
+            port,
+            api_token.as_deref(),
+            Duration::from_millis(3000),
+        );
+        app.request_restart();
+        // Watchdog fallback in case the platform event loop delays RunEvent::Exit.
+        std::thread::sleep(Duration::from_millis(1500));
+        tauri::process::restart(&app.env());
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    #[test]
+    fn test_stop_sidecar_clears_guard_and_verifies_port_free() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind ephemeral port");
+        let port = listener.local_addr().unwrap().port();
+        assert!(port_is_listening(port));
+        drop(listener);
+
+        let sidecar: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(None));
+        let guard = Arc::new(Mutex::new(true));
+        let freed =
+            stop_sidecar_and_wait_port(&sidecar, &guard, port, None, Duration::from_millis(500));
+        assert!(freed);
+        assert!(!*guard.lock().unwrap());
     }
 }

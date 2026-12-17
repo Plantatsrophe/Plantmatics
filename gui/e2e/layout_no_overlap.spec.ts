@@ -122,10 +122,12 @@ test.describe("Phase 2 Responsive Layout & Zero-Overlap Form Gate", () => {
         expect(wsOverlaps, `${vp.name} workspace ${navId} had overlapping controls`).toEqual([]);
       }
 
-      // Settings modal tabs (Project, Connections, Compute + Advanced, Curator)
+      await expect(page.getByTestId("toggle-fullscreen-btn")).toBeVisible();
+
+      // Settings modal tabs (Project, Connections, Curator, Compute + Advanced, Updates)
       await page.getByTestId("open-settings-btn").click();
       await expect(page.getByTestId("settings-modal")).toBeVisible();
-      for (const tabId of ["project", "connections", "curator", "compute"]) {
+      for (const tabId of ["project", "connections", "curator", "compute", "updates"]) {
         await page.getByTestId(`settings-tab-${tabId}`).click();
         await page.waitForTimeout(80);
         if (tabId === "compute") {

@@ -15,7 +15,7 @@ import { applyScopeToSession, applyStudyToSession, type StudySummary, useSession
 import { useStudyCrud } from "./hooks/useStudyCrud";
 import { usePipelineRunner, useStudioHotkeys, useStudioUndoAndProjects } from "./hooks/useStudioState";
 import { applyLocalVoucherMutation, buildStudioPaletteCommands } from "./utils/commands";
-import { syncTauriActiveWorkGuard } from "./utils/nativeFiles";
+import { getDesktopWindowState, syncTauriActiveWorkGuard, toggleDesktopFullscreen } from "./utils/nativeFiles";
 import type { StudyScopePayload } from "./utils/projectScope";
 import type { BauplanProfile, CommunityPlugin, EcologySessionResponse, GenomicsSessionResponse, GoalRecipe, HarvestSessionSummary, MorphSessionResponse, SandboxVoucher, SettingsTabId, TutorialCohort, TutorialSummary, TypeModalRequest, WorkspaceId } from "./types/plantmatics";
 import type { CaptionMethodsBundle } from "./types/synthesis";
@@ -45,6 +45,7 @@ export function App() {
   const [sessionErrors, setSessionErrors] = useState<StructuredErrorInfo[]>([]);
   const [bugPrefillError, setBugPrefillError] = useState<StructuredErrorInfo | null>(null);
   const [backendHealthy, setBackendHealthy] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [harvesterSession, setHarvesterSession] = useState<HarvestSessionSummary | null>(null);
   const [morphSession, setMorphSession] = useState<MorphSessionResponse | null>(null);
   const [ecologySession, setEcologySession] = useState<EcologySessionResponse | null>(null);
@@ -107,6 +108,14 @@ export function App() {
     const busyWork = runner.pipelineProgress.active || install.downloads.some((d) => d.status === "downloading" || d.status === "verifying");
     syncTauriActiveWorkGuard(busyWork);
   }, [runner.pipelineProgress.active, install.downloads]);
+  const handleToggleFullscreen = useCallback(() => { void toggleDesktopFullscreen().then(setIsFullscreen); }, []);
+  useEffect(() => {
+    const syncFs = () => void getDesktopWindowState().then((s) => setIsFullscreen(s.is_fullscreen));
+    syncFs();
+    document.addEventListener("fullscreenchange", syncFs);
+    window.addEventListener("resize", syncFs);
+    return () => { document.removeEventListener("fullscreenchange", syncFs); window.removeEventListener("resize", syncFs); };
+  }, []);
   const handleUndoLast = useCallback(() => popUndo(setVouchers, curator.curatorName, curator.curatorOrcid), [popUndo, curator.curatorName, curator.curatorOrcid]);
 
   useStudioHotkeys({
@@ -114,6 +123,7 @@ export function App() {
     onToggleSidebar: useCallback(() => setSession((p) => ({ ...p, sidebarCollapsed: !p.sidebarCollapsed })), [setSession]),
     onUndo: useCallback(() => void handleUndoLast(), [handleUndoLast]),
     onToggleShortcuts: useCallback(() => setModals((m) => ({ ...m, shortcuts: !m.shortcuts })), []),
+    onToggleFullscreen: handleToggleFullscreen,
   });
 
   const clearModalitySessions = useCallback(() => {
@@ -328,7 +338,7 @@ export function App() {
           pipelineProgress={runner.pipelineProgress} onSelectStudy={handleSelectStudy} onOpenNewStudy={() => setModals((m) => ({ ...m, newStudy: true }))}
           onImportRocrate={async (f) => { const st = await studyCrud.importRocrateFile(f); if (st) setWorkspace("specimen_bench_3col"); }}
           onOpenPalette={() => setModals((m) => ({ ...m, palette: true }))}
-          onOpenDownloads={() => setModals((m) => ({ ...m, downloads: true }))} onOpenSettings={() => openSettingsAt("appearance")} onOpenComputeSettings={() => openSettingsAt("compute")} onOpenUpdates={() => openSettingsAt("updates")}
+          onOpenDownloads={() => setModals((m) => ({ ...m, downloads: true }))} onOpenSettings={() => openSettingsAt("appearance")} onOpenComputeSettings={() => openSettingsAt("compute")} onOpenUpdates={() => openSettingsAt("updates")} isFullscreen={isFullscreen} onToggleFullscreen={handleToggleFullscreen}
         />
 
         <CoachMarkOverlay

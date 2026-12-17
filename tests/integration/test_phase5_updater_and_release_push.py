@@ -160,6 +160,21 @@ class TestPhase5UpdaterAndReleasePush(unittest.TestCase):
                 self.assertEqual(st0["current_version"], PLANTMATICS_VERSION)
                 self.assertEqual(st0["channel"], "stable")
                 self.assertTrue(st0["auto_check"])
+                self.assertIn("native_release_url", st0)
+                self.assertFalse(st0["shell_outdated"])
+
+                # Shell version skew detection + shutdown-for-restart guard (409 without pending handoff)
+                os.environ["PLANTMATICS_SHELL_VERSION"] = "1.0.0"
+                os.environ["PLANTMATICS_PACKAGE_FORMAT"] = "deb_rpm"
+                try:
+                    st_skew = client.get("/api/v2/updates/status").json()
+                    self.assertEqual(st_skew["shell_version"], "1.0.0")
+                    self.assertEqual(st_skew["package_format"], "deb_rpm")
+                    self.assertTrue(st_skew["shell_outdated"])
+                finally:
+                    os.environ.pop("PLANTMATICS_SHELL_VERSION", None)
+                    os.environ.pop("PLANTMATICS_PACKAGE_FORMAT", None)
+                self.assertEqual(client.post("/api/v2/updates/shutdown-for-restart").status_code, 409)
 
                 # Update & persist preferences across restarts
                 pref_res = client.post(

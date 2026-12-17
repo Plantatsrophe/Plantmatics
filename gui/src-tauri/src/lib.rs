@@ -1,22 +1,27 @@
 mod embedded_runtime;
 mod native_updater;
+mod window_controls;
 
 use embedded_runtime::{
     apply_runtime_env, find_frontend_override_dir, prepare_bundled_archives,
     resolve_or_apply_app_override, runtime_python_path,
 };
 use native_updater::{
-    check_and_install_native_update, get_native_update_progress, has_valid_updater_pubkey,
-    stop_sidecar, NativeUpdateProgress,
+    check_and_install_native_update, detect_package_format, get_native_update_progress,
+    has_valid_updater_pubkey, port_is_listening, schedule_clean_restart, stop_sidecar,
+    NativeUpdateProgress,
 };
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager, State};
+use window_controls::{
+    configure_adaptive_window, get_window_state, set_window_theme, toggle_window_fullscreen,
+    toggle_window_maximize,
+};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -27,6 +32,8 @@ pub struct BackendConfig {
     pub mode: String,
     pub api_token: Option<String>,
     pub app_flavor: String,
+    pub shell_version: String,
+    pub package_format: String,
     pub embedded_runtime: bool,
     pub frontend_override_active: bool,
     pub native_updater_configured: bool,
@@ -35,6 +42,7 @@ pub struct BackendConfig {
 }
 
 pub(crate) struct BackendState {
+    pub(crate) port: u16,
     pub(crate) config: Mutex<BackendConfig>,
     pub(crate) sidecar: Arc<Mutex<Option<Child>>>,
     pub(crate) active_work_guard: Arc<Mutex<bool>>,
@@ -54,54 +62,6 @@ fn get_backend_config(state: State<'_, BackendState>) -> BackendConfig {
 }
 
 #[tauri::command]
-fn set_window_theme(window: tauri::WebviewWindow, theme: String) -> Result<(), String> {
-    let target = if theme == "light-archival" {
-        Some(tauri::Theme::Light)
-    } else {
-        Some(tauri::Theme::Dark)
-    };
-    window.set_theme(target).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn toggle_window_fullscreen(window: tauri::WebviewWindow) -> Result<bool, String> {
-    let next = !window.is_fullscreen().unwrap_or(false);
-    window.set_fullscreen(next).map_err(|e| e.to_string())?;
-    Ok(next)
-}
-
-fn configure_adaptive_window(app: &tauri::App) {
-    let Some(win) = app.get_webview_window("main") else {
-        return;
-    };
-    let _ = win.set_resizable(true);
-    let _ = win.set_maximizable(true);
-    let _ = win.set_min_size(Some(tauri::LogicalSize::new(560.0, 460.0)));
-    let _ = win.set_max_size::<tauri::LogicalSize<f64>>(None);
-
-    let monitor = win
-        .current_monitor()
-        .ok()
-        .flatten()
-        .or_else(|| win.primary_monitor().ok().flatten());
-    if let Some(mon) = monitor {
-        let scale = mon.scale_factor().max(1.0);
-        let work = mon.work_area();
-        let max_w = (work.size.width as f64 / scale - 24.0).max(560.0);
-        let max_h = (work.size.height as f64 / scale - 48.0).max(460.0);
-        if let Ok(cur) = win.inner_size() {
-            let cur_w = cur.width as f64 / scale;
-            let cur_h = cur.height as f64 / scale;
-            if cur_w > max_w || cur_h > max_h {
-                let target_w = cur_w.min(max_w).max(560.0);
-                let target_h = cur_h.min(max_h).max(460.0);
-                let _ = win.set_size(tauri::LogicalSize::new(target_w, target_h));
-            }
-        }
-    }
-}
-
-#[tauri::command]
 fn set_remote_ssh_backend(
     state: State<'_, BackendState>,
     base_url: String,
@@ -116,6 +76,8 @@ fn set_remote_ssh_backend(
         mode: "remote_ssh_hpc".to_string(),
         api_token,
         app_flavor: guard.app_flavor.clone(),
+        shell_version: guard.shell_version.clone(),
+        package_format: guard.package_format.clone(),
         embedded_runtime: guard.embedded_runtime,
         frontend_override_active: guard.frontend_override_active,
         native_updater_configured: guard.native_updater_configured,
@@ -127,9 +89,16 @@ fn set_remote_ssh_backend(
 }
 
 #[tauri::command]
-fn restart_application(app: tauri::AppHandle, state: State<'_, BackendState>) {
-    stop_sidecar(&state.sidecar);
-    app.restart();
+fn restart_application(app: tauri::AppHandle, state: State<'_, BackendState>) -> Result<(), String> {
+    let token = state.config.lock().ok().and_then(|g| g.api_token.clone());
+    schedule_clean_restart(
+        app,
+        Arc::clone(&state.sidecar),
+        Arc::clone(&state.active_work_guard),
+        state.port,
+        token,
+    );
+    Ok(())
 }
 
 fn find_dev_workspace_root() -> Option<PathBuf> {
@@ -210,10 +179,7 @@ fn resolve_fallback_python_and_main() -> (String, String) {
     )
 }
 
-fn port_is_listening(port: u16) -> bool {
-    TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(120)).is_ok()
-}
-
+#[allow(clippy::too_many_arguments)]
 fn try_spawn_local_backend(
     port: u16,
     py_exe: &str,
@@ -222,6 +188,8 @@ fn try_spawn_local_backend(
     res_dir: Option<&Path>,
     offline_dir: Option<&Path>,
     app_flavor: &str,
+    shell_version: &str,
+    package_format: &str,
     app_data_dir: Option<&Path>,
     frontend_override_dir: Option<&Path>,
 ) -> Result<Option<Child>, String> {
@@ -251,6 +219,8 @@ fn try_spawn_local_backend(
         }
     }
     cmd.env("PLANTMATICS_APP_FLAVOR", app_flavor);
+    cmd.env("PLANTMATICS_SHELL_VERSION", shell_version);
+    cmd.env("PLANTMATICS_PACKAGE_FORMAT", package_format);
     if let Some(off) = offline_dir {
         cmd.env("PLANTMATICS_OFFLINE_BUNDLE_DIR", off);
     }
@@ -286,6 +256,7 @@ pub fn run() {
             let res_dir = app.path().resource_dir().ok();
             let data_dir = app.path().app_data_dir().ok();
             let app_version = app.package_info().version.to_string();
+            let pkg_format = detect_package_format().to_string();
             let (fallback_py, fallback_main, fallback_offline, direct_embedded) =
                 resolve_embedded_paths(res_dir.as_deref());
             let has_bundled_rt = res_dir
@@ -299,6 +270,8 @@ pub fn run() {
                 mode: "local_desktop".to_string(),
                 api_token: std::env::var("PLANTMATICS_API_TOKEN").ok(),
                 app_flavor: flavor.clone(),
+                shell_version: app_version.clone(),
+                package_format: pkg_format.clone(),
                 embedded_runtime: direct_embedded || has_bundled_rt,
                 frontend_override_active: false,
                 native_updater_configured: native_updater_ok,
@@ -310,6 +283,7 @@ pub fn run() {
                 startup_error: None,
             };
             app.manage(BackendState {
+                port,
                 config: Mutex::new(initial),
                 sidecar: Arc::clone(&sidecar_slot),
                 active_work_guard: Arc::new(Mutex::new(false)),
@@ -393,6 +367,8 @@ pub fn run() {
                         res_dir.as_deref(),
                         fallback_offline.as_deref(),
                         &flavor,
+                        &app_version,
+                        &pkg_format,
                         data_dir.as_deref(),
                         eff_fe_override.as_deref(),
                     ) {
@@ -434,7 +410,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_backend_config,
             set_window_theme,
+            get_window_state,
             toggle_window_fullscreen,
+            toggle_window_maximize,
             set_remote_ssh_backend,
             set_active_work_guard,
             restart_application,
@@ -454,11 +432,7 @@ pub fn run() {
             }
             tauri::WindowEvent::Destroyed => {
                 if let Some(state) = window.try_state::<BackendState>() {
-                    if let Ok(mut guard) = state.sidecar.lock() {
-                        if let Some(mut proc_h) = guard.take() {
-                            let _ = proc_h.kill();
-                        }
-                    }
+                    stop_sidecar(&state.sidecar);
                 }
             }
             _ => {}
