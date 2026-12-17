@@ -61,14 +61,21 @@ test.describe("Plantmatics Dynamic World Map, GIS Exports, Live ONNX Vision, and
     await page.getByTestId("ecology-render-raster-btn").click();
     await expect(page.getByTestId("ecology-raster-legend")).toBeVisible({ timeout: 15_000 });
 
-    // 4. Specimen Bench Drop & Run Live ONNX Vision preview on authentic Packera holotype scan
+    // 4. Specimen Bench Drop & Run Live ONNX Vision preview (strict 428 gate when models absent in CI)
+    const visionStatus = await page.request.get("/api/v2/vision/models-status").then((r) => r.json()).catch(() => ({ ready_count: 0 }));
+    const hasCoreOnnx = Number(visionStatus?.ready_count || 0) >= 2;
     await page.getByTestId("nav-specimen_bench_3col").click();
     await expect(page.getByTestId("drop-vision-preview-zone")).toBeVisible();
     await page.getByTestId("drop-vision-file-input").setInputFiles("public/tutorial_assets/packera_01_NY00232445.webp");
-    await expect(page.getByTestId("drop-vision-summary")).toBeVisible({ timeout: 45_000 });
-    await expect(page.getByTestId("vision-preview-overlay-svg")).toBeVisible();
-    await page.getByTestId("drop-vision-clear-btn").click();
-    await expect(page.getByTestId("drop-vision-summary")).toHaveCount(0);
+    if (hasCoreOnnx) {
+      await expect(page.getByTestId("drop-vision-summary")).toBeVisible({ timeout: 45_000 });
+      await expect(page.getByTestId("vision-preview-overlay-svg")).toBeVisible();
+      await page.getByTestId("drop-vision-clear-btn").click();
+      await expect(page.getByTestId("drop-vision-summary")).toHaveCount(0);
+    } else {
+      await expect(page.getByTestId("drop-vision-error")).toContainText("PM-VISION-MODELS-REQUIRED", { timeout: 10_000 });
+      await expect(page.getByTestId("vision-preview-overlay-svg")).toHaveCount(0);
+    }
 
     // 5. Settings -> Compute Optional GPU Acceleration Card
     await page.getByTestId("open-settings-btn").click();

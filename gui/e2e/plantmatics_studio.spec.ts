@@ -49,10 +49,12 @@ test.describe.serial("Plantmatics App-Store Studio E2E", () => {
     await expect(page.getByTestId("downloads-open-wizard-btn")).toBeVisible();
 
     const startDlBtn = page.getByTestId("download-start-lm3_unetpp_v9");
-    if (await startDlBtn.count()) {
+    const installedDl = page.getByTestId("download-installed-lm3_unetpp_v9");
+    await expect(startDlBtn.or(installedDl)).toBeVisible({ timeout: 10_000 });
+    if (await startDlBtn.isVisible()) {
       await startDlBtn.click();
     }
-    await expect(page.getByTestId("download-installed-lm3_unetpp_v9")).toBeVisible({ timeout: 10_000 });
+    await expect(installedDl).toBeVisible({ timeout: 10_000 });
     await page.getByTestId("close-downloads-btn").click();
 
     await page.getByTestId("nav-composer").click();

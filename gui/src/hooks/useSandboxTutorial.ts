@@ -60,10 +60,17 @@ export function useSandboxTutorial(args: UseSandboxTutorialArgs) {
         args.clearModalitySessions();
         const res = await apiClient.launchTutorial(tutorialId);
         await hydrateFromLaunch(res);
-        args.showToast(
-          `Launched live Sandbox Mini-Run "${res.tutorial.title}" with ${res.vouchers.length} real herbarium scans (zero pre-baked results).`,
-          "success",
-        );
+        if (res.vision_models_ready === false) {
+          args.showToast(
+            `Launched Sandbox Mini-Run "${res.tutorial.title}" (${res.vouchers.length} real scans). Install LeafMachine3 ONNX models in Model Installer before running Step 02 Vision.`,
+            "info",
+          );
+        } else {
+          args.showToast(
+            `Launched live Sandbox Mini-Run "${res.tutorial.title}" with ${res.vouchers.length} real herbarium scans (zero pre-baked results).`,
+            "success",
+          );
+        }
       } catch (err) {
         handleLaunchError(err, "launch");
       }

@@ -282,6 +282,8 @@ def launch_or_reset_sandbox_study(
         reset_study_scoped_app_sessions(app_state)
 
     staged_files = discover_study_modality_files(study_dir)
+    models_list = list(vision_status.get("models") or [])
+    all_core_ready = not any(str(m.get("role") or "") in REQUIRED_LM3_ROLES and not bool(m.get("ready")) for m in models_list)
     return {
         "tutorial": {**tut, "vouchers": hydrated["vouchers"]},
         "study": hydrated["study"],
@@ -290,6 +292,7 @@ def launch_or_reset_sandbox_study(
         "is_sandbox": True,
         "has_completed_run": False,
         "vision_models": vision_status,
+        "vision_models_ready": all_core_ready,
         "staged_modality_files": staged_files,
     }
 
@@ -315,7 +318,7 @@ def sync_launched_study_sessions(request: Any, target_genus: str) -> Dict[str, A
     return bound
 
 
-def execute_sandbox_launch_for_request(tutorial_id: str, request: Any, *, reset: bool) -> Dict[str, Any]:
+def execute_sandbox_launch_for_request(tutorial_id: str, request: Any, *, reset: bool, require_models: bool = False) -> Dict[str, Any]:
     """FastAPI helper that launches/resets a Sandbox Tutorial study and binds modality sessions."""
     ws_root = Path(request.app.state.workspace_root)
     env_st = str(os.environ.get("PLANTMATICS_STUDIES_DIR", "")).strip()
@@ -325,7 +328,7 @@ def execute_sandbox_launch_for_request(tutorial_id: str, request: Any, *, reset:
         studies_root=studies_root,
         workspace_root=PROJECT_ROOT,
         reset=reset,
-        require_models=True,
+        require_models=require_models,
         app_state=request.app.state,
     )
     genus = str((res.get("study") or {}).get("target_genus") or "")

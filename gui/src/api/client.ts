@@ -103,11 +103,11 @@ export class PlantmaticsApiClient {
     return this.req(`/api/v2/tutorials/${encodeURIComponent(id)}`);
   }
 
-  launchTutorial(id: string): Promise<{ study: Record<string, unknown>; tutorial: TutorialCohort; vouchers: Array<Record<string, unknown>>; has_completed_run: boolean }> {
+  launchTutorial(id: string): Promise<{ study: Record<string, unknown>; tutorial: TutorialCohort; vouchers: Array<Record<string, unknown>>; has_completed_run: boolean; vision_models_ready?: boolean }> {
     return this.req(`/api/v2/tutorials/${encodeURIComponent(id)}/launch`, { method: "POST", body: "{}" });
   }
 
-  resetTutorial(id: string): Promise<{ study: Record<string, unknown>; tutorial: TutorialCohort; vouchers: Array<Record<string, unknown>>; has_completed_run: boolean }> {
+  resetTutorial(id: string): Promise<{ study: Record<string, unknown>; tutorial: TutorialCohort; vouchers: Array<Record<string, unknown>>; has_completed_run: boolean; vision_models_ready?: boolean }> {
     return this.req(`/api/v2/tutorials/${encodeURIComponent(id)}/reset`, { method: "POST", body: "{}" });
   }
 
