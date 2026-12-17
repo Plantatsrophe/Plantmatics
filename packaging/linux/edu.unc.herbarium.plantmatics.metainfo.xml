@@ -29,6 +29,11 @@
   </categories>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.2.2" date="2026-12-16">
+      <description>
+        <p>Auto-restart &amp; portrait full-screen fix release: declare Tauri v2 AppManifest and loopback remote ACL permissions so restart_application, toggle_window_fullscreen, and native updater IPC work from hot-swapped override_app origins; make Restart &amp; Install Update a reliable one-click restart with active-work-guard clearing, sidecar port-release wait, and orphan-backend shutdown handoff; add Desktop Shell version-skew detection with one-click package link; lower default window size to 1024x740 (min 480x400) with per-monitor fullscreen targeting and a top-bar Full Screen button for 1080x1920 portrait displays.</p>
+      </description>
+    </release>
     <release version="1.2.1" date="2026-12-16">
       <description>
         <p>Desktop hotfix release: fix tutorial and voucher image loading in hot-swapped override_app and native Tauri bundles, skip un-installable AppImage downloads on Linux .deb/.rpm installs with instant tarball fallback and live native progress feedback, harden portrait monitor full-screen and dynamic resizing (560x460 min, work-area clamping, F11 toggle), and fix single-line top-bar search layout.</p>
