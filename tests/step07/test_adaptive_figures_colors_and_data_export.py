@@ -143,76 +143,55 @@ class TestAdaptiveFiguresColorsAndDataExport(unittest.TestCase):
 
     def test_fastapi_synthesis_and_figure_routes_and_pdf_guardrail(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            prev_fast = os.environ.get("PLANTMATICS_FAST_GUI_RENDER")
-            os.environ["PLANTMATICS_FAST_GUI_RENDER"] = "1"
-            try:
-                app = create_plantmatics_app(workspace_root=Path(td), db_path=Path(td) / "test.sqlite")
-                client = TestClient(app)
+            app = create_plantmatics_app(workspace_root=Path(td), db_path=Path(td) / "test.sqlite")
+            client = TestClient(app)
 
-                r_man = client.get("/api/v2/synthesis/manifest?scenario_id=morph_only_eucalyptus_au")
-                self.assertEqual(r_man.status_code, 200)
-                j_man = r_man.json()
-                self.assertEqual(j_man["manifest"]["target_genus"], "Eucalyptus")
-                self.assertEqual(j_man["manifest"]["map_projection"]["crs_epsg"], 3577)
+            r_man = client.get("/api/v2/synthesis/manifest?target_genus=Eucalyptus&bauplan_id=woody_simple_branch")
+            self.assertEqual(r_man.status_code, 200)
+            j_man = r_man.json()
+            self.assertEqual(j_man["manifest"]["target_genus"], "Eucalyptus")
+            self.assertFalse(j_man["available"])
 
-                r_ev = client.post(
-                    "/api/v2/synthesis/evaluate",
-                    json={"scenario_id": "sanger_soil_begonia_borneo", "target_genus": "Begonia"},
-                )
-                self.assertEqual(r_ev.status_code, 200)
-                j_ev = r_ev.json()
-                self.assertEqual(j_ev["entities"][0]["recommended_rank"], "Candidate_New_Species_Pending_Nuclear_Data")
+            # Without empirical triage flags or Step 07 CSVs, backend MUST NOT fabricate a fake _NOV_01 card
+            r_ev_empty = client.post("/api/v2/synthesis/evaluate", json={"target_genus": "Begonia", "vouchers": []})
+            self.assertEqual(r_ev_empty.status_code, 200)
+            self.assertEqual(r_ev_empty.json()["entities"], [])
+            self.assertEqual(r_ev_empty.json()["diagnostic_characters"], [])
 
-                r_plan = client.post(
-                    "/api/v2/figures/plan",
-                    json={
-                        "manifest": j_ev["manifest"],
-                        "journal_preset": "journal_double_175mm",
-                        "palette_id": "okabe_ito",
-                        "taxon_color_overrides": {"Begonia kinabaluensis": "#CC2288"},
-                        "taxa": ["Begonia kinabaluensis", "Begonia burbidgei"],
-                    },
-                )
-                self.assertEqual(r_plan.status_code, 200)
-                plan_j = r_plan.json()
-                self.assertEqual(plan_j["figure_plan"]["taxon_palette"]["Begonia kinabaluensis"], "#CC2288")
+            # With empirically measured + pipeline-flagged vouchers, synthesis computes real ANOVA rankings & entity card
+            emp_vouchers = [
+                {"catalogNumber": "BG01", "species_standardized": "Begonia kinabaluensis", "decimalLatitude": 6.01, "decimalLongitude": 116.54, "blade_length_mm": 64.0, "aspect_ratio": 1.4, "PC1": -1.2, "PC2": 0.4, "triage_status": "Confirmed_Species"},
+                {"catalogNumber": "BG02", "species_standardized": "Begonia kinabaluensis", "decimalLatitude": 6.05, "decimalLongitude": 116.58, "blade_length_mm": 66.5, "aspect_ratio": 1.45, "PC1": -1.0, "PC2": 0.5, "triage_status": "Confirmed_Species"},
+                {"catalogNumber": "BG03", "species_standardized": "Begonia burbidgei", "decimalLatitude": 5.42, "decimalLongitude": 117.11, "blade_length_mm": 112.0, "aspect_ratio": 2.35, "PC1": 1.3, "PC2": -0.6, "triage_status": "Putative_Novel_Species"},
+                {"catalogNumber": "BG04", "species_standardized": "Begonia burbidgei", "decimalLatitude": 5.45, "decimalLongitude": 117.15, "blade_length_mm": 118.0, "aspect_ratio": 2.45, "PC1": 1.5, "PC2": -0.5, "triage_status": "Putative_Novel_Species"},
+            ]
+            r_ev = client.post("/api/v2/synthesis/evaluate", json={"target_genus": "Begonia", "bauplan_id": "herb_rosette_cauline", "vouchers": emp_vouchers})
+            self.assertEqual(r_ev.status_code, 200, r_ev.text)
+            j_ev = r_ev.json()
+            self.assertTrue(j_ev["available"])
+            self.assertEqual(len(j_ev["entities"]), 1)
+            self.assertEqual(j_ev["entities"][0]["recommended_rank"], "Empirical_Candidate_Lineage")
+            self.assertGreaterEqual(len(j_ev["diagnostic_characters"]), 2)
 
-                # Enforce strict zero-PDF rejection
-                r_pdf = client.post(
-                    "/api/v2/figures/render-adaptive",
-                    json={"manifest": j_ev["manifest"], "figure_plan": plan_j["figure_plan"], "format": "pdf", "output_dir": td},
-                )
-                self.assertEqual(r_pdf.status_code, 422)
+            r_plan = client.post("/api/v2/figures/plan", json={"manifest": j_ev["manifest"], "journal_preset": "journal_double_175mm", "palette_id": "okabe_ito", "taxon_color_overrides": {"Begonia kinabaluensis": "#CC2288"}, "taxa": ["Begonia kinabaluensis", "Begonia burbidgei"], "vouchers": emp_vouchers})
+            self.assertEqual(r_plan.status_code, 200)
+            plan_j = r_plan.json()
+            self.assertEqual(plan_j["figure_plan"]["taxon_palette"]["Begonia kinabaluensis"], "#CC2288")
 
-                # Verify on-demand PNG, SVG, and 300-DPI TIFF exports
-                for fmt in ("png", "svg", "tiff"):
-                    r_exp = client.post(
-                        "/api/v2/figures/render-adaptive",
-                        json={"manifest": j_ev["manifest"], "figure_plan": plan_j["figure_plan"], "format": fmt, "output_dir": td},
-                    )
-                    self.assertEqual(r_exp.status_code, 200, r_exp.text)
-                    out_p = Path(r_exp.json()["output_path"])
-                    self.assertTrue(out_p.is_file() and out_p.stat().st_size > 100)
-                    self.assertEqual(out_p.suffix, f".{fmt}")
+            # Enforce strict zero-PDF rejection and refusal to render placeholder circles on < 3 vouchers
+            self.assertEqual(client.post("/api/v2/figures/render-adaptive", json={"manifest": j_ev["manifest"], "figure_plan": plan_j["figure_plan"], "format": "pdf", "output_dir": td}).status_code, 422)
+            self.assertEqual(client.post("/api/v2/figures/render-adaptive", json={"manifest": j_ev["manifest"], "figure_plan": plan_j["figure_plan"], "format": "png", "output_dir": td, "vouchers": []}).status_code, 422)
 
-                # Verify Tidy Plot Data (.zip) export
-                r_zip = client.post(
-                    "/api/v2/figures/export-data",
-                    json={
-                        "output_dir": td,
-                        "manifest": j_ev["manifest"],
-                        "figure_plan": plan_j["figure_plan"],
-                        "entities": j_ev["entities"],
-                        "diagnostic_characters": j_ev["diagnostic_characters"],
-                    },
-                )
-                self.assertEqual(r_zip.status_code, 200)
-                self.assertTrue(Path(r_zip.json()["bundle_path"]).is_file())
-            finally:
-                if prev_fast is None:
-                    os.environ.pop("PLANTMATICS_FAST_GUI_RENDER", None)
-                else:
-                    os.environ["PLANTMATICS_FAST_GUI_RENDER"] = prev_fast
+            if rscript_available() and figures_enabled():
+                r_exp = client.post("/api/v2/figures/render-adaptive", json={"manifest": j_ev["manifest"], "figure_plan": plan_j["figure_plan"], "format": "png", "output_dir": td, "vouchers": emp_vouchers, "entities": j_ev["entities"], "diagnostic_characters": j_ev["diagnostic_characters"]})
+                self.assertEqual(r_exp.status_code, 200, r_exp.text)
+                self.assertEqual(r_exp.json()["rendered_via"], "r_ggplot2_patchwork_300dpi")
+                out_p = Path(r_exp.json()["output_path"])
+                self.assertTrue(out_p.is_file() and out_p.stat().st_size > 1000)
+
+            r_zip = client.post("/api/v2/figures/export-data", json={"output_dir": td, "manifest": j_ev["manifest"], "figure_plan": plan_j["figure_plan"], "vouchers": emp_vouchers, "entities": j_ev["entities"], "diagnostic_characters": j_ev["diagnostic_characters"]})
+            self.assertEqual(r_zip.status_code, 200)
+            self.assertTrue(Path(r_zip.json()["bundle_path"]).is_file())
 
     @unittest.skipUnless(rscript_available() and figures_enabled(), "Rscript unavailable or --skip-figures active")
     def test_r_adaptive_plate_router_png_svg_tiff(self) -> None:

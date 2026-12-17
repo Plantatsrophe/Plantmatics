@@ -9,13 +9,14 @@ import json
 import math
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 import zipfile
 
 import numpy as np
 
 from plantmatics.core.config.bauplan_registry import resolve_bauplan_profile
 from plantmatics.gui_backend.pmplugin_hub_catalog import COMMUNITY_PMPLUGIN_HUB
+from plantmatics.gui_backend.sidecar_empirical_eval import evaluate_real_study_organ_crops
 
 _SIGNING_SALT = b"plantmatics.pmplugin.four_gate_v2"
 
@@ -43,36 +44,6 @@ def _icc_agreement(a: np.ndarray, b: np.ndarray) -> float:
     if denom <= 1e-12:
         return 0.0
     return float(np.clip((ms_between - ms_within) / denom, -1.0, 1.0))
-
-
-def generate_sidecar_benchmark_samples(*, noisy: bool = False, seed: int = 2027) -> List[Dict[str, Any]]:
-    """Generate deterministic calibrated or noisy synthetic organ sidecar validation samples."""
-    rng = np.random.default_rng(seed + (99 if noisy else 0))
-    taxa = ("Species_A", "Species_B", "Species_C")
-    samples: List[Dict[str, Any]] = []
-    for i in range(24):
-        tx = taxa[i % 3]
-        base = 2.5 + (i % 3) * 2.2 + float(rng.normal(0.0, 0.35))
-        if not noisy:
-            p1 = base + float(rng.normal(0.0, 0.09))
-            p2 = base + float(rng.normal(0.0, 0.08))
-            ps = p1 * (1.0 + float(rng.normal(0.0, 0.012)))
-            iou = float(np.clip(0.90 + rng.normal(0.0, 0.03), 0.78, 0.98))
-        else:
-            p1 = float(rng.uniform(0.5, 9.5))
-            p2 = float(rng.uniform(0.5, 9.5))
-            ps = p1 * float(rng.uniform(0.65, 1.45))
-            iou = float(np.clip(0.42 + rng.normal(0.0, 0.14), 0.12, 0.72))
-        samples.append({
-            "sample_id": f"ORG_{i + 1:03d}",
-            "taxon": tx,
-            "ground_truth": round(base, 4),
-            "pred_pass1": round(p1, 4),
-            "pred_pass2": round(p2, 4),
-            "pred_scaled": round(ps, 4),
-            "iou": round(iou, 4),
-        })
-    return samples
 
 
 def evaluate_sidecar_four_gate_audit(

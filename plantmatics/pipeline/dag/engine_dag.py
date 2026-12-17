@@ -85,8 +85,7 @@ class CrossPlatformDAGEngine:
         self,
         workspace_root: Path = PROJECT_ROOT,
         *,
-        run_id: Optional[str] = None,
-        db_path: Optional[Path] = None,
+        run_id: Optional[str] = None, db_path: Optional[Path] = None, study_dir: Optional[Path] = None,
         modalities: Optional[Sequence[str]] = None,
         start_step: int = 1,
         skip_harvest: bool = False,
@@ -133,9 +132,11 @@ class CrossPlatformDAGEngine:
         warm_r_sock: str = "",
     ) -> None:
         self.workspace_root = Path(workspace_root).resolve()
+        self.study_dir = Path(study_dir).resolve() if study_dir else self.workspace_root
+        self.data_root = self.study_dir / "data"
         raw_rid = str(run_id or os.environ.get("RUN_ID") or generate_default_run_id()).strip()
-        self.run_id = resolve_canonical_run_id(explicit_run_id=raw_rid, workspace_root=self.workspace_root)
-        self.run_dir = self.workspace_root / "runs" / self.run_id
+        self.run_id = resolve_canonical_run_id(explicit_run_id=raw_rid, workspace_root=self.study_dir)
+        self.run_dir = self.study_dir / "runs" / self.run_id
         self.demo = bool(demo or os.environ.get("PLANTMATICS_DEMO_MODE") == "1")
         if db_path is not None:
             self.db_path = Path(db_path).resolve()
@@ -216,9 +217,10 @@ class CrossPlatformDAGEngine:
         py_path = env.get("PYTHONPATH", "")
         ws_str = str(self.workspace_root)
         env["PYTHONPATH"] = f"{ws_str}{os.pathsep}{py_path}" if py_path else ws_str
-        env["RUN_ID"] = self.run_id
-        env["PLANTMATICS_RUN_DIR"] = str(self.run_dir)
-        env["PLANTMATICS_DB_PATH"] = str(self.db_path)
+        env["RUN_ID"], env["PLANTMATICS_RUN_DIR"], env["PLANTMATICS_DB_PATH"] = self.run_id, str(self.run_dir), str(self.db_path)
+        env["PLANTMATICS_STUDY_DIR"] = str(self.study_dir)
+        if self.focal_taxon:
+            env["PLANTMATICS_TARGET_GENUS"] = self.focal_taxon.split()[0]
         env["PLANTMATICS_MAX_WORKERS"] = w_eff
         env["PLANTMATICS_ACTIVE_MODALITIES"] = ",".join(self.plan.active_modalities)
         env["PLANTMATICS_SPLIT_ELIGIBLE"] = "1" if self.plan.formal_species_split_eligible else "0"

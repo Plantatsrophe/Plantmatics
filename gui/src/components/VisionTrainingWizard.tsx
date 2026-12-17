@@ -141,7 +141,8 @@ export function VisionTrainingWizard(props: VisionTrainingWizardProps) {
         institutionCode: activeVoucher?.institutionCode || "LOCAL",
         recordedBy: activeVoucher?.recordedBy || "Curator",
         recordNumber: activeVoucher?.recordNumber || String(100 + session.annotations.length),
-        pixels_per_mm: activeVoucher?.pixels_per_mm || 11.8,
+        pixels_per_mm: activeVoucher?.pixels_per_mm ?? null,
+        image_path: (activeVoucher as unknown as Record<string, unknown> | null)?.image_path || "",
         is_hard_negative: Boolean(hardNegKind),
         hard_negative_kind: hardNegKind || null,
       };
@@ -344,7 +345,7 @@ export function VisionTrainingWizard(props: VisionTrainingWizardProps) {
             </div>
             <div style={{ display: "flex", gap: 8 }}>
               <button type="button" className="btn" data-testid="vtrain-seed-starter-btn" disabled={busy} onClick={() => void handleSeedStarter()}>
-                <Sparkles size={13} /> Load Starter Batch (16 Multi-Herbarium Sheets)
+                <Sparkles size={13} /> Seed from Active Study Step 02 Detections
               </button>
               <button type="button" className="btn btn-primary" data-testid="vtrain-goto-train-btn" disabled={!session.label_balance.ready_to_train} onClick={() => setStep(3)}>
                 Proceed to Training

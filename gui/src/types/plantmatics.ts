@@ -33,6 +33,7 @@ export interface DownloadAsset {
   status: "available" | "downloading" | "verifying" | "paused" | "installed";
   sha256_verified: boolean;
   core_required?: boolean;
+  license?: string;
   enabled?: boolean;
   error_message?: string;
 }
@@ -342,16 +343,28 @@ export interface SandboxVoucher {
   datasetKey?: string;
   PC1: number;
   PC2: number;
-  blade_length_cm: number;
-  blade_width_cm: number;
-  lobe_depth_ratio: number;
-  vest_density: number;
-  capitula_count: number;
-  pixels_per_mm: number;
+  blade_length_cm: number | null;
+  blade_width_cm: number | null;
+  lobe_depth_ratio: number | null;
+  vest_density: number | null;
+  capitula_count: number | null;
+  pixels_per_mm: number | null;
+  is_calibrated_mm?: boolean;
   sheet_image_uri: string;
   thumb_image_uri?: string;
   micro_images: MicroOrganImage[];
-  organ_regions?: Array<{ id: string; label: string; zone: string; x: number; y: number; w: number; h: number; excluded?: boolean; source?: string }>;
+  organ_regions?: Array<{
+    id: string;
+    label: string;
+    zone: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    polygon_pct?: Array<[number, number]>;
+    excluded?: boolean;
+    source?: string;
+  }>;
   pills: EvidencePill[];
   pill_states: Record<string, string>;
 }
@@ -362,6 +375,7 @@ export interface CoachMarkStep {
   target: string;
   title: string;
   body: string;
+  requires_run_complete?: boolean;
 }
 
 export interface TutorialSummary {

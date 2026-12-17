@@ -103,20 +103,37 @@ class TestCredentialVaultAndHarvesterApi(unittest.TestCase):
             self.assertEqual(cp.status_code, 200)
             self.assertEqual(len(cp.json()["custom_portals"]), 1)
 
-            # Dry-run estimate & demo multi-portal harvest with 4-layer deduplication
-            est = client.post("/api/v2/harvester/estimate", json={"target_genus": "Eucalyptus", "geographic_scope": "oceania", "demo": True})
+            # Without an active study, /estimate?demo=True refuses synthetic spoofing with HTTP 422
+            est_empty = client.post("/api/v2/harvester/estimate", json={"target_genus": "Packera", "geographic_scope": "north_america", "demo": True})
+            self.assertEqual(est_empty.status_code, 422)
+
+            # Stage real multi-portal Packera DwC feed (with a cross-portal mirror record) into an active study
+            import json
+            st_dir = tmp_p / "studies" / "packera_harv_test"
+            (st_dir / "data").mkdir(parents=True, exist_ok=True)
+            real_feed_src = Path(__file__).resolve().parents[2] / "data" / "tutorial_raw_inputs" / "packera_flatrock" / "portal_harvest_raw.json"
+            feed_obj = json.loads(real_feed_src.read_text(encoding="utf-8"))
+            recs = list(feed_obj.get("records") or [])
+            if recs:
+                dup = dict(recs[0])
+                dup["portal"] = "symbiota"
+                recs.append(dup)
+            feed_obj["records"] = recs
+            (st_dir / "data" / "portal_harvest_raw.json").write_text(json.dumps(feed_obj), encoding="utf-8")
+            app.state.active_study = {"study_id": "packera_harv_test", "study_dir": str(st_dir), "db_path": str(db_p), "target_genus": "Packera"}
+
+            est = client.post("/api/v2/harvester/estimate", json={"target_genus": "Packera", "geographic_scope": "north_america", "demo": True})
             self.assertEqual(est.status_code, 200)
-            self.assertGreater(est.json()["estimated_total_records"], 500)
+            self.assertGreaterEqual(est.json()["estimated_total_records"], 15)
 
             run = client.post(
-                "/api/v2/harvester/run",
-                json={"target_genus": "Eucalyptus", "geographic_scope": "global", "portals": ["gbif", "avh_ala", "dissco", "naturalis", "symbiota", "specieslink"], "demo": True},
+                "/api/v2/harvester/sync-active-study",
+                json={"target_genus": "Packera", "geographic_scope": "north_america"},
             )
-            self.assertEqual(run.status_code, 200)
+            self.assertEqual(run.status_code, 200, run.text)
             rdata = run.json()
-            self.assertGreaterEqual(rdata["n_unique_vouchers"], 5)
-            self.assertGreaterEqual(rdata["dedup_stats"]["merged_by_pid"], 1)
-            self.assertIn("RB00612844", {r["catalogNumber"] for r in rdata["sample_records"]})
+            self.assertGreaterEqual(rdata["n_unique_vouchers"], 15)
+            self.assertGreaterEqual(rdata["dedup_stats"]["merged_by_catalog"] + rdata["dedup_stats"]["merged_by_pid"], 1)
 
             # Drop-in JSTOR bridge parser
             dr = client.post(

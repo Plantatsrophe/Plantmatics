@@ -150,33 +150,39 @@ class TestUniversalEcologyIntake(unittest.TestCase):
             self.assertEqual(len(cat["presets"]), 6)
             self.assertEqual(len(cat["scenario_presets"]), 3)
 
-            demo = client.post("/api/v2/ecology/demo-load", json={"target_genus": "Packera"})
-            self.assertEqual(demo.status_code, 200)
+            # Legacy synthetic /demo-load endpoint must be gone (404)
+            self.assertEqual(client.post("/api/v2/ecology/demo-load", json={"target_genus": "Packera"}).status_code, 404)
+
+            # Stage real clipped Eastern NA GeoTIFFs & Packera occurrences in an active study and sync
+            import shutil
+            st_dir = ws / "studies" / "packera_eco_test"
+            env_dst = st_dir / "data" / "environmental"
+            shutil.copytree(Path(__file__).resolve().parents[2] / "data" / "tutorial_raw_inputs" / "shared_env_eastern_na", env_dst)
+            occ_lines = ["catalogNumber,species_standardized,decimalLatitude,decimalLongitude,coordinateUncertaintyInMeters,eventDate"] + [
+                line for idx in range(10) for line in (
+                    f"NCU_E{idx+1:02d},Packera dubia,{34.6 + idx*0.12:.4f},{-80.7 - idx*0.11:.4f},250,2022-05-10",
+                    f"NCU_A{idx+1:02d},Packera anonyma,{35.4 + idx*0.14:.4f},{-81.9 - idx*0.12:.4f},300,2022-05-18",
+                )
+            ]
+            (env_dst / "study_occurrences.csv").write_text("\n".join(occ_lines) + "\n", encoding="utf-8")
+            app.state.active_study = {"study_id": "packera_eco_test", "study_dir": str(st_dir), "db_path": str(db_p), "target_genus": "Packera", "bauplan_id": "herb_rosette_cauline"}
+
+            demo = client.post("/api/v2/ecology/sync-active-study", json={"target_genus": "Packera"})
+            self.assertEqual(demo.status_code, 200, demo.text)
             body = demo.json()
-            self.assertEqual(body["profile"]["n_clean_georef"], 24)
-            self.assertEqual(body["profile"]["n_quarantined"], 2)
-            self.assertEqual(len(body["iucn_preview"]), 2)
+            self.assertGreaterEqual(body["profile"]["n_clean_georef"], 18)
+            self.assertGreaterEqual(len(body["iucn_preview"]), 2)
             self.assertTrue(Path(body["plan_path"]).is_file())
 
             # Enable CMIP6 SSP5-8.5 scenario via /hygiene -> unlocks climate_shift_paleo_proj!
-            hyg = client.post("/api/v2/ecology/hygiene", json={
-                "max_uncertainty_m": 5000.0,
-                "spatial_thin_km": 10.0,
-                "root_depth_override": "0-60cm",
-                "enabled_scenarios": ["chelsa_cmip6_ssp585_2070"],
-            })
+            hyg = client.post("/api/v2/ecology/hygiene", json={"max_uncertainty_m": 5000.0, "spatial_thin_km": 10.0, "root_depth_override": "0-60cm", "enabled_scenarios": ["chelsa_cmip6_ssp585_2070"]})
             self.assertEqual(hyg.status_code, 200)
             hbody = hyg.json()
             self.assertEqual(hbody["profile"]["root_depth_cm"], "0-60cm")
             self.assertIn("scenario_rasters", hbody["profile"]["capabilities"])
-            compat = {c["analysis_id"]: c for c in hbody["plan"]["compatibility"]}
-            self.assertTrue(compat["climate_shift_paleo_proj"]["applicable"])
+            self.assertTrue({c["analysis_id"]: c for c in hbody["plan"]["compatibility"]}["climate_shift_paleo_proj"]["applicable"])
 
-            # Save custom plan subset
-            pl = client.post("/api/v2/ecology/plan", json={
-                "preset_id": "custom",
-                "selected_analyses": ["iucn_eoo_aoo_metrics", "edaphic_substrate_contingency", "step07_ecology_export_plates"],
-            })
+            pl = client.post("/api/v2/ecology/plan", json={"preset_id": "custom", "selected_analyses": ["iucn_eoo_aoo_metrics", "edaphic_substrate_contingency", "step07_ecology_export_plates"]})
             self.assertEqual(pl.status_code, 200)
             self.assertEqual(pl.json()["plan"]["n_selected"], 3)
 

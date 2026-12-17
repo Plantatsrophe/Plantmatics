@@ -88,11 +88,20 @@ class TestPhase6I18nAndA11yHygiene(unittest.TestCase):
 
     def test_harvester_demo_preview_images_exist_on_disk(self) -> None:
         harv_src = (PROJECT_ROOT / "plantmatics" / "gui_backend" / "routes_harvester.py").read_text(encoding="utf-8")
-        refs = sorted(set(re.findall(r"/tutorial_assets/([A-Za-z0-9_.\-]+)", harv_src)))
-        self.assertGreaterEqual(len(refs), 3)
+        self.assertNotIn("_build_demo_global_harvest", harv_src)
         tut_dir = PROJECT_ROOT / "gui" / "public" / "tutorial_assets"
-        for fname in refs:
-            self.assertTrue((tut_dir / fname).is_file(), f"Missing harvester demo image {fname} in {tut_dir}")
+        self.assertEqual(list(tut_dir.glob("*_detail.webp")), [], "Blind static *_detail.webp crops must be removed")
+        manifest = json.loads((tut_dir / "tutorials_real_manifest.json").read_text(encoding="utf-8"))
+        total_refs = 0
+        for tid, items in manifest.items():
+            self.assertGreaterEqual(len(items), 15, f"Tutorial {tid} must have >= 15 real sheets")
+            for item in items:
+                uri = str(item.get("sheet_image_uri") or "")
+                self.assertTrue(uri.startswith("/tutorial_assets/"), uri)
+                fname = uri.split("/")[-1]
+                self.assertTrue((tut_dir / fname).is_file(), f"Missing tutorial image {fname} in {tut_dir}")
+                total_refs += 1
+        self.assertGreaterEqual(total_refs, 45)
 
     def test_override_app_tutorial_assets_skips_manifest_only_stub_dir(self) -> None:
         from fastapi.testclient import TestClient

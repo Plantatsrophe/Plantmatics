@@ -174,72 +174,6 @@ def _compute_iucn_preview(occurrences: List[Dict[str, Any]]) -> List[Dict[str, A
     return out
 
 
-def _build_demo_multisource_files(target_genus: str) -> List[UploadedEcologicalFile]:
-    g = re.sub(r"[^A-Za-z]", "", target_genus or "Packera") or "Packera"
-    occ_lines = ["catalogNumber,species_standardized,decimalLatitude,decimalLongitude,coordinateUncertaintyInMeters,eventDate,typeStatus"]
-    alpha_pts = [
-        (35.98, -79.15, "2024-04-12", "Holotype"), (35.84, -79.28, "2024-04-18", ""),
-        (35.72, -79.42, "2024-04-21", ""), (35.61, -79.68, "2024-04-15", ""),
-        (35.48, -79.95, "2024-04-25", ""), (35.35, -80.12, "2024-04-19", ""),
-        (35.22, -80.34, "2024-04-27", ""), (35.11, -80.51, "2024-04-14", ""),
-        (34.98, -80.62, "2024-04-22", ""), (34.85, -80.74, "2024-04-16", ""),
-        (34.71, -80.89, "2024-04-29", ""), (34.62, -81.05, "2024-04-20", ""),
-    ]
-    beta_pts = [
-        (36.32, -81.65, "2024-08-08", ""), (36.21, -81.82, "2024-08-14", ""),
-        (36.08, -82.01, "2024-08-19", ""), (35.96, -82.18, "2024-08-11", ""),
-        (35.82, -82.36, "2024-08-22", ""), (35.69, -82.55, "2024-08-15", ""),
-        (35.56, -82.71, "2024-08-25", ""), (35.44, -82.89, "2024-08-12", ""),
-        (35.31, -83.06, "2024-08-27", ""), (35.18, -83.24, "2024-08-18", ""),
-        (35.04, -83.41, "2024-08-29", ""), (34.92, -83.58, "2024-08-21", ""),
-    ]
-    for i, (la, lo, dt, ts) in enumerate(alpha_pts, start=1):
-        occ_lines.append(f"NCU_A{i:03d},{g} alpha,{la},{lo},450,{dt},{ts}")
-    for i, (la, lo, dt, ts) in enumerate(beta_pts, start=1):
-        occ_lines.append(f"NCU_B{i:03d},{g} beta,{la},{lo},600,{dt},{ts}")
-    # Include 1 political centroid & 1 high-uncertainty outlier to exercise auto-quarantine visibly
-    occ_lines.append(f"NCU_Q001,{g} alpha,35.7596,-79.0193,50000,2024-04-10,")
-    occ_lines.append(f"NCU_Q002,{g} beta,35.5000,-82.2000,18000,2024-08-10,")
-
-    # Custom ESRI ASCII Grid covering the full buffered Accessible Area M (100% overlap)
-    asc_txt = "\n".join([
-        "ncols 6", "nrows 6", "xllcorner -86.5", "yllcorner 32.5", "cellsize 1.6", "NODATA_value -9999",
-        "1200 1050 920 680 410 220", "1140 990 850 610 380 195", "1080 940 790 540 340 180",
-        "980 860 710 490 310 165", "880 760 640 450 280 150", "790 690 580 410 250 135",
-    ]) + "\n"
-
-    soil_lines = [
-        "catalogNumber,species_standardized,soil_pH,Ca_ppm,Mg_ppm,organic_matter_pct,Ni_ppm,substrate",
-        f"NCU_A001,{g} alpha,6.9,380,920,2.1,145,serpentine", f"NCU_A002,{g} alpha,7.1,410,980,1.9,162,serpentine",
-        f"NCU_A003,{g} alpha,6.8,350,890,2.4,138,serpentine", f"NCU_A004,{g} alpha,7.2,430,1040,1.8,175,serpentine",
-        f"NCU_A005,{g} alpha,7.0,395,950,2.0,151,serpentine", f"NCU_A006,{g} alpha,6.9,370,910,2.2,140,serpentine",
-        f"NCU_B001,{g} beta,5.1,1420,240,6.4,8,granite_gneiss", f"NCU_B002,{g} beta,4.9,1310,210,7.1,6,granite_gneiss",
-        f"NCU_B003,{g} beta,5.3,1560,260,5.9,9,granite_gneiss", f"NCU_B004,{g} beta,5.0,1380,225,6.8,7,granite_gneiss",
-        f"NCU_B005,{g} beta,5.2,1490,250,6.2,8,granite_gneiss", f"NCU_B006,{g} beta,4.8,1290,205,7.3,5,granite_gneiss",
-    ]
-    comm_lines = [
-        "plot_id,species_standardized,Schizachyrium_scoparium,Quercus_stellata,Juniperus_virginiana,Rhododendron_maximum,Tsuga_canadensis,Betula_alleghaniensis",
-        f"P01,{g} alpha,45,30,25,0,0,0", f"P02,{g} alpha,52,28,20,0,0,0", f"P03,{g} alpha,48,35,18,0,0,0",
-        f"P04,{g} alpha,40,32,22,0,0,0", f"P05,{g} alpha,55,25,24,0,0,0",
-        f"P06,{g} beta,0,0,0,48,32,20", f"P07,{g} beta,0,0,0,55,28,24", f"P08,{g} beta,0,0,0,44,35,19",
-        f"P09,{g} beta,0,0,0,50,30,22", f"P10,{g} beta,0,0,0,46,34,25",
-    ]
-    pheno_lines = [
-        "catalogNumber,species_standardized,eventDate,phenophase,pollinator_guild",
-        f"NCU_A001,{g} alpha,2024-04-12,anthesis,Andrena_solitary_bee", f"NCU_A002,{g} alpha,2024-04-18,anthesis,Andrena_solitary_bee",
-        f"NCU_A003,{g} alpha,2024-04-21,anthesis,Syrphidae_hoverfly", f"NCU_A004,{g} alpha,2024-04-15,anthesis,Andrena_solitary_bee",
-        f"NCU_B001,{g} beta,2024-08-08,anthesis,Bombus_bumblebee", f"NCU_B002,{g} beta,2024-08-14,anthesis,Bombus_bumblebee",
-        f"NCU_B003,{g} beta,2024-08-19,anthesis,Papilionidae_butterfly", f"NCU_B004,{g} beta,2024-08-11,anthesis,Bombus_bumblebee",
-    ]
-    return [
-        UploadedEcologicalFile(filename=f"{g.lower()}_occurrences.csv", content_text="\n".join(occ_lines) + "\n"),
-        UploadedEcologicalFile(filename=f"{g.lower()}_custom_elevation.asc", content_text=asc_txt),
-        UploadedEcologicalFile(filename=f"{g.lower()}_lab_soil_chemistry.csv", content_text="\n".join(soil_lines) + "\n"),
-        UploadedEcologicalFile(filename=f"{g.lower()}_community_plots.csv", content_text="\n".join(comm_lines) + "\n"),
-        UploadedEcologicalFile(filename=f"{g.lower()}_pollinator_phenology.csv", content_text="\n".join(pheno_lines) + "\n"),
-    ]
-
-
 @router.get("/analyses")
 def api_ecology_analyses(request: Request) -> Dict[str, Any]:
     """Return full 20-analysis catalog, 6 presets, global domains, CMIP6/LGM scenarios, and active session."""
@@ -286,12 +220,30 @@ def api_ecology_inspect(req: EcologyInspectRequest, request: Request) -> Dict[st
     return sess
 
 
-@router.post("/demo-load")
-def api_ecology_demo_load(req: EcologyDemoRequest, request: Request) -> Dict[str, Any]:
-    """Load an interactive multi-source ecological bundle (occurrences + custom raster + lab soils + community + pollinators)."""
-    uploads = _build_demo_multisource_files(req.target_genus)
+@router.post("/sync-active-study")
+def api_ecology_sync_active_study(req: EcologyDemoRequest, request: Request) -> Dict[str, Any]:
+    """Inspect real staged environmental GeoTIFFs and georeferenced occurrences from the active study."""
+    from plantmatics.gui_backend.sandbox_study_launcher import discover_study_modality_files
+
+    act = getattr(request.app.state, "active_study", None)
+    if not isinstance(act, dict) or not act.get("study_dir"):
+        raise HTTPException(
+            status_code=422,
+            detail="No active study selected. Launch a Sandbox Tutorial or open a Live Study first.",
+        )
+    paths = discover_study_modality_files(Path(str(act["study_dir"]))).get("ecology", [])
+    if not paths:
+        raise HTTPException(
+            status_code=422,
+            detail="No environmental GeoTIFF layers or occurrence tables exist in this study yet. Upload real GeoTIFF/CSV files or harvest occurrences first.",
+        )
     return api_ecology_inspect(
-        EcologyInspectRequest(upload_files=uploads, target_genus=req.target_genus, preset_id="auto_recommended"),
+        EcologyInspectRequest(
+            paths=paths,
+            target_genus=req.target_genus or str(act.get("target_genus") or ""),
+            bauplan_id=str(act.get("bauplan_id") or "auto"),
+            preset_id="auto_recommended",
+        ),
         request,
     )
 

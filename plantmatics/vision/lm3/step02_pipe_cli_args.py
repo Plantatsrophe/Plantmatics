@@ -24,6 +24,7 @@ from plantmatics.figures.vision_plates.step02_figures import (
     generate_step02_publication_figures,
     regenerate_step02_figures_from_tables,
 )
+from plantmatics.vision.lm3.step02_micro_organ_crops import save_dynamic_organ_detail_crops
 from plantmatics.vision.lm3.step02_lm3_db_parceler import parcel_lm3_project_db
 from plantmatics.vision.lm3.step02_multi_image_merge import group_staged_stems_by_catalog, parcel_single_voucher_multi_image
 from plantmatics.vision.lm3.step02_lm3_parallel_parceler import run_parallel_lm3_parcel_and_readout
@@ -67,6 +68,20 @@ def _commit_voucher_to_db(
                 partial_vestiture_records=getattr(pipe, "voucher_partial_vest_by_cat", {}).get(cat_num),
                 output_dir=pipe.output_dir, image_path=img_path_str, commit=commit,
             )
+            if extracted and img_path_str and Path(img_path_str).is_file():
+                leaf_boxes = [
+                    (int(r["bbox_x1"]), int(r["bbox_y1"]), int(r["bbox_x2"]), int(r["bbox_y2"]), str(r.get("leaf_zone") or "leaf"), float(r.get("archetype_score") or 0.9))
+                    for r in extracted
+                    if None not in (r.get("bbox_x1"), r.get("bbox_y1"), r.get("bbox_x2"), r.get("bbox_y2"))
+                ]
+                ppm_first = next((float(r["pixels_per_mm"]) for r in extracted if r.get("pixels_per_mm") and float(r["pixels_per_mm"]) > 0), 0.0)
+                if leaf_boxes:
+                    sheet_bgr = cv2.imread(img_path_str, cv2.IMREAD_COLOR)
+                    if sheet_bgr is not None:
+                        save_dynamic_organ_detail_crops(
+                            db_conn, catalog_number=cat_num, sheet_bgr=sheet_bgr,
+                            leaf_boxes_xyxy=leaf_boxes, output_dir=pipe.output_dir, pixels_per_mm=ppm_first,
+                        )
     except Exception as db_tx_exc:
         logger.warning(f"Per-voucher SQLite transaction failed for {cat_num}: {db_tx_exc}")
     finally:

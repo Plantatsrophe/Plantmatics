@@ -134,14 +134,17 @@ def _atomic_write_json(path: Path, payload: Dict[str, Any]) -> None:
 
 
 @router.get("/projects")
-def api_list_projects(request: Request) -> Dict[str, Any]:
+def api_list_projects(request: Request, include_sandbox: bool = False) -> Dict[str, Any]:
     root = _studies_root(request)
     projects: List[Dict[str, Any]] = []
     for sub in sorted(root.iterdir()):
         meta_p = sub / "study.json"
         if sub.is_dir() and meta_p.is_file():
             try:
-                projects.append(json.loads(meta_p.read_text(encoding="utf-8")))
+                rec = json.loads(meta_p.read_text(encoding="utf-8"))
+                if not include_sandbox and (bool(rec.get("is_sandbox")) or str(rec.get("study_id") or sub.name).startswith("_sandbox_")):
+                    continue
+                projects.append(rec)
             except Exception:
                 continue
     projects.sort(key=lambda r: str(r.get("updated_at") or ""), reverse=True)

@@ -32,11 +32,27 @@ export interface GisExportResponse {
   content_text?: string;
 }
 
+export interface StudyRasterItem {
+  path: string;
+  label: string;
+  category: string;
+  size_kb: number;
+}
+
+export interface StudyRastersResponse {
+  study_id: string | null;
+  rasters: StudyRasterItem[];
+  count: number;
+}
+
 export interface MapRasterOverlay {
-  image_data_url: string;
+  available?: boolean;
+  reason?: string;
+  raster_path?: string;
+  image_data_url: string | null;
   bounds: MapBbox; // [west, south, east, north]
-  min_val: number;
-  max_val: number;
+  min_val: number | null;
+  max_val: number | null;
   label: string;
   ramp: string;
   width: number;

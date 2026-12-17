@@ -158,7 +158,7 @@ export function MapFallbackSvg(props: MapFallbackSvgProps) {
         {autoBounds.isNorthAmerica && EASTERN_NA_BORDERS.map((line, idx) => (
           <polyline key={`b-${idx}`} points={toPts(line)} fill="none" stroke={palette.stroke} strokeOpacity="0.45" strokeWidth="0.8" strokeDasharray="3 2" />
         ))}
-        {props.rasterOverlay && (
+        {props.rasterOverlay?.image_data_url && (
           <image
             href={props.rasterOverlay.image_data_url}
             x={mx(props.rasterOverlay.bounds[0])}

@@ -108,10 +108,32 @@ class TestUniversalMorphometricsIntake(unittest.TestCase):
             self.assertEqual(len(cat["presets"]), 6)
             self.assertEqual(len(cat["bauplans"]), 12)
 
-            demo = client.post("/api/v2/morphometrics/demo-load", json={"target_genus": "Packera"})
-            self.assertEqual(demo.status_code, 200)
+            # Legacy synthetic /demo-load endpoint must be gone (404)
+            self.assertEqual(client.post("/api/v2/morphometrics/demo-load", json={"target_genus": "Packera"}).status_code, 404)
+
+            # Stage real study TPS + caliper CSV inside active study and sync via /sync-active-study
+            st_dir = ws / "studies" / "packera_morph_test"
+            (st_dir / "data" / "morphometrics").mkdir(parents=True, exist_ok=True)
+            tps_lines = []
+            csv_lines = ["catalogNumber,species_standardized,blade_length_mm,blade_width_mm,petiole_length_mm,abaxial_vestiture,margin_type,pixels_per_mm"]
+            for i in range(12):
+                sp = "Packera dubia" if i < 6 else "Packera anonyma"
+                cat = f"NCU_M{i + 1:03d}"
+                tps_lines.extend(["LM=4", f"0.0 0.0", f"{10 + i}.0 2.0", f"{20 + i}.0 0.0", f"{10 + i}.0 -2.0", f"ID={cat}", "SCALE=0.1"])
+                bl = 48.0 + i * 2.5 if i < 6 else 74.0 + i * 2.1
+                bw = 18.0 + i * 0.9 if i < 6 else 29.0 + i * 1.0
+                pl = 31.0 + i * 1.2 if i < 6 else 52.0 + i * 1.1
+                vest = "tomentose" if i < 6 else "glabrous"
+                marg = "crenate" if i < 6 else "serrate"
+                csv_lines.append(f"{cat},{sp},{bl:.2f},{bw:.2f},{pl:.2f},{vest},{marg},12.0")
+            (st_dir / "data" / "morphometrics" / "study_landmarks.tps").write_text("\n".join(tps_lines) + "\n", encoding="utf-8")
+            (st_dir / "data" / "morphometrics" / "study_traits.csv").write_text("\n".join(csv_lines) + "\n", encoding="utf-8")
+            app.state.active_study = {"study_id": "packera_morph_test", "study_dir": str(st_dir), "db_path": str(db_p), "target_genus": "Packera", "bauplan_id": "herb_rosette_cauline"}
+
+            demo = client.post("/api/v2/morphometrics/sync-active-study", json={"target_genus": "Packera"})
+            self.assertEqual(demo.status_code, 200, demo.text)
             body = demo.json()
-            self.assertEqual(body["profile"]["n_specimens"], 16)
+            self.assertGreaterEqual(body["profile"]["n_specimens"], 12)
             self.assertEqual(body["profile"]["calibration_pct"], 100.0)
             self.assertGreaterEqual(len(body["diagnostic_key_preview"]), 4)
             self.assertTrue(Path(body["plan_path"]).is_file())

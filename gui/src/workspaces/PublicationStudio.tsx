@@ -55,6 +55,12 @@ export function PublicationStudio(props: PublicationStudioProps) {
   const taxa = Array.from(new Set(props.vouchers.map((v) => v.species_standardized)));
   const focalTaxon = selectedConcept?.display_taxon_label || taxa[0] || `${props.activeGenus} sp.`;
   const sisterTaxa = taxa.filter((t) => t !== focalTaxon);
+  const hasEmpiricalTraits = props.vouchers.some(
+    (v) =>
+      (v.blade_length_cm != null && v.blade_length_cm > 0) ||
+      (v.blade_width_cm != null && v.blade_width_cm > 0) ||
+      (v.lobe_depth_ratio != null && v.lobe_depth_ratio > 0),
+  );
   const baseOutDir = props.studyExportsDir || `exports/pub_${props.activeGenus.toLowerCase().replace(/[^a-z0-9_-]+/g, "_")}`;
 
   async function handleGenerateMonograph(useEditedDraft = false) {
@@ -255,6 +261,11 @@ export function PublicationStudio(props: PublicationStudioProps) {
       />
 
       {errMsg && <div className="guardrail-banner err" role="alert">{errMsg}</div>}
+      {props.vouchers.length > 0 && !hasEmpiricalTraits && (
+        <div className="guardrail-banner warn" data-testid="publication-prerun-banner">
+          Run Steps 02-04 in Analysis Composer to populate measured leaf/organ traits for quantitative dichotomous keys; ICN Specimens Examined, Type Citations, IUCN EOO/AOO, and RO-Crate archival packaging are ready now.
+        </div>
+      )}
 
       <TypeReadinessBar selectedConceptId={selectedConcept?.concept_id || ""} includeVerbatimTypeLocality={includeVerbatimTypeLoc} typeDesigRev={props.typeDesigRev} onChangeConcept={setSelectedConcept} onToggleVerbatimTypeLocality={setIncludeVerbatimTypeLoc} onOpenTypeModal={props.onOpenTypeModal} />
 

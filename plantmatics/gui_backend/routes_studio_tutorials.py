@@ -24,11 +24,15 @@ from plantmatics.gui_backend.install_manager import (
     start_single_download,
 )
 from plantmatics.packaging_tools.resumable_downloader import AirGappedNetworkError
+from plantmatics.gui_backend.sandbox_study_launcher import (
+    VisionModelsRequiredError,
+    execute_sandbox_launch_for_request,
+)
 from plantmatics.gui_backend.sandbox_tutorials import get_sandbox_tutorial, list_sandbox_tutorials
 from plantmatics.gui_backend.sidecar_plugin_service import (
     build_pmplugin_bundle,
+    evaluate_real_study_organ_crops,
     evaluate_sidecar_four_gate_audit,
-    generate_sidecar_benchmark_samples,
     inspect_pmplugin_bundle,
     list_community_pmplugin_hub,
 )
@@ -159,6 +163,25 @@ def api_get_tutorial(tutorial_id: str) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+def _run_sandbox_endpoint(tutorial_id: str, request: Request, *, reset: bool) -> Dict[str, Any]:
+    try:
+        return execute_sandbox_launch_for_request(tutorial_id, request, reset=reset)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except VisionModelsRequiredError as exc:
+        raise HTTPException(status_code=428, detail={"error_code": "PM-VISION-MODELS-REQUIRED", "message": str(exc), "missing_models": exc.missing_models}) from exc
+
+
+@router.post("/tutorials/{tutorial_id}/launch")
+def api_launch_tutorial(tutorial_id: str, request: Request) -> Dict[str, Any]:
+    return _run_sandbox_endpoint(tutorial_id, request, reset=False)
+
+
+@router.post("/tutorials/{tutorial_id}/reset")
+def api_reset_tutorial(tutorial_id: str, request: Request) -> Dict[str, Any]:
+    return _run_sandbox_endpoint(tutorial_id, request, reset=True)
+
+
 @router.post("/tutorials/{tutorial_id}/seed-db")
 def api_seed_tutorial_db(tutorial_id: str, request: Request) -> Dict[str, Any]:
     try:
@@ -170,23 +193,13 @@ def api_seed_tutorial_db(tutorial_id: str, request: Request) -> Dict[str, Any]:
     try:
         rows = [
             {
-                "catalogNumber": v["catalogNumber"],
-                "institutionCode": v["institutionCode"],
-                "scientificName": v["species_standardized"],
-                "species_raw": v["species_standardized"],
-                "species_standardized": v["species_standardized"],
-                "determiner_tier": v["determiner_tier"],
-                "recordedBy": v["recordedBy"],
-                "recordNumber": v["recordNumber"],
-                "eventDate": v["eventDate"],
-                "countryCode": v["countryCode"],
-                "stateProvince": v["stateProvince"],
-                "county": v["county"],
-                "locality": v["locality"],
-                "decimalLatitude": v["decimalLatitude"],
-                "decimalLongitude": v["decimalLongitude"],
-                "is_primary_duplicate": 1,
-                "duplicate_count": 1,
+                "catalogNumber": v["catalogNumber"], "institutionCode": v["institutionCode"],
+                "scientificName": v["species_standardized"], "species_raw": v["species_standardized"],
+                "species_standardized": v["species_standardized"], "determiner_tier": v["determiner_tier"],
+                "recordedBy": v["recordedBy"], "recordNumber": v["recordNumber"], "eventDate": v["eventDate"],
+                "countryCode": v["countryCode"], "stateProvince": v["stateProvince"], "county": v["county"],
+                "locality": v["locality"], "decimalLatitude": v["decimalLatitude"], "decimalLongitude": v["decimalLongitude"],
+                "is_primary_duplicate": 1, "duplicate_count": 1,
             }
             for v in tut["vouchers"]
         ]
@@ -202,20 +215,19 @@ def api_list_plugin_hub() -> Dict[str, Any]:
 
 
 @router.post("/sidecar/audit")
-def api_sidecar_audit(body: SidecarAuditRequest) -> Dict[str, Any]:
+def api_sidecar_audit(body: SidecarAuditRequest, request: Request) -> Dict[str, Any]:
     try:
-        if body.samples:
-            samples = body.samples
-        elif body.preset == "noisy_synthetic":
-            samples = generate_sidecar_benchmark_samples(noisy=True)
-        else:
-            samples = generate_sidecar_benchmark_samples(noisy=False)
-        return evaluate_sidecar_four_gate_audit(
-            samples,
-            trait_name=body.trait_name,
-            bauplan_id=body.bauplan_id,
+        act = getattr(request.app.state, "active_study", None)
+        permute = str(body.preset or "").strip().lower() in {"permuted_null", "negative_control", "noisy_synthetic"}
+        samples = body.samples or evaluate_real_study_organ_crops(
+            study_dir=act.get("study_dir") if isinstance(act, dict) else None,
+            db_path=Path(request.app.state.db_path),
             organ_target=body.organ_target,
+            permute_labels=permute,
         )
+        res = evaluate_sidecar_four_gate_audit(samples, trait_name=body.trait_name, bauplan_id=body.bauplan_id, organ_target=body.organ_target)
+        res["negative_control_permuted"] = bool(not body.samples and permute)
+        return res
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -224,15 +236,9 @@ def api_sidecar_audit(body: SidecarAuditRequest) -> Dict[str, Any]:
 def api_build_pmplugin(body: PmpluginBuildRequest) -> Dict[str, Any]:
     try:
         return build_pmplugin_bundle(
-            body.output_plugin_path,
-            plugin_id=body.plugin_id,
-            display_name=body.display_name,
-            bauplan_id=body.bauplan_id,
-            organ_target=body.organ_target,
-            author_name=body.author_name,
-            author_orcid=body.author_orcid,
-            audit_scorecard=body.audit_scorecard,
-            onnx_weights_path=body.onnx_weights_path,
+            body.output_plugin_path, plugin_id=body.plugin_id, display_name=body.display_name,
+            bauplan_id=body.bauplan_id, organ_target=body.organ_target, author_name=body.author_name,
+            author_orcid=body.author_orcid, audit_scorecard=body.audit_scorecard, onnx_weights_path=body.onnx_weights_path,
         )
     except (ValueError, KeyError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -306,9 +312,7 @@ def api_authority_bootstrap(body: AuthorityBootstrapRequest, request: Request) -
     manual_ipni = [str(a).strip() for a in body.ipni_authors if str(a).strip()]
 
     def _offline_http(url: str) -> Any:
-        if "ipni.org" in url:
-            return {"results": [{"authors": a} for a in manual_ipni for _ in range(2)]}
-        return []
+        return {"results": [{"authors": a} for a in manual_ipni for _ in range(2)]} if "ipni.org" in url else []
 
     def _live_with_manual_ipni(url: str) -> Any:
         live = _http_get_json(url)
@@ -320,17 +324,11 @@ def api_authority_bootstrap(body: AuthorityBootstrapRequest, request: Request) -
 
     http_fn = _offline_http if body.offline else (_live_with_manual_ipni if manual_ipni else None)
     roster = bootstrap_genus_authority_roster(
-        body.target_genus,
-        corpus_records=corpus_rows,
-        local_protologue_authors=db_proto_authors,
-        active_user_name=body.active_investigator or None,
-        active_user_orcid=body.active_investigator_orcid,
-        http_get_fn=http_fn,
+        body.target_genus, corpus_records=corpus_rows, local_protologue_authors=db_proto_authors,
+        active_user_name=body.active_investigator or None, active_user_orcid=body.active_investigator_orcid, http_get_fn=http_fn,
     )
     roster["source_info"] = {
-        "db_vouchers_loaded": len(db_rows),
-        "db_backbone_authors": len(db_proto_authors),
-        "offline": bool(body.offline),
-        "used_fallback_counts": bool(not db_rows and body.determiner_counts),
+        "db_vouchers_loaded": len(db_rows), "db_backbone_authors": len(db_proto_authors),
+        "offline": bool(body.offline), "used_fallback_counts": bool(not db_rows and body.determiner_counts),
     }
     return roster

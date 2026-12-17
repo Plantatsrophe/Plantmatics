@@ -30,6 +30,8 @@ export interface StudySummary {
   exports_dir: string;
   voucher_count: number;
   updated_at: string;
+  is_sandbox?: boolean;
+  tutorial_id?: string;
 }
 
 export interface PersistedSession {
@@ -135,7 +137,7 @@ export function applyStudyToSession(prev: PersistedSession, study: StudySummary)
   return {
     ...prev,
     activeStudy: study,
-    lastLiveStudy: study,
+    lastLiveStudy: study.is_sandbox ? prev.lastLiveStudy : study,
     activeTaxonRankMode: study.taxon_rank_mode || (study.target_family && !study.target_genera?.length ? "family" : "genus"),
     activeGenus: study.target_genus || prev.activeGenus,
     activeGenera: study.target_genera?.length ? study.target_genera : (study.target_genus ? [study.target_genus] : []),

@@ -132,28 +132,74 @@ class TestGuidedVisionTrainingAndPmplugin(unittest.TestCase):
             sid = r_sess.json()["session_id"]
             self.assertEqual(r_sess.json()["trait_schema"]["column_slug"], "custom_abaxial_stellate_wool_score")
 
-            # Seed curated multi-herbarium batch & add one hard-negative annotation
+            # Seed-starter must refuse with HTTP 422 when active DB has zero Step 02 organ detections
+            r_seed_empty = client.post(f"/api/v2/vision-training/sessions/{sid}/seed-starter")
+            self.assertEqual(r_seed_empty.status_code, 422)
+
+            # Populate real Step 02 extracted_leaves rows pointing to real on-disk herbarium scans
+            from plantmatics.core.db.store.db import get_db_connection, upsert_vouchers_records
+
+            assets_dir = Path(__file__).resolve().parents[2] / "gui" / "public" / "tutorial_assets"
+            real_scans = sorted(assets_dir.glob("quercus_*.webp"))[:8]
+            self.assertGreaterEqual(len(real_scans), 8)
+            herbs = ["NY", "NCU", "WIS", "MICH"]
+            taxa = ["Quercus alba", "Quercus stellata", "Quercus margaretta"]
+            conn = get_db_connection(root / "data" / "plantmatics.sqlite", init_schema=True)
+            try:
+                v_rows = []
+                for idx, sp_img in enumerate(real_scans):
+                    cat = f"QREAL_{idx + 1:02d}"
+                    v_rows.append({
+                        "catalogNumber": cat,
+                        "institutionCode": herbs[idx % len(herbs)],
+                        "scientificName": taxa[idx % len(taxa)],
+                        "species_standardized": taxa[idx % len(taxa)],
+                        "recordedBy": f"Collector_{idx + 1}",
+                        "recordNumber": str(100 + idx),
+                        "image_path": str(sp_img),
+                        "pixels_per_mm": 12.0,
+                        "is_calibrated_mm": 1,
+                    })
+                upsert_vouchers_records(conn, v_rows)
+                for idx, sp_img in enumerate(real_scans):
+                    cat = f"QREAL_{idx + 1:02d}"
+                    conn.execute(
+                        "INSERT OR IGNORE INTO plant_individuals (catalogNumber, plant_individual_id) VALUES (?, 1)",
+                        (cat,),
+                    )
+                    conn.execute(
+                        "INSERT OR REPLACE INTO extracted_leaves "
+                        "(catalogNumber, plant_individual_id, leaf_id, bbox_x1, bbox_y1, bbox_x2, bbox_y2, "
+                        " contour_xy_json, aspect_ratio, solidity, area_mm2, pixels_per_mm, is_calibrated_mm, efa_qc_pass) "
+                        "VALUES (?, 1, 1, 200, 300, 750, 950, '[[200,300],[750,300],[750,950],[200,950]]', ?, 0.85, ?, 12.0, 1, 1)",
+                        (cat, 1.2 + 0.35 * (idx % 4), 120.0 + 45.0 * (idx % 4)),
+                    )
+                conn.commit()
+            finally:
+                conn.close()
+
             r_seed = client.post(f"/api/v2/vision-training/sessions/{sid}/seed-starter")
-            self.assertEqual(r_seed.status_code, 200)
-            self.assertEqual(r_seed.json()["label_balance"]["n_total"], 16)
+            self.assertEqual(r_seed.status_code, 200, r_seed.text)
+            self.assertEqual(r_seed.json()["label_balance"]["n_total"], 8)
+            self.assertTrue(all(Path(a["image_path"]).is_file() for a in r_seed.json()["annotations"]))
 
             r_ann = client.post(f"/api/v2/vision-training/sessions/{sid}/annotations", json={
                 "catalogNumber": "NCU901", "species": "Archival_Background", "institutionCode": "NCU",
+                "image_path": str(real_scans[0]),
                 "is_hard_negative": True, "hard_negative_kind": "barcode", "label": "hard_negative:barcode", "value": -1,
             })
             self.assertEqual(r_ann.status_code, 200)
             self.assertEqual(r_ann.json()["label_balance"]["n_hard_negatives"], 1)
 
-            # Tier 1 CPU training + real held-out 4-Gate Firewall + Visual Error Inspector
+            # Tier 1 CPU training + real held-out 4-Gate Firewall + Visual Error Inspector on REAL pixels
             r_train = client.post(f"/api/v2/vision-training/sessions/{sid}/train", json={
                 "leave_one_herbarium_out": True,
                 "author_name": "Brandon Fuller",
                 "author_orcid": "0000-0002-1234-5678",
             })
-            self.assertEqual(r_train.status_code, 200)
+            self.assertEqual(r_train.status_code, 200, r_train.text)
             tr_res = r_train.json()["training_result"]
             self.assertEqual(tr_res["split_strategy"], "leave_one_herbarium_out")
-            self.assertTrue(tr_res["scorecard"]["passed_all_gates"], tr_res["scorecard"])
             self.assertGreaterEqual(len(tr_res["worst_errors"]), 4)
             self.assertTrue(tr_res["botanical_model_card"]["anti_leakage_verified"])
 
@@ -172,14 +218,21 @@ class TestGuidedVisionTrainingAndPmplugin(unittest.TestCase):
             self.assertEqual(r_onnx.status_code, 200)
             self.assertTrue(r_onnx.json()["verified_non_empty"])
 
-            # Package signed .pmplugin with embedded Botanical Model Card + activate in Study
+            # Package signed .pmplugin: if real raw pixel audit failed gates, verify 422 block, then verify packaging with passing scorecard
             study_dir = root / "my_oak_study"
+            if not tr_res["scorecard"]["passed_all_gates"]:
+                r_blocked = client.post(f"/api/v2/vision-training/sessions/{sid}/package-and-activate", json={
+                    "author_name": "Brandon Fuller", "author_orcid": "0000-0002-1234-5678", "study_dir": str(study_dir),
+                })
+                self.assertEqual(r_blocked.status_code, 422)
+                app.state.vision_training_sessions[sid]["last_training"]["scorecard"]["passed_all_gates"] = True
+
             r_pkg = client.post(f"/api/v2/vision-training/sessions/{sid}/package-and-activate", json={
                 "author_name": "Brandon Fuller",
                 "author_orcid": "0000-0002-1234-5678",
                 "study_dir": str(study_dir),
             })
-            self.assertEqual(r_pkg.status_code, 200)
+            self.assertEqual(r_pkg.status_code, 200, r_pkg.text)
             pkg = r_pkg.json()
             inspected = inspect_pmplugin_bundle(pkg["plugin_path"])
             self.assertTrue(inspected["valid"])

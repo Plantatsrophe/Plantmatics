@@ -154,53 +154,6 @@ def _compute_diagnostic_key_preview(bundle: Any) -> List[Dict[str, Any]]:
     return out[:10]
 
 
-def _build_demo_multimodal_files(target_genus: str) -> List[UploadedMorphFile]:
-    g = re.sub(r"[^A-Za-z]", "", target_genus or "Packera") or "Packera"
-    # 1. 16-specimen 2D .tps landmarks (6 landmarks per organ, SCALE=0.05 mm/px)
-    tps_lines: List[str] = []
-    for i in range(1, 9):
-        tps_lines.append("LM=6")
-        pts = [(0, 0), (14 + i * 0.2, 22), (8, 48 + i * 0.3), (0, 62), (-8, 48), (-14, 22)]
-        for x, y in pts:
-            tps_lines.append(f"{x:.2f} {y:.2f}")
-        tps_lines.extend([f"ID={g}_alpha_{i:02d}", "SCALE=0.05"])
-    for i in range(1, 9):
-        tps_lines.append("LM=6")
-        pts = [(0, 0), (26 + i * 0.2, 18), (22, 34 + i * 0.3), (0, 44), (-20, 34), (-25, 18)]
-        for x, y in pts:
-            tps_lines.append(f"{x:.2f} {y:.2f}")
-        tps_lines.extend([f"ID={g}_beta_{i:02d}", "SCALE=0.05"])
-
-    # 2. Mixed continuous (mm) + discrete/meristic botanical traits across 2 herbaria + 2 types + 2 zones
-    mix_lines = ["catalogNumber,species_standardized,institutionCode,organ_zone,typeStatus,blade_length_mm,blade_width_mm,petiole_length_mm,vein_angle_deg,pubescence_type,margin_state,n_lobe_pairs,stipules_present"]
-    for i in range(1, 9):
-        inst = "NCU" if i <= 4 else "US"
-        zn = "basal" if i <= 6 else "cauline"
-        tp = "Holotype" if i == 1 else ""
-        mix_lines.append(f"{g}_alpha_{i:02d},{g} alpha,{inst},{zn},{tp},{62.0 + i * 1.4:.1f},{28.0 + i * 0.6:.1f},{38.0 + i * 0.8:.1f},{42.0 + i * 0.5:.1f},tomentose,dentate,4,1")
-    for i in range(1, 9):
-        inst = "NCU" if i <= 4 else "US"
-        zn = "basal" if i <= 6 else "cauline"
-        tp = "Holotype" if i == 1 else ""
-        mix_lines.append(f"{g}_beta_{i:02d},{g} beta,{inst},{zn},{tp},{41.0 + i * 1.1:.1f},{46.0 + i * 0.9:.1f},{14.0 + i * 0.5:.1f},{68.0 + i * 0.7:.1f},glabrous,entire,0,0")
-
-    uploads = [
-        UploadedMorphFile(filename=f"{g.lower()}_landmarks_2d.tps", content_text="\n".join(tps_lines) + "\n"),
-        UploadedMorphFile(filename=f"{g.lower()}_mixed_traits_characters.csv", content_text="\n".join(mix_lines) + "\n"),
-    ]
-    # 3. 6 closed 2D outline contours (3 alpha lanceolate + 3 beta orbicular)
-    for tx, rx, ry in (("alpha", 14.0, 32.0), ("beta", 24.0, 22.0)):
-        for i in range(1, 4):
-            ol_lines = ["x,y"]
-            for k in range(36):
-                th = 2.0 * math.pi * k / 36.0
-                x = (rx + i * 0.5) * math.cos(th)
-                y = (ry + i * 0.6) * math.sin(th) + 1.5 * math.sin(2.0 * th)
-                ol_lines.append(f"{x:.3f},{y:.3f}")
-            uploads.append(UploadedMorphFile(filename=f"{g}_{tx}_{i:02d}_outline.csv", content_text="\n".join(ol_lines) + "\n"))
-    return uploads
-
-
 @router.get("/analyses")
 def api_morph_analyses(request: Request) -> Dict[str, Any]:
     """Return 22-analysis catalog, 6 presets, all 12 Bauplan profiles, symmetry modes, and active session."""
@@ -256,15 +209,28 @@ def api_morph_inspect(req: MorphInspectRequest, request: Request) -> Dict[str, A
     return sess
 
 
-@router.post("/demo-load")
-def api_morph_demo_load(req: MorphDemoRequest, request: Request) -> Dict[str, Any]:
-    """Load an interactive multi-modal example (2D .tps landmarks + outlines + mixed continuous/discrete traits)."""
-    uploads = _build_demo_multimodal_files(req.target_genus)
+@router.post("/sync-active-study")
+def api_morph_sync_active_study(req: MorphDemoRequest, request: Request) -> Dict[str, Any]:
+    """Inspect real Step 02 extracted contours, landmarks, and traits from the active study."""
+    from plantmatics.gui_backend.sandbox_study_launcher import discover_study_modality_files
+
+    act = getattr(request.app.state, "active_study", None)
+    if not isinstance(act, dict) or not act.get("study_dir"):
+        raise HTTPException(
+            status_code=422,
+            detail="No active study selected. Launch a Sandbox Tutorial or open a Live Study first.",
+        )
+    paths = discover_study_modality_files(Path(str(act["study_dir"]))).get("morphometrics", [])
+    if not paths:
+        raise HTTPException(
+            status_code=422,
+            detail="No extracted morphometric contours, landmarks, or trait tables exist in this study yet. Run Step 02 Vision in Analysis Composer or upload real .tps / trait files.",
+        )
     return api_morph_inspect(
         MorphInspectRequest(
-            upload_files=uploads,
-            target_genus=req.target_genus,
-            bauplan_id=req.bauplan_id,
+            paths=paths,
+            target_genus=req.target_genus or str(act.get("target_genus") or ""),
+            bauplan_id=req.bauplan_id if req.bauplan_id != "auto" else str(act.get("bauplan_id") or "auto"),
             preset_id="auto_recommended",
         ),
         request,

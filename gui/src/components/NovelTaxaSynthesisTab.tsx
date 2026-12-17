@@ -9,24 +9,16 @@ import type {
   EvolutionaryModeSpec,
   FollowupAnnotationsResponse,
   SynthesisEvaluateResponse,
-  SynthesisScenarioPreset,
 } from "../types/synthesis";
 
 interface NovelTaxaSynthesisTabProps {
   locale?: LocaleCode;
   evalResult: SynthesisEvaluateResponse | null;
   evolutionaryModes: EvolutionaryModeSpec[];
-  scenarios: SynthesisScenarioPreset[];
-  selectedScenario: string;
   selectedEvoMode: string;
-  scaleCalibrated: boolean;
-  singleLocusOnly: boolean;
   busy: boolean;
   typeDesigRev?: number;
-  onChangeScenario: (id: string) => void;
   onChangeEvoMode: (modeId: string) => void;
-  onToggleScaleCalibrated: (val: boolean) => void;
-  onToggleSingleLocus: (val: boolean) => void;
   onReevaluate: () => void;
   onOpenPlateCustomizer: () => void;
   onInspectVoucher?: (catalogNumber: string) => void;
@@ -108,24 +100,8 @@ export function NovelTaxaSynthesisTab(props: NovelTaxaSynthesisTabProps) {
           </div>
         </div>
 
-        <div className="grid-2" style={{ gap: 12, marginBottom: 12 }}>
-          <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12 }}>
-            <span className="muted">{tr(loc, "synthScenarioLabel")}</span>
-            <select
-              className="select-ctrl"
-              data-testid="synthesis-scenario-select"
-              value={props.selectedScenario}
-              onChange={(e) => props.onChangeScenario(e.target.value)}
-            >
-              {props.scenarios.map((sc) => (
-                <option key={sc.scenario_id} value={sc.scenario_id}>
-                  {sc.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12 }}>
+        <div style={{ display: "grid", gap: 10 }}>
+          <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12, maxWidth: 480 }}>
             <span className="muted">{tr(loc, "synthEvoModeLabel")}</span>
             <select
               className="select-ctrl"
@@ -140,27 +116,9 @@ export function NovelTaxaSynthesisTab(props: NovelTaxaSynthesisTabProps) {
               ))}
             </select>
           </label>
-        </div>
-
-        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", padding: "9px 12px", borderRadius: 10, background: "var(--bg-canvas)", border: "1px solid var(--border-subtle)" }}>
-          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, cursor: "pointer" }}>
-            <input
-              type="checkbox"
-              data-testid="scale-calibrated-checkbox"
-              checked={props.scaleCalibrated}
-              onChange={(e) => props.onToggleScaleCalibrated(e.target.checked)}
-            />
-            <span>Calibrated physical mm scale bar present</span>
-          </label>
-          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, cursor: "pointer" }}>
-            <input
-              type="checkbox"
-              data-testid="single-locus-cap-checkbox"
-              checked={props.singleLocusOnly}
-              onChange={(e) => props.onToggleSingleLocus(e.target.checked)}
-            />
-            <span>Simulate single-locus Sanger barcode only (ITS / matK / rbcL)</span>
-          </label>
+          <div className="muted" style={{ fontSize: 11.5 }}>
+            Scale calibration, molecular tier, and lineage divergence cards are derived exclusively from real active-study measurements and pipeline outputs.
+          </div>
         </div>
       </section>
 
@@ -203,6 +161,15 @@ export function NovelTaxaSynthesisTab(props: NovelTaxaSynthesisTabProps) {
       )}
 
       <div style={{ display: "grid", gap: 12 }} data-testid="novel-entity-cards-list">
+        {visibleEntities.length === 0 && (
+          <section className="panel-card" data-testid="synthesis-empty-state" style={{ fontSize: 12.5 }}>
+            <strong>No Empirical Candidate Lineages or Discordant Specimens Yet</strong>
+            <div className="muted" style={{ marginTop: 4 }}>
+              {props.evalResult?.reason ||
+                "Run Steps 02-07 in Analysis Composer to evaluate real morphometric, ecological, and genomic concordance. Putative novel lineages, hybrids, and misidentifications appear here only when supported by empirical pipeline outputs."}
+            </div>
+          </section>
+        )}
         {visibleEntities.map((ent) => {
           const tc = conceptById[ent.novel_entity_id];
           const prim = tc?.primary_designation;
@@ -240,7 +207,10 @@ export function NovelTaxaSynthesisTab(props: NovelTaxaSynthesisTabProps) {
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 5 }}>
                   <div className="muted" style={{ fontSize: 11.5, textAlign: "right" }}>
-                    Nearest sister: <span className="taxon-serif">{ent.target_parent_or_sister}</span> ({ent.decimalLatitude.toFixed(2)}°, {ent.decimalLongitude.toFixed(2)}°)
+                    Nearest sister: <span className="taxon-serif">{ent.target_parent_or_sister}</span>
+                    {ent.decimalLatitude != null && ent.decimalLongitude != null
+                      ? ` (${ent.decimalLatitude.toFixed(2)}°, ${ent.decimalLongitude.toFixed(2)}°)`
+                      : ""}
                   </div>
                   {props.onOpenTypeModal && (
                     <button

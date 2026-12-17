@@ -364,8 +364,9 @@ def api_get_followup_annotations(request: Request, followup_dir: Optional[str] =
     """Load post-delimitation follow-up annotation queue, IUCN EOO/AOO summary, and RFC 7946 GeoJSON."""
     target_dir: Optional[Path] = Path(followup_dir).resolve() if followup_dir else None
     if target_dir is None:
-        ws_root = Path(getattr(request.app.state, "workspace_root", Path.cwd())).resolve()
-        runs_root = ws_root / "runs"
+        act = getattr(request.app.state, "active_study", None)
+        base_root = Path(str(act["study_dir"])) if isinstance(act, dict) and act.get("study_dir") else Path(getattr(request.app.state, "workspace_root", Path.cwd())).resolve()
+        runs_root = base_root / "runs"
         if runs_root.is_dir():
             cands = sorted(runs_root.rglob("followup_recruitment_manifest.json"), key=lambda p: p.stat().st_mtime, reverse=True)
             if cands:

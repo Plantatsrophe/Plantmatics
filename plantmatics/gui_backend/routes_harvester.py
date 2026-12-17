@@ -139,132 +139,93 @@ def _to_harvest_query(body: HarvestRunRequest) -> HarvestQuery:
     )
 
 
-def _build_demo_global_harvest(body: HarvestRunRequest, vault: CredentialVault) -> Dict[str, Any]:
-    """Deterministic offline multi-portal preview harvest for instant GUI exploration & E2E."""
-    genus = body.target_genus.strip() or (body.taxa[0].split()[0] if body.taxa else "Eucalyptus")
+def _load_active_study_raw_harvest(request: Request, body: HarvestRunRequest, vault: CredentialVault) -> Dict[str, Any]:
+    """Run real cross-portal PID deduplication and scope QC on the active study's real staged portal feed."""
+    act = getattr(request.app.state, "active_study", None)
+    if not isinstance(act, dict) or not act.get("study_dir"):
+        raise HTTPException(
+            status_code=422,
+            detail="No active study selected. Launch a Sandbox Tutorial or open a Live Study before syncing raw portal vouchers.",
+        )
+    study_dir = Path(str(act["study_dir"])).resolve()
+    raw_json_p = study_dir / "data" / "portal_harvest_raw.json"
+    raw_records: List[Dict[str, Any]] = []
+    if raw_json_p.is_file():
+        payload = json.loads(raw_json_p.read_text(encoding="utf-8"))
+        raw_records = list(payload.get("records") or [])
+    else:
+        db_p = Path(str(act.get("db_path") or (study_dir / "plantmatics.sqlite")))
+        if db_p.is_file():
+            from plantmatics.core.db.store.db import get_db_connection
+            conn = get_db_connection(db_path=db_p, init_schema=False)
+            try:
+                cur = conn.execute("SELECT * FROM vouchers ORDER BY catalogNumber ASC LIMIT 2000;")
+                cols = [d[0] for d in cur.description]
+                raw_records = [dict(zip(cols, r)) for r in cur.fetchall()]
+            finally:
+                conn.close()
+    if not raw_records:
+        raise HTTPException(
+            status_code=422,
+            detail="Active study has no staged raw portal vouchers yet. Run a live multi-portal harvest or import local scans.",
+        )
+
+    genus = str(body.target_genus or act.get("target_genus") or "").strip() or "Plantae"
     routing = resolve_smart_portals_for_scope(
-        geographic_scope=body.geographic_scope,
+        geographic_scope=body.geographic_scope or str(act.get("geographic_scope") or "global"),
         countries=body.countries,
         tdwg_regions=body.tdwg_regions,
         target_genus=genus,
         vault=vault,
     )
     selected = list(dict.fromkeys(body.portals if body.portals else routing["selected_portals"]))
-    explicit_sp = [t.strip() for t in body.taxa if t and len(t.strip().split()) >= 2]
-    sp1 = explicit_sp[0] if explicit_sp else (f"{genus} globulus" if genus.lower() == "eucalyptus" else f"{genus} dubia")
-    sp2 = explicit_sp[1] if len(explicit_sp) > 1 else (explicit_sp[0] if explicit_sp else (f"{genus} regnans" if genus.lower() == "eucalyptus" else f"{genus} aurea"))
-
-    raw_demo: List[Dict[str, Any]] = [
-        {
-            "catalogNumber": "MEL245102", "institutionCode": "MEL", "scientificName": sp1,
-            "persistent_specimen_pid": "https://id.biodiversity.org.au/specimen/mel245102",
-            "countryCode": "AU", "stateProvince": "Tasmania", "decimalLatitude": -42.882, "decimalLongitude": 147.327,
-            "recordedBy": "R. Brown", "recordNumber": "412", "year": 1804, "typeStatus": "ISOTYPE",
-            "tdwg_range_status": "native_tdwg", "georef_qc_status": "valid",
-            "data_source": "GBIF", "_portal_id": "gbif", "_portal_label": "GBIF",
-            "media": [{"type": "StillImage", "identifier": "https://images.ala.org.au/image/proxyImage/mel245102"}],
-            "image_preview": "/tutorial_assets/packera_01_NCU00377925.webp",
-        },
-        {
-            # Overlapping mirror of the exact same MEL sheet returned by AVH / ALA
-            "catalogNumber": "MEL245102", "institutionCode": "MEL", "scientificName": sp1,
-            "persistent_specimen_pid": "https://id.biodiversity.org.au/specimen/mel245102",
-            "countryCode": "AU", "stateProvince": "Tasmania", "locality": "Mount Wellington slopes, 420 m",
-            "decimalLatitude": -42.882, "decimalLongitude": 147.327, "recordedBy": "R. Brown", "recordNumber": "412",
-            "year": 1804, "typeStatus": "ISOTYPE", "tdwg_range_status": "native_tdwg", "georef_qc_status": "valid",
-            "data_source": "AVH / ALA", "_portal_id": "avh_ala", "_portal_label": "AVH / ALA",
-            "media": [{"type": "StillImage", "identifier": "https://iiif.rbg.vic.gov.au/mel245102/full/max/0/default.jpg"}],
-            "image_preview": "/tutorial_assets/packera_01_NCU00377925.webp",
-        },
-        {
-            "catalogNumber": "K000841299", "institutionCode": "K", "scientificName": sp1,
-            "persistent_specimen_pid": "https://specimens.kew.org/herbarium/K000841299",
-            "countryCode": "AU", "stateProvince": "Victoria", "decimalLatitude": -37.542, "decimalLongitude": 145.712,
-            "recordedBy": "J. D. Hooker", "recordNumber": "889", "year": 1841, "typeStatus": "",
-            "tdwg_range_status": "native_tdwg", "georef_qc_status": "valid",
-            "data_source": "DiSSCo", "_portal_id": "dissco", "_portal_label": "DiSSCo",
-            "media": [{"type": "StillImage", "identifier": "https://iiif.kew.org/K000841299/full/max/0/default.jpg"}],
-            "image_preview": "/tutorial_assets/quercus_01_CCUH0007128.webp",
-        },
-        {
-            "catalogNumber": "L.2881044", "institutionCode": "L", "scientificName": sp2,
-            "persistent_specimen_pid": "https://data.biodiversitydata.nl/naturalis/specimen/L.2881044",
-            "countryCode": "ID", "stateProvince": "Java", "decimalLatitude": None, "decimalLongitude": None,
-            "recordedBy": "C. L. Blume", "recordNumber": "1203", "year": 1825, "typeStatus": "HOLOTYPE",
-            "tdwg_range_status": "ungeoreferenced_morph_only", "georef_qc_status": "ungeoreferenced_morph_only",
-            "data_source": "Naturalis (L/WAG/U)", "_portal_id": "naturalis", "_portal_label": "Naturalis (L/WAG/U)",
-            "media": [{"type": "StillImage", "identifier": "https://medialib.naturalis.nl/file/id/L.2881044/format/large"}],
-            "image_preview": "/tutorial_assets/asplenium_01_CSUNIV0000620.webp",
-        },
-        {
-            "catalogNumber": "CANB0041288", "institutionCode": "CANB", "scientificName": sp2,
-            "persistent_specimen_pid": "https://id.biodiversity.org.au/specimen/canb0041288",
-            "countryCode": "AU", "stateProvince": "New South Wales", "decimalLatitude": -35.281, "decimalLongitude": 149.128,
-            "recordedBy": "M. Crisp", "recordNumber": "7821", "year": 1998, "typeStatus": "",
-            "tdwg_range_status": "native_tdwg", "georef_qc_status": "valid",
-            "data_source": "AVH / ALA", "_portal_id": "avh_ala", "_portal_label": "AVH / ALA",
-            "media": [{"type": "StillImage", "identifier": "https://images.ala.org.au/image/proxyImage/canb0041288"}],
-            "image_preview": "/tutorial_assets/quercus_01_CCUH0007128.webp",
-        },
-        {
-            "catalogNumber": "NCU004512", "institutionCode": "NCU", "scientificName": sp2,
-            "persistent_specimen_pid": "https://sernecportal.org/NCU004512",
-            "countryCode": "US", "stateProvince": "North Carolina", "decimalLatitude": 35.421, "decimalLongitude": -80.194,
-            "recordedBy": "A. Weakley", "recordNumber": "9412", "year": 2019, "typeStatus": "",
-            "tdwg_range_status": "native_tdwg", "georef_qc_status": "valid",
-            "data_source": "Symbiota:SERNEC", "_portal_id": "symbiota", "_portal_label": "Symbiota:SERNEC",
-            "media": [{"type": "StillImage", "identifier": "https://sernecportal.org/imglib/orig/NCU004512_lg.jpg"}],
-            "image_preview": "/tutorial_assets/packera_01_NCU00377925.webp",
-        },
-    ]
-    if "specieslink" in selected and vault.get_api_key("specieslink"):
-        raw_demo.append({
-            "catalogNumber": "RB00612844", "institutionCode": "RB", "scientificName": sp2,
-            "persistent_specimen_pid": "https://specieslink.net/col/RB/RB00612844",
-            "countryCode": "BR", "stateProvince": "Minas Gerais", "decimalLatitude": -19.245, "decimalLongitude": -43.591,
-            "recordedBy": "G. Martinelli", "recordNumber": "17302", "year": 2012, "typeStatus": "",
-            "tdwg_range_status": "native_tdwg", "georef_qc_status": "valid",
-            "data_source": "speciesLink (CRIA)", "_portal_id": "specieslink", "_portal_label": "speciesLink (CRIA)",
-            "media": [{"type": "StillImage", "identifier": "https://images.splink.org.br/large/RB00612844.jpg"}],
-            "image_preview": "/tutorial_assets/quercus_01_CCUH0007128.webp",
-        })
+    for rec in raw_records:
+        ds = str(rec.get("data_source") or "GBIF").lower()
+        pid = "symbiota" if ("symbiota" in ds or "sernec" in ds) else ("idigbio" if "idigbio" in ds else "gbif")
+        rec.setdefault("_portal_id", pid)
+        rec.setdefault("_portal_label", str(rec.get("data_source") or pid.upper()))
+        rec.setdefault("georef_qc_status", "valid" if (rec.get("decimalLatitude") is not None and rec.get("decimalLongitude") is not None) else "ungeoreferenced_morph_only")
 
     bbox_t = (float(body.bbox[0]), float(body.bbox[1]), float(body.bbox[2]), float(body.bbox[3])) if body.bbox and len(body.bbox) == 4 else None
-    scoped_demo = [
-        r for r in raw_demo
+    scoped = [
+        r for r in raw_records
         if record_in_global_scope(
             r, geographic_scope=body.geographic_scope, countries=body.countries,
             states_provinces=body.states_provinces, tdwg_regions=body.tdwg_regions,
             bbox=bbox_t, retain_ungeoreferenced=body.retain_ungeoreferenced,
         )
     ]
-    fused, dedup_stats = fuse_cross_portal_records(scoped_demo or raw_demo)
-    gbif_doi = "10.15468/dl.pm2demo" if (body.request_gbif_doi and vault.get_status("gbif_downloads").configured) else ""
+    fused, dedup_stats = fuse_cross_portal_records(scoped or raw_records)
+    by_portal: Dict[str, int] = {}
+    for r in raw_records:
+        pid = str(r.get("_portal_id") or "gbif")
+        by_portal[pid] = by_portal.get(pid, 0) + 1
     portal_summaries = [
         {
             "portal_id": pid,
             "portal_label": pid.upper(),
-            "fetched_count": sum(1 for r in raw_demo if r.get("_portal_id") == pid),
-            "total_available": 140 if pid == "gbif" else (62 if pid == "idigbio" else 28),
+            "fetched_count": by_portal.get(pid, 0),
+            "total_available": by_portal.get(pid, 0),
             "needs_api_key": bool(pid in {"specieslink", "tropicos"} and not vault.get_api_key(pid)),
             "error": "",
-            "download_doi": gbif_doi if pid == "gbif" else "",
-            "download_key": "0000123-demo" if (pid == "gbif" and gbif_doi) else "",
-            "elapsed_s": 0.14,
+            "download_doi": "",
+            "download_key": "",
+            "elapsed_s": 0.02,
         }
-        for pid in selected
+        for pid in dict.fromkeys([*selected, *by_portal.keys()])
     ]
+    taxa_found = sorted({str(r.get("species_standardized") or r.get("scientificName") or "").strip() for r in fused if str(r.get("species_standardized") or r.get("scientificName") or "").strip()})
     return {
         "target_genus": genus,
-        "queried_taxa": body.taxa or [sp1, sp2],
+        "queried_taxa": body.taxa or taxa_found or [genus],
         "selected_portals": selected,
         "recommended_optional_keys": routing["recommended_optional_keys"],
         "portal_summaries": portal_summaries,
         "dedup_stats": dedup_stats,
-        "gbif_download_doi": gbif_doi,
+        "gbif_download_doi": "",
         "jstor_bridge_summary": None,
-        "n_backbone_profiles": 2,
-        "elapsed_s": 0.28,
+        "n_backbone_profiles": len(taxa_found),
+        "elapsed_s": 0.05,
         "records": fused,
     }
 
@@ -368,34 +329,37 @@ def api_delete_custom_portal(request: Request, portal_id: str) -> Dict[str, Any]
 def api_estimate_harvest(request: Request, body: HarvestRunRequest) -> Dict[str, Any]:
     vault = _get_vault(request)
     if body.demo:
-        routing = resolve_smart_portals_for_scope(
-            geographic_scope=body.geographic_scope,
-            countries=body.countries,
-            tdwg_regions=body.tdwg_regions,
-            target_genus=body.target_genus,
-            vault=vault,
-        )
-        sel = list(dict.fromkeys(body.portals if body.portals else routing["selected_portals"]))
+        res = _load_active_study_raw_harvest(request, body, vault)
         counts = {
-            pid: {
-                "count": 0 if (pid in {"specieslink", "tropicos"} and not vault.get_api_key(pid)) else (420 if pid == "gbif" else (185 if pid == "idigbio" else 94)),
-                "status": "needs_api_key" if (pid in {"specieslink", "tropicos"} and not vault.get_api_key(pid)) else "ok",
-            }
-            for pid in sel
+            p["portal_id"]: {"count": int(p["fetched_count"]), "status": "needs_api_key" if p.get("needs_api_key") else "ok"}
+            for p in res.get("portal_summaries", [])
         }
         return {
             "portals": counts,
             "estimated_total_records": sum(int(v["count"]) for v in counts.values()),
-            "queried_taxa": body.taxa or [body.target_genus],
+            "queried_taxa": res.get("queried_taxa") or [body.target_genus],
         }
     return estimate_global_harvest_counts(_to_harvest_query(body), portals=body.portals, vault=vault)
+
+
+@router.post("/sync-active-study")
+def api_sync_active_study_harvest(request: Request, body: HarvestRunRequest) -> Dict[str, Any]:
+    """Run real deduplication and georeference QC on the active study's staged multi-portal DwC feed."""
+    vault = _get_vault(request)
+    res = _load_active_study_raw_harvest(request, body, vault)
+    summary = {k: v for k, v in res.items() if k != "records"}
+    summary["geographic_scope"] = body.geographic_scope
+    summary["n_unique_vouchers"] = len(res.get("records") or ())
+    summary["sample_records"] = (res.get("records") or ())[:24]
+    request.app.state.harvester_session = summary
+    return summary
 
 
 @router.post("/run")
 def api_run_global_harvest(request: Request, body: HarvestRunRequest) -> Dict[str, Any]:
     vault = _get_vault(request)
     if body.demo:
-        res = _build_demo_global_harvest(body, vault)
+        res = _load_active_study_raw_harvest(request, body, vault)
     else:
         res = run_global_voucher_harvest(
             _to_harvest_query(body),

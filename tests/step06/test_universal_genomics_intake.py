@@ -209,12 +209,22 @@ class TestUniversalGenomicsIntake(unittest.TestCase):
             self.assertEqual(len(cat_body["catalog"]), 21)
             self.assertEqual(len(cat_body["bundled_bio_toolchain"]), 8)
 
-            r_demo = client.post("/api/v2/genomics/demo-load", json={"target_genus": "Quercus"})
-            self.assertEqual(r_demo.status_code, 200)
+            # Legacy synthetic /demo-load endpoint must be gone (404)
+            self.assertEqual(client.post("/api/v2/genomics/demo-load", json={"target_genus": "Quercus"}).status_code, 404)
+
+            # Stage real public NCBI GenBank FASTA, empirical VCF, and CCDB cytology CSV into active study
+            import shutil
+            st_dir = root / "studies" / "quercus_geno_test"
+            real_q = Path(__file__).resolve().parents[2] / "data" / "tutorial_raw_inputs" / "quercus_syngameon"
+            shutil.copytree(real_q / "genomics", st_dir / "data" / "genomics")
+            shutil.copytree(real_q / "cytology", st_dir / "data" / "cytology")
+            app.state.active_study = {"study_id": "quercus_geno_test", "study_dir": str(st_dir), "db_path": str(db_path), "target_genus": "Quercus", "bauplan_id": "woody_simple_branch"}
+
+            r_demo = client.post("/api/v2/genomics/sync-active-study", json={"target_genus": "Quercus"})
+            self.assertEqual(r_demo.status_code, 200, r_demo.text)
             demo_body = r_demo.json()
-            self.assertEqual(len(demo_body["profile"]["files"]), 4)
-            self.assertTrue(demo_body["profile"]["has_read_depths"])
-            self.assertIn("multi_compartment", demo_body["profile"]["capabilities"])
+            self.assertGreaterEqual(len(demo_body["profile"]["files"]), 3)
+            self.assertGreaterEqual(demo_body["profile"]["n_samples"], 4)
 
             r_plan = client.post("/api/v2/genomics/plan", json={"preset_id": "fast_triage"})
             self.assertEqual(r_plan.status_code, 200)

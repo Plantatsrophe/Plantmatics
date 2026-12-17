@@ -1,19 +1,5 @@
 #!/usr/bin/env python3
-"""
-===============================================================================
-Module: step02_lm3_native_runner.py
-Project: Plantmatics: Integrative Taxonomic Delimitation Pipeline
-Affiliation: University of North Carolina at Chapel Hill Herbarium (NCU)
-
-Description:
-    Phase 2A native LeafMachine3 execution runner. Stages active curated voucher
-    images as symlinks (with hard-link fallback when distinct catalogNumbers
-    reference the same file), synthesizes `LM3_settings.plantmatics.yaml` from
-    `LeafMachine3/LM3_settings.yaml` with zero custom ML threshold gates, sets
-    `LD_LIBRARY_PATH` and `LM3_MODELS_DIR` for `.venv_LM3` CUDA execution, and
-    invokes `leafmachine3.machine3` directly.
-===============================================================================
-"""
+"""Phase 2A native LeafMachine3 execution runner (stages curated scans and invokes `leafmachine3.machine3`)."""
 
 from __future__ import annotations
 
@@ -64,9 +50,13 @@ def resolve_voucher_image_path(
     """Resolve a voucher image file across absolute, workspace-relative, and `raw_vouchers/` paths."""
     s = str(raw_image_path or "").strip()
     candidates: List[Path] = []
+    study_env = os.environ.get("PLANTMATICS_STUDY_DIR", "").strip()
+    study_root = Path(study_env).resolve() if study_env else None
     if s and s.lower() not in {"nan", "none", "na"}:
         p = Path(s)
         candidates.append(p if p.is_absolute() else (project_root / p))
+        if not p.is_absolute() and study_root is not None:
+            candidates.insert(0, study_root / p)
         if not p.is_absolute() and output_dir is not None:
             candidates.append(output_dir / p)
         for base_cand in list(candidates):
@@ -76,6 +66,9 @@ def resolve_voucher_image_path(
     cat = str(catalog_number or "").strip()
     if cat:
         roots = [project_root / "data" / "raw_vouchers"]
+        if study_root is not None:
+            roots.insert(0, study_root / "data" / "raw_vouchers")
+            roots.insert(1, study_root / "scans")
         if output_dir is not None:
             roots.insert(0, output_dir / "raw_vouchers")
         for r_dir in roots:

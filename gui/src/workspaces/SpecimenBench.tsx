@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DownloadCloud, FolderOpen, Play, Search } from "lucide-react";
-import type { VisionPreviewResult } from "../api/visionPreviewApi";
+import { previewStudyVoucherVision, type VisionPreviewResult } from "../api/visionPreviewApi";
 import { DeepZoomCanvas } from "../components/DeepZoomCanvas";
 import { DropVisionPreviewBar } from "../components/DropVisionPreviewBar";
 import { EvidenceInspector } from "../components/EvidenceInspector";
@@ -31,11 +31,14 @@ interface SpecimenBenchProps {
   onJumpToPlot: () => void;
   onOpenCuratorSettings: () => void;
   isLiveStudy?: boolean;
+  activeStudyId?: string;
   activeStudyName?: string;
   onOpenHarvester?: () => void;
   onOpenComposer?: () => void;
   onOpenWelcome?: () => void;
+  onOpenInstallWizard?: () => void;
   onOpenTypeModal?: (req: TypeModalRequest) => void;
+  onToast?: (msg: string, kind?: "info" | "success" | "error") => void;
 }
 
 export function SpecimenBench(props: SpecimenBenchProps) {
@@ -47,6 +50,7 @@ export function SpecimenBench(props: SpecimenBenchProps) {
   const [compareType, setCompareType] = useState(false);
   const [filmScrollTop, setFilmScrollTop] = useState(0);
   const [visionPreview, setVisionPreview] = useState<VisionPreviewResult | null>(null);
+  const [liveVisionBusy, setLiveVisionBusy] = useState(false);
   const filmListRef = useRef<HTMLDivElement>(null);
 
   const filtered = useMemo(() => {
@@ -97,7 +101,8 @@ export function SpecimenBench(props: SpecimenBenchProps) {
       lobe_depth_ratio: 0,
       vest_density: 0,
       capitula_count: 0,
-      pixels_per_mm: visionPreview.ruler.pixels_per_mm ?? 10.0,
+      pixels_per_mm: visionPreview.ruler.pixels_per_mm ?? null,
+      is_calibrated_mm: Boolean(visionPreview.ruler.calibrated),
       sheet_image_uri: visionPreview.preview_image_uri,
       thumb_image_uri: visionPreview.preview_image_uri,
       micro_images: [],
@@ -254,6 +259,22 @@ export function SpecimenBench(props: SpecimenBenchProps) {
 
   const misidN = props.vouchers.filter((v) => v.triage_status === "Likely_Misidentification").length;
 
+  async function handleRunLiveVoucherVision() {
+    if (!active || !props.activeStudyId) return;
+    setLiveVisionBusy(true);
+    try {
+      const res = await previewStudyVoucherVision(props.activeStudyId, active.catalogNumber);
+      setVisionPreview(res); setShowMask(true);
+      props.onToast?.(`LeafMachine3 ONNX detected ${res.detections.length} organ(s) in ${Math.round(res.elapsed_ms)} ms.`, "success");
+    } catch (err) {
+      const e = err as Error & { status?: number; errorCode?: string };
+      if (e.status === 428 || e.errorCode === "PM-VISION-MODELS-REQUIRED" || e.message.includes("PM-VISION-MODELS-REQUIRED")) {
+        props.onOpenInstallWizard?.();
+        props.onToast?.("Install real LeafMachine3 ONNX vision models in the Install Wizard to run live segmentation.", "info");
+      } else { props.onToast?.(`Live ONNX vision failed: ${e.message}`, "error"); }
+    } finally { setLiveVisionBusy(false); }
+  }
+
   return (
     <div className="bench-3col">
       <aside className="filmstrip-pane" aria-label={tr(props.locale, "benchFilmstrip")} data-testid="voucher-filmstrip">
@@ -378,6 +399,8 @@ export function SpecimenBench(props: SpecimenBenchProps) {
         showMask={showMask}
         compareType={compareType}
         visionPreview={visionPreview}
+        liveVisionBusy={liveVisionBusy}
+        onRunLiveVision={props.activeStudyId ? () => void handleRunLiveVoucherVision() : undefined}
         onChangeToolMode={setToolMode}
         onToggleMask={() => setShowMask((v) => !v)}
         onToggleCompareType={() => setCompareType((v) => !v)}

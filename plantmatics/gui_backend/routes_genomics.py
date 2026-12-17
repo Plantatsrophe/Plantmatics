@@ -105,74 +105,6 @@ def _stage_uploads(request: Request, uploads: List[UploadedGeneticFile]) -> List
     return staged
 
 
-def _build_demo_multiformat_files(target_genus: str) -> List[UploadedGeneticFile]:
-    g = re.sub(r"[^A-Za-z]", "", target_genus or "Packera") or "Packera"
-    samps = [
-        f"{g}_alpha_01", f"{g}_alpha_02", f"{g}_alpha_03",
-        f"{g}_beta_01", f"{g}_beta_02", f"{g}_beta_03",
-        f"{g}_hyb_01", "Outgroup_sp_01",
-    ]
-    vcf_lines = [
-        "##fileformat=VCFv4.2",
-        "##FORMAT=<ID=GT,Number=1,Type=String,Description=\"Genotype\">",
-        "##FORMAT=<ID=AD,Number=R,Type=Integer,Description=\"Allelic depths\">",
-        "##FORMAT=<ID=DP,Number=1,Type=Integer,Description=\"Read depth\">",
-        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(samps),
-    ]
-    for loc in range(1, 61):
-        calls = []
-        for idx in range(len(samps)):
-            if idx < 3:
-                gt, ad = ("0/0", "24,0") if loc % 5 != 0 else ("0/1", "12,12")
-            elif idx < 6:
-                gt, ad = ("1/1", "0,26") if loc % 4 != 0 else ("0/1", "11,13")
-            elif idx == 6:
-                gt, ad = ("0/1", "14,14")
-            else:
-                gt, ad = ("0/0", "22,0") if loc % 2 == 0 else ("1/1", "0,22")
-            calls.append(f"{gt}:{ad}:26")
-        vcf_lines.append(f"ctg{loc}\t{100 + loc}\tsnp_{loc}\tA\tG\t60\tPASS\t.\tGT:AD:DP\t" + "\t".join(calls))
-
-    plastid_fa = "\n".join([
-        f">{samps[0]}\nATGTCACCACAAACAGAGACTAAAGCAAGTGTTGGATTCAAAGCTGGTGTTAAAGATTAT",
-        f">{samps[1]}\nATGTCACCACAAACAGAGACTAAAGCAAGTGTTGGATTCAAAGCTGGTGTTAAAGATTAT",
-        f">{samps[2]}\nATGTCACCACAAACAGAGACTAAAGCAAGTGTTGGATTCAAAGCTGGTGTTAAAGATTAC",
-        f">{samps[3]}\nATGTCACCACAAACCGAGACTAAAGCAAGTGTTGGATTCCAAGCTGGTGTTAAAGATTGG",
-        f">{samps[4]}\nATGTCACCACAAACCGAGACTAAAGCAAGTGTTGGATTCCAAGCTGGTGTTAAAGATTGG",
-        f">{samps[5]}\nATGTCACCACAAACCGAGACTAAAGCAAGTGTTGGATTCCAAGCTGGTGTTAAAGATTGT",
-        f">{samps[6]}\nATGTCACCACAAACCGAGACTAAAGCAAGTGTTGGATTCCAAGCTGGTGTTAAAGATTGG",
-        f">{samps[7]}\nATGTCACCACAAACAGAGACGAAAGCAAGTGTTGGATTCCAAGCTGGTGTGAAAGATTCC",
-    ]) + "\n"
-
-    cyto_csv = "\n".join([
-        "genetic_sample_id,species_standardized,ploidy_level,2n,2c_pg",
-        f"{samps[0]},{g} alpha,2,46,2.1",
-        f"{samps[1]},{g} alpha,2,46,2.1",
-        f"{samps[3]},{g} beta,4,92,4.2",
-        f"{samps[4]},{g} beta,4,92,4.3",
-        f"{samps[6]},{g} sp. nov.,4,92,4.1",
-    ]) + "\n"
-
-    meta_csv = "\n".join([
-        "genetic_sample_id,species_standardized,role_in_run,decimalLatitude,decimalLongitude",
-        f"{samps[0]},{g} alpha,ingroup,35.91,-79.05",
-        f"{samps[1]},{g} alpha,ingroup,35.88,-79.12",
-        f"{samps[2]},{g} alpha,ingroup,35.95,-79.01",
-        f"{samps[3]},{g} beta,ingroup,34.62,-80.52",
-        f"{samps[4]},{g} beta,ingroup,34.58,-80.49",
-        f"{samps[5]},{g} beta,ingroup,34.67,-80.55",
-        f"{samps[6]},{g} sp. nov.,putative_hybrid,35.20,-79.80",
-        f"{samps[7]},Outgroup species,outgroup,36.10,-78.90",
-    ]) + "\n"
-
-    return [
-        UploadedGeneticFile(filename=f"{g.lower()}_radseq_snps.vcf", content_text="\n".join(vcf_lines) + "\n"),
-        UploadedGeneticFile(filename=f"{g.lower()}_plastid_rbcL.fasta", content_text=plastid_fa),
-        UploadedGeneticFile(filename=f"{g.lower()}_cytology_flow.csv", content_text=cyto_csv),
-        UploadedGeneticFile(filename=f"{g.lower()}_sample_metadata.csv", content_text=meta_csv),
-    ]
-
-
 @router.get("/analyses")
 def api_genomics_analyses(request: Request) -> Dict[str, Any]:
     """Return full 21-analysis catalog, 6 presets, 8-binary toolchain status, and active session."""
@@ -218,12 +150,29 @@ def api_genomics_inspect(req: GenomicsInspectRequest, request: Request) -> Dict[
     return sess
 
 
-@router.post("/demo-load")
-def api_genomics_demo_load(req: GenomicsDemoRequest, request: Request) -> Dict[str, Any]:
-    """Load an interactive multi-format example bundle (VCF + plastid FASTA + cytology + metadata)."""
-    uploads = _build_demo_multiformat_files(req.target_genus)
+@router.post("/sync-active-study")
+def api_genomics_sync_active_study(req: GenomicsDemoRequest, request: Request) -> Dict[str, Any]:
+    """Inspect real staged NCBI GenBank FASTA, empirical VCF, and CCDB cytology files from the active study."""
+    from plantmatics.gui_backend.sandbox_study_launcher import discover_study_modality_files
+
+    act = getattr(request.app.state, "active_study", None)
+    if not isinstance(act, dict) or not act.get("study_dir"):
+        raise HTTPException(
+            status_code=422,
+            detail="No active study selected. Launch a Sandbox Tutorial or open a Live Study first.",
+        )
+    paths = discover_study_modality_files(Path(str(act["study_dir"]))).get("genomics", [])
+    if not paths:
+        raise HTTPException(
+            status_code=422,
+            detail="No genetic alignments (FASTA/VCF) or cytology tables exist in this study yet. Upload real molecular files first.",
+        )
     return api_genomics_inspect(
-        GenomicsInspectRequest(upload_files=uploads, target_genus=req.target_genus, preset_id="auto_recommended"),
+        GenomicsInspectRequest(
+            paths=paths,
+            target_genus=req.target_genus or str(act.get("target_genus") or ""),
+            preset_id="auto_recommended",
+        ),
         request,
     )
 

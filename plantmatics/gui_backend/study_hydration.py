@@ -14,7 +14,10 @@ from urllib.parse import quote
 from plantmatics.core.db.store.db import get_db_connection, upsert_vouchers_records
 from plantmatics.core.db.store.db_type_designations import list_active_type_designations
 from plantmatics.core.runtime.io_utils import safe_finite_float
-from plantmatics.gui_backend.study_organ_hydration import load_voucher_organ_regions
+from plantmatics.gui_backend.study_organ_hydration import (
+    load_voucher_organ_regions,
+    load_voucher_scale_calibrations,
+)
 from plantmatics.gui_backend.ui_contracts import build_voucher_evidence_pills
 
 _STUDY_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
@@ -171,13 +174,7 @@ def _load_table_lookup(conn: sqlite3.Connection, sql: str, params: Sequence[Any]
         return {}
 
 
-def load_study_vouchers(
-    study_dir: Path,
-    study_id: str,
-    *,
-    limit: int = 2000,
-    mode: str = "full",
-) -> Dict[str, Any]:
+def load_study_vouchers(study_dir: Path, study_id: str, *, limit: int = 2000, mode: str = "full") -> Dict[str, Any]:
     """Hydrate run-scoped SQLite vouchers, triage metrics, and study-scoped media URIs."""
     meta_p = study_dir / "study.json"
     meta = json.loads(meta_p.read_text(encoding="utf-8"))
@@ -190,21 +187,16 @@ def load_study_vouchers(
         cur = conn.execute("SELECT * FROM vouchers ORDER BY catalogNumber ASC LIMIT ?;", (int(limit),))
         v_cols = [d[0] for d in cur.description]
         v_rows = [dict(zip(v_cols, r)) for r in cur.fetchall()]
+        morph_cols = (
+            "catalogNumber, PC1, PC2, mean_blade_length_cm AS blade_length_cm, mean_blade_width_cm AS blade_width_cm, "
+            "mean_lobe_depth_ratio AS lobe_depth_ratio, mean_vest_density AS vest_density, capitula_count"
+        )
         if latest_run:
             triage_by_cat = _load_table_lookup(conn, "SELECT * FROM triage_queue WHERE run_id = ? ORDER BY catalogNumber ASC;", (latest_run,))
-            morph_by_cat = _load_table_lookup(
-                conn,
-                "SELECT catalogNumber, PC1, PC2, mean_blade_length_cm AS blade_length_cm, mean_blade_width_cm AS blade_width_cm, "
-                "mean_lobe_depth_ratio AS lobe_depth_ratio, mean_vest_density AS vest_density, capitula_count FROM otu_morphometrics WHERE run_id = ?;",
-                (latest_run,),
-            )
+            morph_by_cat = _load_table_lookup(conn, f"SELECT {morph_cols} FROM otu_morphometrics WHERE run_id = ?;", (latest_run,))
         else:
             triage_by_cat = _load_table_lookup(conn, "SELECT * FROM triage_queue ORDER BY run_id DESC, catalogNumber ASC;")
-            morph_by_cat = _load_table_lookup(
-                conn,
-                "SELECT catalogNumber, PC1, PC2, mean_blade_length_cm AS blade_length_cm, mean_blade_width_cm AS blade_width_cm, "
-                "mean_lobe_depth_ratio AS lobe_depth_ratio, mean_vest_density AS vest_density, capitula_count FROM otu_morphometrics ORDER BY run_id DESC;",
-            )
+            morph_by_cat = _load_table_lookup(conn, f"SELECT {morph_cols} FROM otu_morphometrics ORDER BY run_id DESC;")
         micro_map: Dict[str, List[Dict[str, Any]]] = {}
         if not is_summary:
             try:
@@ -223,7 +215,8 @@ def load_study_vouchers(
                         })
             except sqlite3.OperationalError:
                 pass
-        organ_regions_map = {} if is_summary else load_voucher_organ_regions(conn)
+        organ_regions_map = {} if is_summary else load_voucher_organ_regions(conn, study_dir=study_dir)
+        scale_map = {} if is_summary else load_voucher_scale_calibrations(conn)
         desig_by_cat: Dict[str, Dict[str, Any]] = {}
         for td in list_active_type_designations(conn):
             cn_d = str(td.get("catalogNumber") or "").strip()
@@ -239,7 +232,7 @@ def load_study_vouchers(
             continue
         merged: Dict[str, Any] = {**row, **morph_by_cat.get(cat, {}), **triage_by_cat.get(cat, {})}
         sp = str(merged.get("species_standardized") or merged.get("scientificName") or f"{meta.get('target_genus', 'Taxon')} sp.").strip()
-        t_stat = str(merged.get("triage_status") or merged.get("status_call") or "Pending_Review").strip()
+        t_stat = str(merged.get("triage_status") or merged.get("status_call") or ("Pending_Review" if latest_run else "Pending_Run")).strip()
         rec_tx = str(merged.get("recommended_taxon") or sp).strip()
         type_raw = str(merged.get("type_status") or "").strip()
         is_type = bool(type_raw and type_raw.lower() not in {"none", "not a type", "false", "0"})
@@ -275,7 +268,8 @@ def load_study_vouchers(
                 "summary_only": True,
             })
             continue
-        pills = _to_gui_evidence_pills({**merged, "species_standardized": sp, "triage_status": t_stat, "recommended_taxon": rec_tx, "is_type_specimen": is_type})
+        ppm_val, is_cal_mm = scale_map.get(cat, (float(safe_finite_float(merged.get("pixels_per_mm")) or 0.0), False))
+        pills = _to_gui_evidence_pills({**merged, "species_standardized": sp, "triage_status": t_stat, "recommended_taxon": rec_tx, "is_type_specimen": is_type}) if latest_run else []
         hydrated.append({
             "catalogNumber": cat,
             "plant_individual_id": int(merged.get("plant_individual_id") or 0),
@@ -304,7 +298,8 @@ def load_study_vouchers(
             "lobe_depth_ratio": float(safe_finite_float(merged.get("lobe_depth_ratio")) or 0.0),
             "vest_density": float(safe_finite_float(merged.get("vest_density")) or 0.0),
             "capitula_count": float(safe_finite_float(merged.get("capitula_count")) or 0.0),
-            "pixels_per_mm": float(safe_finite_float(merged.get("pixels_per_mm")) or 0.0),
+            "pixels_per_mm": ppm_val,
+            "is_calibrated_mm": is_cal_mm,
             "sheet_image_uri": sheet_uri,
             "thumb_image_uri": thumb_uri,
             "micro_images": micro_map.get(cat, []),
@@ -320,20 +315,18 @@ def load_study_vouchers(
         tmp.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, meta_p)
 
+    meta["has_completed_run"] = bool(latest_run)
     return {
         "study": meta,
         "voucher_count": len(hydrated),
         "vouchers": hydrated,
+        "has_completed_run": bool(latest_run),
+        "latest_run_id": latest_run,
         "evidence_manifest": _read_latest_evidence_manifest(study_dir),
     }
 
 
-def ingest_harvest_records_into_study_db(
-    db_path: Path,
-    records: Sequence[Mapping[str, Any]],
-    *,
-    target_genus: str = "",
-) -> int:
+def ingest_harvest_records_into_study_db(db_path: Path, records: Sequence[Mapping[str, Any]], *, target_genus: str = "") -> int:
     """Persist fused multi-portal voucher rows directly into a Study's SQLite `vouchers` table."""
     if not records:
         return 0

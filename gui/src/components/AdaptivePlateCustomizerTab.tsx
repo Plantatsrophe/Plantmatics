@@ -10,9 +10,11 @@ import type {
   DiagnosticCharacterItem,
   JournalSizePreset,
   Step07EvidenceManifest,
+  StudyPlateFile,
 } from "../types/synthesis";
 import { computeGlobalMapBounds, OFFLINE_COASTLINES } from "../utils/offlineBasemap";
 import { isValidCoord } from "../utils/mapGeometry";
+import { resolveMediaUrl } from "../utils/mediaUrl";
 
 interface AdaptivePlateCustomizerTabProps {
   locale?: LocaleCode;
@@ -21,6 +23,7 @@ interface AdaptivePlateCustomizerTabProps {
   captionBundle: CaptionMethodsBundle | null;
   entities: AdaptiveNovelEntityCard[];
   diagnosticCharacters: DiagnosticCharacterItem[];
+  studyPlates?: StudyPlateFile[];
   vouchers: SandboxVoucher[];
   journalPresets: JournalSizePreset[];
   basePalettes: BasePaletteSpec[];
@@ -50,6 +53,9 @@ const ALL_SLOT_TOGGLES: Array<{ id: string; label: string }> = [
 export function AdaptivePlateCustomizerTab(props: AdaptivePlateCustomizerTabProps) {
   const loc: LocaleCode = props.locale || "en";
   const [captionMode, setCaptionMode] = useState<"caption" | "methods">("caption");
+  const [selectedPlateIdx, setSelectedPlateIdx] = useState<number>(0);
+  const realPlates = props.studyPlates || [];
+  const activePlate = realPlates[selectedPlateIdx] || realPlates[0] || null;
   const plan = props.figurePlan;
   const slots = plan?.slots || [];
   const paletteMap = plan?.taxon_palette || {};
@@ -206,6 +212,36 @@ export function AdaptivePlateCustomizerTab(props: AdaptivePlateCustomizerTabProp
         </div>
       </section>
 
+      {realPlates.length > 0 && activePlate && (
+        <section className="panel-card" style={{ background: "#FFFFFF", color: "#111827" }} data-testid="real-study-plates-gallery">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+            <strong style={{ fontSize: 13.5, color: "#0F172A" }}>
+              Rendered 300-DPI Study Plates ({realPlates.length})
+            </strong>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {realPlates.map((pl, idx) => (
+                <button
+                  key={pl.rel_path}
+                  type="button"
+                  className={`chip ${idx === selectedPlateIdx ? "active" : ""}`}
+                  style={{ fontSize: 11 }}
+                  onClick={() => setSelectedPlateIdx(idx)}
+                >
+                  {pl.filename} ({pl.size_kb} KB)
+                </button>
+              ))}
+            </div>
+          </div>
+          <div style={{ textAlign: "center", background: "#F8FAFC", border: "1px solid #CBD5E1", borderRadius: 8, padding: 8 }}>
+            <img
+              src={resolveMediaUrl(activePlate.url)}
+              alt={activePlate.filename}
+              style={{ maxWidth: "100%", maxHeight: 460, objectFit: "contain", borderRadius: 4 }}
+            />
+          </div>
+        </section>
+      )}
+
       <section className="panel-card" style={{ background: "#FFFFFF", color: "#111827" }} data-testid="publication-plate-300dpi">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, borderBottom: "1px solid #E2E8F0", paddingBottom: 8 }}>
           <div>
@@ -260,43 +296,49 @@ export function AdaptivePlateCustomizerTab(props: AdaptivePlateCustomizerTabProp
 
                 {slot.slot_id === "slot_consensus" && (
                   <div style={{ background: "#FFFFFF", borderRadius: 6, border: "1px solid #E2E8F0", padding: 8, minHeight: 150 }}>
-                    {props.entities.map((ent) => (
-                      <div key={ent.novel_entity_id} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                        <div style={{ fontSize: 11.5, fontWeight: 700, color: "#0F172A" }}>
-                          {ent.novel_entity_id} — <span style={{ color: "#6D28D9" }}>{ent.recommended_rank}</span> ({ent.consensus_fraction})
-                        </div>
-                        <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.max(1, (props.manifest?.active_streams || []).length)}, 1fr)`, gap: 4 }}>
-                          {(props.manifest?.active_streams || ["Morphology"]).map((stName) => {
-                            const keyMap: Record<string, string> = {
-                              Morphology: ent.stream_morphology,
-                              Ecology: ent.stream_ecology,
-                              Phenology: ent.stream_phenology,
-                              Genomics: ent.stream_phylogenomics,
-                              Cytology: ent.stream_cytology,
-                            };
-                            const val = keyMap[stName] || "DIVERGENT";
-                            const bg = val === "DIVERGENT" ? "#6D28D9" : val === "PARTIAL" ? "#E69F00" : val === "HYBRID" ? "#D55E00" : "#0072B2";
-                            return (
-                              <div key={stName} style={{ textAlign: "center", padding: "8px 4px", borderRadius: 6, background: bg, color: "#FFFFFF", fontSize: 10.5, fontWeight: 700 }}>
-                                <div>{stName}</div>
-                                <div style={{ opacity: 0.9, fontSize: 9.5 }}>{val}</div>
-                              </div>
-                            );
-                          })}
-                        </div>
+                    {props.entities.length === 0 ? (
+                      <div style={{ fontSize: 11.5, color: "#64748B", padding: 12 }}>
+                        No empirical candidate lineages yet. Run Steps 02-07 in Analysis Composer to populate consensus streams.
                       </div>
-                    ))}
+                    ) : (
+                      props.entities.map((ent) => (
+                        <div key={ent.novel_entity_id} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                          <div style={{ fontSize: 11.5, fontWeight: 700, color: "#0F172A" }}>
+                            {ent.novel_entity_id} — <span style={{ color: "#6D28D9" }}>{ent.recommended_rank}</span> ({ent.consensus_fraction})
+                          </div>
+                          <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.max(1, (props.manifest?.active_streams || []).length)}, 1fr)`, gap: 4 }}>
+                            {(props.manifest?.active_streams || []).map((stName) => {
+                              const keyMap: Record<string, string> = {
+                                Morphology: ent.stream_morphology,
+                                Ecology: ent.stream_ecology,
+                                Phenology: ent.stream_phenology,
+                                Genomics: ent.stream_phylogenomics,
+                                Cytology: ent.stream_cytology,
+                              };
+                              const val = keyMap[stName] || "MISSING";
+                              const bg = val === "DIVERGENT" ? "#6D28D9" : val === "PARTIAL" ? "#E69F00" : val === "HYBRID" ? "#D55E00" : val === "NESTED" ? "#0072B2" : "#94A3B8";
+                              return (
+                                <div key={stName} style={{ textAlign: "center", padding: "8px 4px", borderRadius: 6, background: bg, color: "#FFFFFF", fontSize: 10.5, fontWeight: 700 }}>
+                                  <div>{stName}</div>
+                                  <div style={{ opacity: 0.9, fontSize: 9.5 }}>{val}</div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))
+                    )}
                   </div>
                 )}
 
                 {slot.slot_id === "slot_molecular_or_key" && (
                   <div style={{ background: "#FFFFFF", borderRadius: 6, border: "1px solid #E2E8F0", padding: 8, minHeight: 150, display: "flex", flexDirection: "column", gap: 6 }}>
-                    {slot.panel_kind === "ranked_diagnostic_keys" ? (
-                      props.diagnosticCharacters.slice(0, 4).map((dc) => (
+                    {props.diagnosticCharacters.length > 0 ? (
+                      props.diagnosticCharacters.slice(0, 5).map((dc) => (
                         <div key={dc.character} style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10.5, color: "#1E293B" }}>
                             <span>{dc.character}</span>
-                            <span className="mono-num">{(dc.importance * 100).toFixed(0)}%</span>
+                            <span className="mono-num">η² {(dc.importance * 100).toFixed(0)}%</span>
                           </div>
                           <div style={{ height: 7, background: "#E2E8F0", borderRadius: 999 }}>
                             <div style={{ width: `${Math.round(dc.importance * 100)}%`, height: "100%", borderRadius: 999, background: "#0F766E" }} />
@@ -304,21 +346,9 @@ export function AdaptivePlateCustomizerTab(props: AdaptivePlateCustomizerTabProp
                         </div>
                       ))
                     ) : (
-                      props.entities.map((ent) => {
-                        const score = ent.coalescent_gdi ?? ent.pairwise_fst ?? (ent.barcode_gap_k2p ? ent.barcode_gap_k2p * 10 : 0.72);
-                        const lbl = ent.coalescent_gdi != null ? `gdi = ${ent.coalescent_gdi.toFixed(2)}` : ent.pairwise_fst != null ? `Fst = ${ent.pairwise_fst.toFixed(2)}` : `K2P gap = ${(ent.barcode_gap_k2p ?? 0.03).toFixed(3)}`;
-                        return (
-                          <div key={ent.novel_entity_id} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#0F172A", fontWeight: 600 }}>
-                              <span>{ent.novel_entity_id}</span>
-                              <span className="mono-num">{lbl}</span>
-                            </div>
-                            <div style={{ height: 12, background: "#E2E8F0", borderRadius: 6 }}>
-                              <div style={{ width: `${Math.min(100, Math.round(score * 100))}%`, height: "100%", borderRadius: 6, background: "#6D28D9" }} />
-                            </div>
-                          </div>
-                        );
-                      })
+                      <div style={{ fontSize: 11.5, color: "#64748B", padding: 12 }}>
+                        No empirical character rankings yet. Run Step 02 &amp; Step 04 to rank measured organ traits across taxa.
+                      </div>
                     )}
                   </div>
                 )}

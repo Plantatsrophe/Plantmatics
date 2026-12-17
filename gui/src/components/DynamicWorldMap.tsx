@@ -129,7 +129,7 @@ export function DynamicWorldMap(props: DynamicWorldMapProps) {
       map.setLayoutProperty("pm-ecoregions-layer", "visibility", showEcoregions ? "visible" : "none");
     }
     const existingRaster = map.getSource("pm-sdm-raster") as ImageSource | undefined;
-    if (props.rasterOverlay) {
+    if (props.rasterOverlay?.image_data_url) {
       const [w, s, e, n] = props.rasterOverlay.bounds;
       const coords: [[number, number], [number, number], [number, number], [number, number]] = [[w, n], [e, n], [e, s], [w, s]];
       if (existingRaster) {

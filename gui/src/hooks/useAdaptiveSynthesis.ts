@@ -7,8 +7,8 @@ import type {
   CaptionMethodsBundle,
   EvolutionaryModeSpec,
   JournalSizePreset,
+  StudyPlateFile,
   SynthesisEvaluateResponse,
-  SynthesisScenarioPreset,
 } from "../types/synthesis";
 
 export function useAdaptiveSynthesis(params: {
@@ -26,11 +26,8 @@ export function useAdaptiveSynthesis(params: {
   const [evolutionaryModes, setEvolutionaryModes] = useState<EvolutionaryModeSpec[]>([]);
   const [journalPresets, setJournalPresets] = useState<JournalSizePreset[]>([]);
   const [basePalettes, setBasePalettes] = useState<BasePaletteSpec[]>([]);
-  const [scenarios, setScenarios] = useState<SynthesisScenarioPreset[]>([]);
-  const [selectedScenario, setSelectedScenario] = useState<string>("active_session");
+  const [studyPlates, setStudyPlates] = useState<StudyPlateFile[]>([]);
   const [selectedEvoMode, setSelectedEvoMode] = useState<string>(params.activeEvoMode || "bifurcating_sexual_msc");
-  const [scaleCalibrated, setScaleCalibrated] = useState<boolean>(true);
-  const [singleLocusOnly, setSingleLocusOnly] = useState<boolean>(false);
 
   const [selectedPresetId, setSelectedPresetId] = useState<string>("monograph_full_page");
   const [selectedPaletteId, setSelectedPaletteId] = useState<string>("okabe_ito");
@@ -86,24 +83,18 @@ export function useAdaptiveSynthesis(params: {
   );
 
   const runEvaluate = useCallback(
-    async (overrides?: { scenario?: string; evoMode?: string; scale?: boolean | null; singleLocus?: boolean }) => {
+    async (overrides?: { evoMode?: string }) => {
       setBusy(true);
       try {
-        const effScenario = overrides?.scenario ?? selectedScenario;
-        const useScenarioDefaults = overrides?.scenario !== undefined && overrides.scenario !== "active_session";
         const res = await apiClient.evaluateSynthesis({
           target_genus: params.activeGenus,
           bauplan_id: params.activeBauplanId,
-          evolutionary_mode: useScenarioDefaults ? "auto" : (overrides?.evoMode ?? selectedEvoMode),
-          scenario_id: effScenario,
+          evolutionary_mode: overrides?.evoMode ?? selectedEvoMode,
           vouchers: params.vouchers,
-          scale_calibrated_mm: useScenarioDefaults ? null : (overrides?.scale !== undefined ? overrides.scale : scaleCalibrated),
-          single_locus_only: useScenarioDefaults ? false : (overrides?.singleLocus ?? singleLocusOnly),
         });
         setEvalResult(res);
+        setStudyPlates(res.study_plates || []);
         setSelectedEvoMode(res.manifest.evolutionary_mode);
-        setScaleCalibrated(Boolean(res.manifest.scale_calibrated_mm));
-        setSingleLocusOnly(Boolean(res.manifest.single_locus_cap_active));
         await refreshPlan(res.manifest as unknown as Record<string, unknown>);
       } catch (err) {
         params.onToast?.(`Synthesis evaluation warning: ${err instanceof Error ? err.message : String(err)}`);
@@ -111,17 +102,7 @@ export function useAdaptiveSynthesis(params: {
         setBusy(false);
       }
     },
-    [
-      params.activeGenus,
-      params.activeBauplanId,
-      params.vouchers,
-      selectedEvoMode,
-      selectedScenario,
-      scaleCalibrated,
-      singleLocusOnly,
-      refreshPlan,
-      params.onToast,
-    ],
+    [params.activeGenus, params.activeBauplanId, params.vouchers, selectedEvoMode, refreshPlan, params.onToast],
   );
 
   useEffect(() => {
@@ -137,16 +118,16 @@ export function useAdaptiveSynthesis(params: {
         setEvolutionaryModes(cat.evolutionary_modes);
         setJournalPresets(cat.journal_presets);
         setBasePalettes(cat.base_palettes);
-        setScenarios(cat.scenarios);
+        setStudyPlates(cat.study_plates || []);
         const ev = await apiClient.evaluateSynthesis({
           target_genus: params.activeGenus,
           bauplan_id: params.activeBauplanId,
           evolutionary_mode: params.activeEvoMode,
-          scenario_id: "active_session",
           vouchers: params.vouchers,
         });
         if (!alive) return;
         setEvalResult(ev);
+        setStudyPlates(ev.study_plates || cat.study_plates || []);
         setFigurePlan(ev.figure_plan);
         setCaptionBundle(ev.caption_bundle);
         params.onSyncCaptionBundle?.(ev.caption_bundle);
@@ -154,10 +135,8 @@ export function useAdaptiveSynthesis(params: {
         // tolerate backend boot race
       }
     })();
-    return () => {
-      alive = false;
-    };
-  }, [params.activeGenus, params.activeBauplanId, params.activeEvoMode]);
+    return () => { alive = false; };
+  }, [params.activeGenus, params.activeBauplanId, params.activeEvoMode, params.vouchers.length]);
 
   const handleToggleSlot = (slotId: string) => {
     const next = enabledSlots.includes(slotId)
@@ -240,11 +219,8 @@ export function useAdaptiveSynthesis(params: {
     evolutionaryModes,
     journalPresets,
     basePalettes,
-    scenarios,
-    selectedScenario,
+    studyPlates,
     selectedEvoMode,
-    scaleCalibrated,
-    singleLocusOnly,
     selectedPresetId,
     selectedPaletteId,
     enabledSlots,
@@ -253,21 +229,9 @@ export function useAdaptiveSynthesis(params: {
     captionBundle,
     lastExportSummary,
     busy,
-    setSelectedScenario: (id: string) => {
-      setSelectedScenario(id);
-      void runEvaluate({ scenario: id });
-    },
     setSelectedEvoMode: (id: string) => {
       setSelectedEvoMode(id);
       void runEvaluate({ evoMode: id });
-    },
-    setScaleCalibrated: (val: boolean) => {
-      setScaleCalibrated(val);
-      void runEvaluate({ scale: val });
-    },
-    setSingleLocusOnly: (val: boolean) => {
-      setSingleLocusOnly(val);
-      void runEvaluate({ singleLocus: val });
     },
     runEvaluate,
     handleToggleSlot,

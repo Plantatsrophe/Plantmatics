@@ -43,11 +43,17 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const [tutorialSteps, setTutorialSteps] = useState<TrainingTutorialStep[]>([]);
   const [wizardJumpStep, setWizardJumpStep] = useState<number | undefined>(undefined);
-  const [organTarget, setOrganTarget] = useState("capitulum_involucre");
-  const [boxes, setBoxes] = useState<SidecarBox[]>([
-    { id: 1, x: 38, y: 16, w: 18, h: 18, label: "capitulum_involucre" },
-    { id: 2, x: 32, y: 58, w: 22, h: 20, label: "capitulum_involucre" },
-  ]);
+  const [organTarget, setOrganTarget] = useState("leaf_lamina");
+  const [boxes, setBoxes] = useState<SidecarBox[]>(() =>
+    (props.sampleVoucher?.organ_regions || []).slice(0, 6).map((org, idx) => ({
+      id: idx + 1,
+      x: org.x,
+      y: org.y,
+      w: org.w,
+      h: org.h,
+      label: org.label || org.zone,
+    })),
+  );
   const [selectedBoxId, setSelectedBoxId] = useState<number | null>(null);
   const [draftBox, setDraftBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const [hubQuery, setHubQuery] = useState("");
@@ -60,7 +66,20 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
     void visionTrainingApi.getTemplates(props.activeBauplanId).then((r) => setTutorialSteps(r.tutorial_steps)).catch(() => null);
   }, [props.activeBauplanId]);
 
-  async function runAudit(preset: "clean" | "noisy_synthetic") {
+  useEffect(() => {
+    setBoxes(
+      (props.sampleVoucher?.organ_regions || []).slice(0, 6).map((org, idx) => ({
+        id: idx + 1,
+        x: org.x,
+        y: org.y,
+        w: org.w,
+        h: org.h,
+        label: org.label || org.zone,
+      })),
+    );
+  }, [props.sampleVoucher?.catalogNumber, props.sampleVoucher?.organ_regions]);
+
+  async function runAudit(preset: "empirical" | "permuted_null") {
     setBusy(true);
     setPkgMsg("");
     setAuditPct(42);
@@ -75,8 +94,10 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
       setAuditPct(100);
       props.onToast(
         res.passed_all_gates
-          ? "Sidecar passed all 4 Trait Validity Gates; .pmplugin export unlocked."
-          : "4-Gate Firewall rejected noisy synthetic sidecar.",
+          ? "Sidecar passed all 4 empirical Trait Validity Gates; .pmplugin export unlocked."
+          : preset === "permuted_null"
+            ? "4-Gate Firewall correctly rejected label-permuted null control on real organ crops."
+            : "4-Gate Firewall flagged low repeatability/calibration on active study organ crops.",
       );
     } catch (err) {
       const em = err instanceof Error ? err.message : String(err);
@@ -305,9 +326,9 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
               className="btn btn-primary"
               data-testid="sidecar-audit-clean-btn"
               disabled={busy}
-              onClick={() => void runAudit("clean")}
+              onClick={() => void runAudit("empirical")}
             >
-              <ShieldCheck size={14} /> {tr(props.locale, "auditClean")}
+              <ShieldCheck size={14} /> Audit Active Study Organ Crops
             </button>
             <button
               type="button"
@@ -325,9 +346,9 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
               data-testid="sidecar-audit-noisy-btn"
               style={{ marginLeft: "auto", fontSize: 11.5 }}
               disabled={busy}
-              onClick={() => void runAudit("noisy_synthetic")}
+              onClick={() => void runAudit("permuted_null")}
             >
-              <AlertTriangle size={12} /> {tr(props.locale, "auditNoisy")}
+              <AlertTriangle size={12} /> Test Firewall (Permuted Null Control)
             </button>
           </div>
           {!audit?.passed_all_gates && (

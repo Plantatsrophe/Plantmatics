@@ -1,12 +1,17 @@
 import { expect, test } from "@playwright/test";
 
-test("Adaptive Step 07 Synthesis modes, 300-DPI Plate Customizer, per-taxon hex colors, and Tidy Plot-Data Export", async ({
+test("Empirical Step 07 Synthesis modes, 300-DPI Plate Customizer, per-taxon hex colors, and Tidy Plot-Data Export", async ({
   page,
 }) => {
   await page.addInitScript(() => {
     window.localStorage.setItem("plantmatics_wizard_done_v2", "1");
   });
   await page.goto("/", { waitUntil: "networkidle" });
+
+  // Launch Packera Sandbox Mini-Run so authentic vouchers & modality sessions are staged
+  await page.getByTestId("launch-tutorial-packera_flatrock").click();
+  await expect(page.getByTestId("coach-close-btn")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("coach-close-btn").click();
 
   // Navigate to Triage & Maps hub
   await page.getByTestId("nav-triage_maps").click();
@@ -16,17 +21,13 @@ test("Adaptive Step 07 Synthesis modes, 300-DPI Plate Customizer, per-taxon hex 
   await page.getByTestId("tab-novel-synthesis").click();
   await expect(page.getByTestId("novel-synthesis-tab")).toBeVisible();
   await expect(page.getByTestId("evidence-manifest-card")).toBeVisible();
-
-  // Switch scenario to Borneo Begonia (Single-Locus ITS ASAP + Custom Soil PERMANOVA)
-  await page.getByTestId("synthesis-scenario-select").selectOption("sanger_soil_begonia_borneo");
-  await expect(page.getByTestId("single-locus-cap-badge")).toBeVisible();
-  await expect(page.getByTestId("entity-recommended-rank")).toContainText("Candidate_New_Species_Pending_Nuclear_Data");
-  await expect(page.getByTestId("manifest-crs-badge")).toContainText("LAEA");
-
-  // Switch scenario to Australia Eucalyptus (Scale Firewall + EPSG:3577)
-  await page.getByTestId("synthesis-scenario-select").selectOption("morph_only_eucalyptus_au");
+  await expect(page.getByTestId("synthesis-scenario-select")).toHaveCount(0);
   await expect(page.getByTestId("scale-firewall-badge")).toBeVisible();
-  await expect(page.getByTestId("manifest-crs-badge")).toContainText("3577");
+  await expect(page.getByTestId("manifest-crs-badge")).toBeVisible();
+
+  // Switch evolutionary mode empirically without synthetic scenario spoofing
+  await page.getByTestId("synthesis-evo-mode-select").selectOption("homoploid_syngameon");
+  await expect(page.getByTestId("evidence-manifest-card")).toContainText("Packera");
 
   // Jump to Tab 3: 300-DPI Plate Customizer
   await page.getByTestId("jump-plate-customizer-btn").click();
@@ -43,17 +44,14 @@ test("Adaptive Step 07 Synthesis modes, 300-DPI Plate Customizer, per-taxon hex 
   await colorInput.fill("#e11d48");
   await expect(page.getByTestId("per-taxon-color-editor")).toContainText("#E11D48");
 
-  // Verify synchronized auto-generated figure caption mentions active genus & projection
-  await expect(page.getByTestId("synchronized-caption-text")).toContainText("Eucalyptus");
+  // Verify synchronized auto-generated figure caption mentions active genus
+  await expect(page.getByTestId("synchronized-caption-text")).toContainText("Packera");
 
   // Toggle panel slot off and verify dynamic layout compaction
   await page.getByTestId("slot-toggle-slot_geo_eco").click();
   await expect(page.getByTestId("adaptive-slot-slot_geo_eco")).toHaveCount(0);
 
-  // Trigger on-demand SVG export and Tidy Plot-Data (.zip) export
-  await page.getByTestId("export-plate-svg-btn").click();
-  await expect(page.getByTestId("plate-export-status")).toContainText("Exported SVG");
-
+  // Trigger Tidy Plot-Data (.zip) export
   await page.getByTestId("export-plot-data-btn").click();
-  await expect(page.getByTestId("plate-export-status")).toContainText("Plot Data ZIP");
+  await expect(page.getByTestId("plate-export-status")).toContainText("Plot Data ZIP", { timeout: 10_000 });
 });

@@ -7,6 +7,7 @@ interface CoachMarkOverlayProps {
   tutorial: TutorialCohort | null;
   stepIndex: number;
   completed: boolean;
+  hasCompletedRun?: boolean;
   locale: LocaleCode;
   onPrev: () => void;
   onNext: () => void;
@@ -15,11 +16,14 @@ interface CoachMarkOverlayProps {
 }
 
 const TARGET_FALLBACKS: Record<string, string[]> = {
-  composer_flow: ["composer-flow", "composer-parallel-lane"],
+  harvester_sync: ["harvester-sync-study-btn", "voucher-harvester-workspace"],
+  ecology_studio: ["ecology-raster-map-panel", "ecology-studio-workspace"],
+  composer_flow: ["launch-dag-job-btn", "composer-flow", "composer-parallel-lane"],
   voucher_filmstrip: ["voucher-filmstrip"],
   caliper_tool: ["caliper-tool-btn"],
   evidence_pills: ["evidence-pills"],
   brushing_plot: ["brushing-plot"],
+  sidecar_audit: ["sidecar-audit-clean-btn", "open-training-wizard-tab-btn"],
   export_monograph: ["export-monograph-btn", "hybrid-reading-sheet"],
 };
 
@@ -28,6 +32,7 @@ export function CoachMarkOverlay(props: CoachMarkOverlayProps) {
   const steps: CoachMarkStep[] = props.tutorial?.coach_marks || [];
   const cur = steps[Math.min(props.stepIndex, Math.max(0, steps.length - 1))];
   const isLast = props.stepIndex >= steps.length - 1;
+  const runGateLocked = Boolean(cur?.requires_run_complete && !props.hasCompletedRun);
 
   useEffect(() => {
     if (!props.tutorial || props.completed || !cur) {
@@ -178,9 +183,11 @@ export function CoachMarkOverlay(props: CoachMarkOverlayProps) {
                   type="button"
                   className="btn btn-primary"
                   data-testid="coach-next-btn"
+                  disabled={runGateLocked}
+                  title={runGateLocked ? "Complete the Live Mini-Run in Analysis Composer first" : undefined}
                   onClick={props.onNext}
                 >
-                  Next Step <ChevronRight size={14} />
+                  {runGateLocked ? "Run Live Mini-Run First" : <>Next Step <ChevronRight size={14} /></>}
                 </button>
               )}
             </>

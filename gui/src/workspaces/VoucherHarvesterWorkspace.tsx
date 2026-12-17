@@ -235,6 +235,27 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
     }
   }
 
+  async function handleSyncActiveStudyFeed() {
+    cancelRef.current = false;
+    setBusy(true);
+    setProgressPct(25);
+    setTab("queue");
+    try {
+      const res = await apiClient.syncHarvesterStudy(buildPayload(false));
+      if (cancelRef.current) return;
+      setProgressPct(100);
+      setSession(res);
+      props.onSessionChange(res);
+      props.onToast(`Synced ${res.n_unique_vouchers} real deduplicated voucher(s) from the active study's multi-portal DwC feed.`);
+    } catch (err) {
+      if (cancelRef.current) return;
+      setProgressPct(0);
+      props.onToast(`Study feed sync failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function runHarvest(demo: boolean) {
     cancelRef.current = false;
     setBusy(true);
@@ -290,7 +311,7 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
           <button type="button" className="btn" data-testid="harvester-open-vault-btn" onClick={props.onOpenPortalSettings}>
             <KeyRound size={14} /> {tr(loc, "harvesterApiVault")}
           </button>
-          <button type="button" className="btn" data-testid="harvester-estimate-btn" disabled={busy} onClick={() => void runDryEstimate(!props.activeStudyId)}>
+          <button type="button" className="btn" data-testid="harvester-estimate-btn" disabled={busy} onClick={() => void runDryEstimate(false)}>
             <Search size={14} /> {tr(loc, "harvesterDryRun")}
           </button>
           {busy && (
@@ -298,8 +319,8 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
               <Square size={13} /> Cancel Harvest
             </button>
           )}
-          <button type="button" className="btn" data-testid="harvester-run-demo-btn" disabled={busy} onClick={() => void runHarvest(true)}>
-            <CloudDownload size={14} /> {tr(loc, "harvesterRunPreview")}
+          <button type="button" className="btn" data-testid="harvester-sync-study-btn" disabled={busy} onClick={() => void handleSyncActiveStudyFeed()}>
+            <CloudDownload size={14} /> Sync Active Study Feed
           </button>
           <button type="button" className="btn btn-primary" data-testid="harvester-run-live-btn" disabled={busy} onClick={() => void runHarvest(false)}>
             <Play size={14} /> Run Live Online Harvest

@@ -102,14 +102,14 @@ export function GenomicsStudioWorkspace(props: GenomicsStudioWorkspaceProps) {
     }
   }
 
-  async function handleLoadExample() {
+  async function handleSyncActiveStudy() {
     setBusy(true);
     try {
-      const res = await apiClient.loadDemoGenomics(props.activeGenus);
+      const res = await apiClient.syncGenomicsStudy(props.activeGenus);
       syncSession(res);
-      props.onToast(`Loaded multi-format example bundle (${res.profile.files.length} files, ${res.profile.n_samples} samples).`);
+      props.onToast(`Synced active study genomics & cytology (${res.profile.files.length} real files, ${res.profile.n_samples} samples).`);
     } catch (err) {
-      props.onToast(err instanceof Error ? err.message : "Could not load example dataset.");
+      props.onToast(err instanceof Error ? err.message : "Could not sync active study genomics files.");
     } finally {
       setBusy(false);
     }
@@ -224,8 +224,8 @@ export function GenomicsStudioWorkspace(props: GenomicsStudioWorkspaceProps) {
                 Clear Files
               </button>
             )}
-            <button type="button" className="btn" data-testid="genomics-load-demo-btn" disabled={busy} onClick={() => void handleLoadExample()}>
-              <Sparkles size={13} /> {tr(loc, "genoLoadExample")}
+            <button type="button" className="btn" data-testid="genomics-sync-study-btn" disabled={busy} onClick={() => void handleSyncActiveStudy()}>
+              <Sparkles size={13} /> Sync from Active Study
             </button>
             <button type="button" className="btn btn-primary" onClick={() => props.onNavigateWorkspace("composer")}>
               <Layers size={13} /> {tr(loc, "returnToComposer")}

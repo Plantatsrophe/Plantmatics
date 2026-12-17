@@ -10,6 +10,10 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from plantmatics.gui_backend.sidecar_plugin_service import build_pmplugin_bundle
+from plantmatics.gui_backend.vision_training_helpers import (
+    resolve_study_voucher_image_path,
+    seed_starter_annotations_from_step02,
+)
 from plantmatics.vision.training.vision_dataset_exporter import (
     export_tier2_training_bundle,
     import_external_onnx_sidecar,
@@ -47,7 +51,7 @@ class UpsertAnnotationRequest(BaseModel):
     institutionCode: str = "LOCAL"
     recordedBy: str = ""
     recordNumber: str = ""
-    pixels_per_mm: Optional[float] = 11.8
+    pixels_per_mm: Optional[float] = None
     image_path: str = ""
     is_hard_negative: bool = False
     hard_negative_kind: Optional[str] = None
@@ -161,6 +165,14 @@ def api_get_training_session(session_id: str, request: Request) -> Dict[str, Any
 def api_upsert_training_annotation(session_id: str, body: UpsertAnnotationRequest, request: Request) -> Dict[str, Any]:
     sess = _get_session_or_404(request, session_id)
     rec = body.model_dump()
+    if not str(rec.get("image_path") or "").strip():
+        act = getattr(request.app.state, "active_study", None)
+        st_dir = Path(str(act["study_dir"])) if isinstance(act, dict) and act.get("study_dir") else None
+        db_raw = getattr(request.app.state, "db_path", None)
+        db_p = Path(str(db_raw)) if db_raw else None
+        resolved_img = resolve_study_voucher_image_path(db_p, st_dir, body.catalogNumber)
+        if resolved_img:
+            rec["image_path"] = resolved_img
     ann_id = str(rec.get("annotation_id") or f"ann_{uuid.uuid4().hex[:8]}")
     rec["annotation_id"] = ann_id
     anns: List[Dict[str, Any]] = sess["annotations"]
@@ -179,80 +191,17 @@ def api_upsert_training_annotation(session_id: str, body: UpsertAnnotationReques
 
 @router.post("/sessions/{session_id}/seed-starter")
 def api_seed_starter_annotations(session_id: str, request: Request) -> Dict[str, Any]:
-    """Populate a multi-herbarium, multi-taxon starter batch of curated annotations for tutorial/demo training."""
+    """Hydrate starter annotations strictly from real Step 02 organ detections in the active study."""
     sess = _get_session_or_404(request, session_id)
-    schema = sess["trait_schema"]
-    tid = str(schema["template_id"])
-    herbaria = ["NCU", "NY", "MEL", "K"]
-    taxa = ["Taxon alpha", "Taxon beta", "Taxon gamma"]
-    seeded: List[Dict[str, Any]] = []
-    for i in range(16):
-        inst = herbaria[(i // 4) % len(herbaria)]
-        sp = taxa[i % len(taxa)]
-        cat = f"{inst}{1001 + i}"
-        base: Dict[str, Any] = {
-            "annotation_id": f"seed_{i + 1:02d}",
-            "catalogNumber": cat,
-            "species": sp,
-            "institutionCode": inst,
-            "recordedBy": f"Collector_{(i // 2) + 1}",
-            "recordNumber": str(200 + (i // 2)),
-            "pixels_per_mm": round(11.4 + 0.35 * (i % 4), 2),
-            "is_hard_negative": False,
-        }
-        if tid == "coral_ordinal":
-            k_n = max(2, len(schema.get("ordinal_anchors") or []))
-            sc = i % k_n
-            anc = (schema.get("ordinal_anchors") or [{}])[sc]
-            base["ordinal_score"] = sc
-            base["value"] = float(sc)
-            base["label"] = str(anc.get("label") or f"Level {sc}")
-        elif tid == "discrete_classifier":
-            lbls = list(schema.get("class_labels") or ["state_a", "state_b"])
-            lbl = lbls[i % len(lbls)]
-            base["label"] = lbl
-            base["value"] = float(i % len(lbls))
-        elif tid == "continuous_regressor":
-            val = round(2.4 + 1.15 * (i % 6), 2)
-            base["value"] = val
-            base["label"] = f"{val} {schema.get('unit', 'mm')}"
-        elif tid == "keypoint_landmarker":
-            lm_names = list(schema.get("landmark_names") or ["Apex", "Base", "Left", "Right"])
-            shift = 4.0 * (i % 4)
-            base["keypoints"] = [
-                {"name": nm, "x": round(28.0 + 12.0 * j + shift, 2), "y": round(22.0 + 14.0 * j, 2)}
-                for j, nm in enumerate(lm_names)
-            ]
-            base["value"] = round(45.0 + 5.0 * (i % 4), 2)
-            base["label"] = f"{len(lm_names)} landmarks"
-        else:
-            lbls = list(schema.get("class_labels") or [schema.get("organ_target") or "organ"])
-            n_bx = 1 + (i % 4)
-            base["boxes"] = [
-                {"x": 18 + 14 * j, "y": 20 + 10 * j, "w": 16, "h": 14, "label": lbls[j % len(lbls)]}
-                for j in range(n_bx)
-            ]
-            base["value"] = float(n_bx)
-            base["label"] = f"{n_bx}x {lbls[0]}"
-        seeded.append(base)
-
-    # Add 2 archival hard negatives when template supports hard negatives
-    if tid in {"organ_detection_mask", "discrete_classifier"}:
-        for hn_i, kind in enumerate(("barcode", "herbarium_stamp"), start=1):
-            seeded.append({
-                "annotation_id": f"seed_hn_{hn_i:02d}",
-                "catalogNumber": f"NCU_HN_{hn_i:02d}",
-                "species": "Archival_Background",
-                "institutionCode": herbaria[hn_i % len(herbaria)],
-                "recordedBy": f"ArchiveNeg_{hn_i}",
-                "recordNumber": str(900 + hn_i),
-                "pixels_per_mm": 11.8,
-                "is_hard_negative": True,
-                "hard_negative_kind": kind,
-                "label": f"hard_negative:{kind}",
-                "value": -1.0,
-            })
-    sess["annotations"] = seeded
+    act = getattr(request.app.state, "active_study", None)
+    st_dir = Path(str(act["study_dir"])) if isinstance(act, dict) and act.get("study_dir") else None
+    db_raw = getattr(request.app.state, "db_path", None)
+    db_p = Path(str(db_raw)) if db_raw else None
+    sess["annotations"] = seed_starter_annotations_from_step02(
+        schema=sess["trait_schema"],
+        db_path=db_p,
+        study_dir=st_dir,
+    )
     return _session_snapshot(sess)
 
 

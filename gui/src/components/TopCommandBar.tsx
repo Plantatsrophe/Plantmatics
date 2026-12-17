@@ -11,6 +11,8 @@ interface TopCommandBarProps {
   activeGenus: string;
   activeBauplan: string;
   isLiveStudy?: boolean;
+  isSandboxStudy?: boolean;
+  sandboxTitle?: string;
   activeStudyId?: string;
   activeStudyName?: string;
   lastLiveStudy?: StudySummary | null;
@@ -23,6 +25,8 @@ interface TopCommandBarProps {
   downloads: DownloadAsset[];
   pipelineProgress: PipelineProgressState;
   onSelectStudy?: (study: StudySummary) => void;
+  onResetSandbox?: () => void;
+  onExitSandbox?: () => void;
   onOpenNewStudy?: () => void;
   onImportRocrate?: (file?: File) => Promise<void>;
   onOpenPalette: () => void;
@@ -91,12 +95,16 @@ export function TopCommandBar(props: TopCommandBarProps) {
         )}
         <StudySwitcherPopover
           isLiveStudy={Boolean(props.isLiveStudy)}
+          isSandboxStudy={Boolean(props.isSandboxStudy)}
+          sandboxTitle={props.sandboxTitle}
           activeStudyId={props.activeStudyId}
           activeStudyName={props.activeStudyName}
           activeGenus={props.activeGenus}
           lastLiveStudy={props.lastLiveStudy}
           recentStudies={props.recentStudies || []}
           onSelectStudy={props.onSelectStudy}
+          onResetSandbox={props.onResetSandbox}
+          onExitSandbox={props.onExitSandbox}
           onOpenNewStudy={props.onOpenNewStudy}
           onImportRocrate={props.onImportRocrate}
         />

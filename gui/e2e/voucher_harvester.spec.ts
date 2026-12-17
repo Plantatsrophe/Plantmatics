@@ -1,12 +1,17 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("Plantmatics Global Voucher Harvester & API Key Vault E2E", () => {
-  test("smart-routes global portals, opens contextual 3-step API key prompt, saves key in Settings vault, runs multi-portal harvest, and syncs Composer", async ({ page }) => {
+  test("smart-routes global portals, saves API key in vault, syncs real active-study DwC feed, and updates Composer", async ({ page }) => {
     await page.addInitScript(() => {
       window.localStorage.setItem("plantmatics_wizard_done_v2", "1");
     });
     await page.goto("/");
     await expect(page.getByTestId("backend-status-pill")).toHaveText("Ready", { timeout: 15000 });
+
+    // Launch real Packera Sandbox Mini-Run so authentic portal_harvest_raw.json is staged
+    await page.getByTestId("launch-tutorial-packera_flatrock").click();
+    await expect(page.getByTestId("coach-close-btn")).toBeVisible({ timeout: 15_000 });
+    await page.getByTestId("coach-close-btn").click();
 
     // Navigate to dedicated top-level Voucher Harvester workspace
     await page.getByTestId("nav-voucher_harvester").click();
@@ -38,12 +43,10 @@ test.describe("Plantmatics Global Voucher Harvester & API Key Vault E2E", () => 
     await expect(page.getByTestId("custom-portal-row-regional_andean_herbarium")).toBeVisible();
     await page.getByTestId("close-settings-btn").click();
 
-    // Run Dry-Run Estimate & Multi-Portal Preview Harvest, then sync to Composer
-    await page.getByTestId("harvester-estimate-btn").click();
-    await expect(page.getByTestId("harvester-estimate-summary")).toBeVisible();
-    await page.getByTestId("harvester-run-demo-btn").click();
-    await expect(page.getByTestId("harvester-dedup-summary")).toBeVisible();
-    await expect(page.getByTestId("harvested-card-MEL245102")).toBeVisible();
+    // Sync authentic active-study multi-portal DwC feed (zero fabricated demo harvest)
+    await page.getByTestId("harvester-sync-study-btn").click();
+    await expect(page.getByTestId("harvester-dedup-summary")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId("harvested-card-NY00232445")).toBeVisible();
 
     await page.getByTestId("harvester-send-composer-btn").click();
     await expect(page.getByTestId("composer-harvester-summary-pill")).toContainText("unique vouchers");

@@ -108,6 +108,7 @@ data/genomics/**
 data/taxonomy/*
 !data/taxonomy/.gitkeep
 !data/taxonomy/*.example.csv
+!data/tutorial_raw_inputs/
 data/.pipeline_cache/
 data/local_private/
 runs/
@@ -196,6 +197,13 @@ updates/
 !gui/src-tauri/icons/*.ico
 !gui/src-tauri/icons/*.icns
 !data/taxonomy/*.example.csv
+!data/tutorial_raw_inputs/
+!data/tutorial_raw_inputs/**/
+!data/tutorial_raw_inputs/**/*.tif
+!data/tutorial_raw_inputs/**/*.fasta
+!data/tutorial_raw_inputs/**/*.vcf
+!data/tutorial_raw_inputs/**/*.csv
+!data/tutorial_raw_inputs/**/*.json
 
 # 8. Tauri v2 + React/TypeScript Desktop GUI Build Artifacts
 gui/node_modules/

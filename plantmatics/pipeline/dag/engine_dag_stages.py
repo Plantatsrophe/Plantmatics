@@ -44,16 +44,17 @@ def prepare_run_workspace_and_preflight(engine: Any, env: Mapping[str, str]) -> 
     """Create run directories, link or copy reusable Tier A assets, and run Step 01 + preflight filters."""
     for sub in ("data/tables", "outputs/figures", "outputs/reports", "logs"):
         (engine.run_dir / sub).mkdir(parents=True, exist_ok=True)
+    study_root = getattr(engine, "study_dir", engine.workspace_root)
     if os.environ.get("PLANTMATICS_NO_LATEST_SYMLINK") != "1":
-        latest_p = engine.workspace_root / "runs" / "latest"
+        latest_p = study_root / "runs" / "latest"
         try:
             if latest_p.is_symlink() or latest_p.is_file():
                 latest_p.unlink(missing_ok=True)
             os.symlink(engine.run_id, str(latest_p))
         except OSError:
-            (engine.workspace_root / "runs" / "latest.txt").write_text(engine.run_id + "\n", encoding="utf-8")
+            (study_root / "runs" / "latest.txt").write_text(engine.run_id + "\n", encoding="utf-8")
 
-    root_data = engine.workspace_root / "data"
+    root_data = getattr(engine, "data_root", study_root / "data")
     if engine.reuse_canonical:
         seed_tables = (
             "curated_vouchers.csv",
@@ -117,7 +118,7 @@ def prepare_run_workspace_and_preflight(engine: Any, env: Mapping[str, str]) -> 
         "true" if engine.discover_complexes else "false",
         "0.03", str(engine.spatial_thin_km), "", "", "false",
         "true" if engine.reuse_canonical else "false", ",".join(engine.taxa), str(root_data),
-        str(engine.start_step), "", "50.0", "true", str(engine.workspace_root),
+        str(engine.start_step), "", "50.0", "true", str(study_root),
         eff_scope, "true" if engine.include_western else "false", engine.reassigned_from,
     ]
     engine.run_py("plantmatics/pipeline/cli/preflight_cohort.py", pf_args, env)
@@ -247,10 +248,11 @@ def execute_dag_step(
                 json.loads(eco_inputs_env), target_genus=engine.focal_taxon or resolve_target_genus(),
                 bauplan_id=engine.bauplan_id, db_path=engine.db_path, stage_dir=eco_stage_dir,
             )
+        root_data = getattr(engine, "data_root", engine.workspace_root / "data")
         s5_args = [
             "--vouchers", str(rdir / "data/tables/curated_vouchers.csv"),
             "--pheno-states", str(rdir / "data/tables/voucher_phenological_states.csv"),
-            "--env-dir", "data/environmental",
+            "--env-dir", str(root_data / "environmental"),
             "--ssurgo-table", str(rdir / "data/tables/ssurgo_edaphic_validation.csv"),
             "--contingency-table", str(rdir / "outputs/reports/micro_edaphic_outcrop_contingency.csv"),
             "--pheno-anomalies", str(rdir / "data/tables/phenological_anomalies.csv"),
@@ -269,7 +271,8 @@ def execute_dag_step(
         if memo_fp:
             record_stage_fingerprint(engine.db_path, stage_num=5, fingerprint=memo_fp, run_id=engine.run_id, run_dir=rdir, elapsed_sec=timings["step05_sec"])
     elif step_num == 6:
-        geno_dir = Path(env.get("PLANTMATICS_GENOMICS_DIR") or (engine.workspace_root / "data/genomics"))
+        root_data = getattr(engine, "data_root", engine.workspace_root / "data")
+        geno_dir = Path(env.get("PLANTMATICS_GENOMICS_DIR") or (root_data / "genomics"))
         plan_json = str(env.get("PLANTMATICS_GENOMICS_PLAN") or "").strip()
         raw_inputs_env = str(env.get("PLANTMATICS_GENOMICS_INPUTS") or "").strip()
         parsed_out = rdir / "outputs/reports"

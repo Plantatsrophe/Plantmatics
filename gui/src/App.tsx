@@ -10,6 +10,7 @@ import { StudioModals } from "./components/StudioModals";
 import { StartupSplashOverlay } from "./components/StartupSplashOverlay";
 import { TopCommandBar } from "./components/TopCommandBar";
 import { useInstallManager } from "./hooks/useInstallManager";
+import { useSandboxTutorial } from "./hooks/useSandboxTutorial";
 import { type CreateStudyPayload } from "./components/NewStudyModal";
 import { applyScopeToSession, applyStudyToSession, type StudySummary, useSessionPersistence } from "./hooks/useSessionPersistence";
 import { useStudyCrud } from "./hooks/useStudyCrud";
@@ -17,7 +18,7 @@ import { usePipelineRunner, useStudioHotkeys, useStudioUndoAndProjects } from ".
 import { applyLocalVoucherMutation, buildStudioPaletteCommands } from "./utils/commands";
 import { syncTauriActiveWorkGuard, toggleDesktopFullscreen } from "./utils/nativeFiles";
 import type { StudyScopePayload } from "./utils/projectScope";
-import type { BauplanProfile, CommunityPlugin, EcologySessionResponse, GenomicsSessionResponse, GoalRecipe, HarvestSessionSummary, MorphSessionResponse, SandboxVoucher, SettingsTabId, TutorialCohort, TutorialSummary, TypeModalRequest, WorkspaceId } from "./types/plantmatics";
+import type { BauplanProfile, CommunityPlugin, EcologySessionResponse, GenomicsSessionResponse, GoalRecipe, HarvestSessionSummary, MorphSessionResponse, SandboxVoucher, SettingsTabId, TutorialSummary, TypeModalRequest, WorkspaceId } from "./types/plantmatics";
 import type { CaptionMethodsBundle } from "./types/synthesis";
 import { WelcomeHub } from "./workspaces/WelcomeHub";
 
@@ -66,10 +67,6 @@ export function App() {
   const [vouchers, setVouchers] = useState<SandboxVoucher[]>([]);
   const [selectedCatalog, setSelectedCatalog] = useState("");
   const [verifiedCatalogs, setVerifiedCatalogs] = useState<string[]>([]);
-  const [activeTutorial, setActiveTutorial] = useState<TutorialCohort | null>(null);
-  const [coachIdx, setCoachIdx] = useState(0);
-  const [tutorialCompleted, setTutorialCompleted] = useState(false);
-  const [completedTutorials, setCompletedTutorials] = useState<string[]>([]);
 
   const showToast = useCallback((msg: string, undoableOrKind: boolean | ToastKind = false) => {
     const undoable = typeof undoableOrKind === "boolean" ? undoableOrKind : false;
@@ -121,14 +118,19 @@ export function App() {
   const clearModalitySessions = useCallback(() => {
     setHarvesterSession(null); setMorphSession(null); setEcologySession(null); setGenomicsSession(null);
   }, []);
+  const sandbox = useSandboxTutorial({
+    clearModalitySessions, setSession, setVouchers, setSelectedCatalog, setWorkspace,
+    onOpenInstallWizard: () => install.setWizardOpen(true), showToast,
+  });
   const hydrateLiveStudy = useCallback(async (studyId: string) => {
     clearModalitySessions();
     const res = await apiClient.activateProject(studyId);
     const hydrated = (res.vouchers || []) as unknown as SandboxVoucher[];
     setVouchers(hydrated);
     setSelectedCatalog(hydrated[0]?.catalogNumber || "");
+    if (typeof res.has_completed_run === "boolean") sandbox.setHasCompletedRun(res.has_completed_run);
     return res;
-  }, [clearModalitySessions]);
+  }, [clearModalitySessions, sandbox.setHasCompletedRun]);
   const studyCrud = useStudyCrud({ activeStudy, curator, setSession, refreshProjects, hydrateLiveStudy, clearModalitySessions, setVouchers, showToast });
 
   const hydrateFullStudio = useCallback(async (isActive: () => boolean) => {
@@ -136,16 +138,16 @@ export function App() {
     await apiClient.health();
     if (!isActive()) return;
     setBackendHealthy(true);
-    const [bp, rc, tu, hb, , defTut] = await Promise.all([
+    const [bp, rc, tu, hb] = await Promise.all([
       apiClient.listBauplans(), apiClient.listRecipes(), apiClient.listTutorials(), apiClient.listPluginHub(),
-      refreshInstallStatus(true), apiClient.getTutorial("packera_flatrock"), refreshProjects(), refreshHistory(),
+      refreshInstallStatus(true), refreshProjects(), refreshHistory(),
     ]);
     if (!isActive()) return;
     setBauplans(bp.bauplans);
     setRecipes(rc.recipes);
     setTutorials(tu.tutorials);
     setHubPlugins(hb.plugins);
-    if (activeStudy?.study_id) {
+    if (activeStudy?.study_id && !activeStudy.is_sandbox) {
       try {
         await hydrateLiveStudy(activeStudy.study_id);
         return;
@@ -153,8 +155,8 @@ export function App() {
         setSession((p) => ({ ...p, activeStudy: null }));
       }
     }
-    setVouchers(defTut.vouchers);
-    setSelectedCatalog(defTut.vouchers[0]?.catalogNumber || "");
+    setVouchers([]);
+    setSelectedCatalog("");
   }, [refreshInstallStatus, refreshProjects, refreshHistory, hydrateLiveStudy]);
 
   useEffect(() => {
@@ -186,37 +188,7 @@ export function App() {
     setModals((m) => ({ ...m, settings: true, settingsTab }));
   }, []);
 
-  const startTutorial = useCallback(
-    async (tutorialId: string) => {
-      try {
-        clearModalitySessions();
-        await apiClient.deactivateProject().catch(() => undefined);
-        const cohort = await apiClient.getTutorial(tutorialId);
-        await apiClient.seedTutorialDb(tutorialId).catch(() => undefined);
-        setActiveTutorial(cohort); setCoachIdx(0); setTutorialCompleted(false);
-        setSession((p) => ({
-          ...p, activeStudy: null, lastLiveStudy: p.activeStudy || p.lastLiveStudy, activeTaxonRankMode: "genus", activeGenus: cohort.target_genus, activeGenera: [cohort.target_genus],
-          activeFamily: null, activeSpecies: [], activeAutoRecruitNeighbors: false, activeGeographicScope: "global",
-          activeCountries: [], activeStatesProvinces: [], activeTdwgRegions: [], activeBbox: null, activeBauplanId: cohort.bauplan_id, activeEvoMode: cohort.evolutionary_mode,
-        }));
-        setVouchers(cohort.vouchers); setSelectedCatalog(cohort.vouchers[0]?.catalogNumber || "");
-        setWorkspace(cohort.coach_marks[0]?.workspace || "composer");
-        showToast(`Loaded ${cohort.vouchers.length} real herbarium sheets for ${cohort.target_genus} (Sandbox Mode).`, "success");
-      } catch (err) { showToast(`Failed to load tutorial: ${err instanceof Error ? err.message : String(err)}`, "error"); }
-    },
-    [clearModalitySessions, setSession, showToast],
-  );
-
-  const navigateCoach = useCallback(
-    (nextIdx: number) => {
-      if (!activeTutorial) return;
-      const clamped = Math.max(0, Math.min(activeTutorial.coach_marks.length - 1, nextIdx));
-      setCoachIdx(clamped);
-      const step = activeTutorial.coach_marks[clamped];
-      if (step) setWorkspace(step.workspace);
-    },
-    [activeTutorial],
-  );
+  const { startTutorial, navigateCoach } = sandbox;
 
   const handleCreateStudy = useCallback(
     async (payload: CreateStudyPayload): Promise<StudySummary> => {
@@ -228,7 +200,7 @@ export function App() {
             filename: byo_table.filename, column_mapping: byo_table.column_mapping, content_text: byo_table.content_text, content_base64: byo_table.content_base64, file_path: byo_table.file_path, image_folder: byo_table.image_folder, filter_to_study_scope: byo_table.filter_to_study_scope, curator_name: payload.determiner_name || curator.curatorName, curator_orcid: payload.determiner_orcid || curator.curatorOrcid,
           });
         }
-        setActiveTutorial(null);
+        sandbox.setActiveTutorial(null);
         setSession((p) => applyStudyToSession(p, created));
         await hydrateLiveStudy(created.study_id).catch(() => setVouchers([]));
         await refreshProjects();
@@ -246,7 +218,7 @@ export function App() {
   const handleUpdateProjectScope = useCallback(
     async (scope: StudyScopePayload, bauplanId?: string, evoMode?: string) => {
       let updatedStudy: StudySummary | null = null;
-      if (activeStudy?.study_id && !activeTutorial) {
+      if (activeStudy?.study_id && !sandbox.activeTutorial) {
         updatedStudy = (await apiClient.updateProjectScope(activeStudy.study_id, {
           ...scope,
           ...(bauplanId ? { bauplan_id: bauplanId } : {}),
@@ -257,12 +229,12 @@ export function App() {
       setSession((p) => applyScopeToSession(p, scope, bauplanId, evoMode, updatedStudy));
       if (updatedStudy) showToast(`Updated study scope for "${updatedStudy.name}".`, "success");
     },
-    [activeStudy, activeTutorial, refreshProjects, setSession, showToast],
+    [activeStudy, sandbox.activeTutorial, refreshProjects, setSession, showToast],
   );
 
   const handleSelectStudy = useCallback(
     (study: StudySummary) => {
-      setActiveTutorial(null);
+      sandbox.setActiveTutorial(null);
       setSession((p) => applyStudyToSession(p, study));
       void hydrateLiveStudy(study.study_id).then((res) => {
         showToast(`Opened live study "${study.name}" (${res.voucher_count} vouchers).`, "success");
@@ -298,16 +270,17 @@ export function App() {
         openDownloads: () => setModals((m) => ({ ...m, downloads: true })),
         openInstallWizard: () => install.setWizardOpen(true),
         openNewStudy: () => setModals((m) => ({ ...m, newStudy: true })),
-        openShortcuts: () => setModals((m) => ({ ...m, shortcuts: true })),
+        openShortcuts: () => setModals((m) => ({ ...m, shortcuts: true })), openLegalNotices: () => openHelpAt("licenses"),
         openHistory: () => setModals((m) => ({ ...m, history: true })),
         toggleSidebar: () => setSession((p) => ({ ...p, sidebarCollapsed: !p.sidebarCollapsed })),
         undoLast: () => void handleUndoLast(),
       }),
-    [openSettingsAt, startTutorial, install.setWizardOpen, setSession, handleUndoLast],
+    [openSettingsAt, openHelpAt, startTutorial, install.setWizardOpen, setSession, handleUndoLast],
   );
 
-  const misidCount = useMemo(() => vouchers.filter((v) => v.triage_status === "Likely_Misidentification").length, [vouchers]);
-  const isLiveStudy = Boolean(activeStudy && !activeTutorial);
+  const misidCount = useMemo(() => vouchers.filter((v) => v.triage_status === "Likely_Misidentification" || v.triage_status === "Suspected_Misidentification").length, [vouchers]);
+  const isSandboxStudy = Boolean(activeStudy?.is_sandbox || sandbox.activeTutorial);
+  const isLiveStudy = Boolean(activeStudy && !isSandboxStudy);
 
   return (
     <div className={`app-frame ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
@@ -324,31 +297,35 @@ export function App() {
       <div className="app-main-col">
         <TopCommandBar
           workspace={workspace} locale={locale} activeGenus={activeGenus} activeBauplan={activeBauplanId}
-          isLiveStudy={isLiveStudy} activeStudyId={activeStudy?.study_id} activeStudyName={activeStudy?.name} lastLiveStudy={lastLiveStudy} recentStudies={studio.recentStudies}
+          isLiveStudy={isLiveStudy} isSandboxStudy={isSandboxStudy} sandboxTitle={sandbox.activeTutorial?.title}
+          activeStudyId={activeStudy?.study_id} activeStudyName={activeStudy?.name} lastLiveStudy={lastLiveStudy} recentStudies={studio.recentStudies}
           backendHealthy={backendHealthy} acceleratorBadge={install.installStatus?.gpu_runtime?.accelerator_badge} gpuAccelerated={Boolean(install.installStatus?.gpu_runtime?.gpu_enabled)}
           updateAvailable={Boolean(install.updateStatus?.update_available)} updateStatus={install.updateStatus} downloads={install.downloads}
-          pipelineProgress={runner.pipelineProgress} onSelectStudy={handleSelectStudy} onOpenNewStudy={() => setModals((m) => ({ ...m, newStudy: true }))}
+          pipelineProgress={runner.pipelineProgress} onSelectStudy={handleSelectStudy}
+          onResetSandbox={() => void sandbox.resetSandboxTutorial()} onExitSandbox={() => void sandbox.exitSandboxTutorial()}
+          onOpenNewStudy={() => setModals((m) => ({ ...m, newStudy: true }))}
           onImportRocrate={async (f) => { const st = await studyCrud.importRocrateFile(f); if (st) setWorkspace("specimen_bench_3col"); }}
           onOpenPalette={() => setModals((m) => ({ ...m, palette: true }))}
           onOpenDownloads={() => setModals((m) => ({ ...m, downloads: true }))} onOpenSettings={() => openSettingsAt("appearance")} onOpenComputeSettings={() => openSettingsAt("compute")} onOpenUpdates={() => openSettingsAt("updates")}
         />
 
         <CoachMarkOverlay
-          tutorial={activeTutorial} stepIndex={coachIdx} completed={tutorialCompleted} locale={locale}
-          onPrev={() => navigateCoach(coachIdx - 1)} onNext={() => navigateCoach(coachIdx + 1)}
+          tutorial={sandbox.activeTutorial} stepIndex={sandbox.coachIdx} completed={sandbox.tutorialCompleted}
+          hasCompletedRun={sandbox.hasCompletedRun} locale={locale}
+          onPrev={() => navigateCoach(sandbox.coachIdx - 1)} onNext={() => navigateCoach(sandbox.coachIdx + 1)}
           onFinish={() => {
-            if (!activeTutorial) return;
-            setTutorialCompleted(true);
-            setCompletedTutorials((p) => (p.includes(activeTutorial.tutorial_id) ? p : [...p, activeTutorial.tutorial_id]));
+            if (!sandbox.activeTutorial) return;
+            sandbox.setTutorialCompleted(true);
+            sandbox.setCompletedTutorials((p) => (p.includes(sandbox.activeTutorial!.tutorial_id) ? p : [...p, sandbox.activeTutorial!.tutorial_id]));
           }}
-          onDismiss={() => setActiveTutorial(null)}
+          onDismiss={() => sandbox.setActiveTutorial(null)}
         />
 
         <main className="workspace-body" role="main">
           <Suspense fallback={<div className="panel-card muted" style={{ maxWidth: 420, margin: "40px auto", textAlign: "center", fontSize: 13 }}>Loading workspace...</div>}>
           {workspace === "welcome_hub" && (
             <WelcomeHub
-              locale={locale} tutorials={tutorials} recipes={recipes} completedTutorials={completedTutorials}
+              locale={locale} tutorials={tutorials} recipes={recipes} completedTutorials={sandbox.completedTutorials}
               recentStudies={studio.recentStudies} activeStudyId={activeStudy?.study_id} installStatus={install.installStatus}
               onOpenNewStudy={() => setModals((m) => ({ ...m, newStudy: true }))} onSelectStudy={handleSelectStudy}
               onRevealStudyFolder={(dir) => void studyCrud.revealFolder(dir)} onRenameStudy={studyCrud.renameStudy}
@@ -372,7 +349,7 @@ export function App() {
               activeStatesProvinces={activeStatesProvinces} activeTdwgRegions={activeTdwgRegions}
               activeBauplanId={activeBauplanId} activeEvoMode={activeEvoMode} modalities={modalities}
               customAlpha={customAlpha} benchCsv={benchCsv} voucherCount={vouchers.length} misidCount={misidCount}
-              isLiveStudy={isLiveStudy} computeRevision={computeRev}
+              isLiveStudy={isLiveStudy} isSandboxStudy={isSandboxStudy} computeRevision={computeRev}
               acceleratorBadge={install.installStatus?.gpu_runtime?.accelerator_badge} gpuAccelerated={Boolean(install.installStatus?.gpu_runtime?.gpu_enabled)}
               harvesterSummary={harvesterSession ? { portalsCount: harvesterSession.selected_portals.length, uniqueVouchers: harvesterSession.n_unique_vouchers, doi: harvesterSession.gbif_download_doi } : null}
               morphSummary={morphSession ? { filesCount: morphSession.profile.files.length, selectedCount: morphSession.plan.n_selected, totalCount: morphSession.plan.n_total, tierLabel: morphSession.plan.step07_morph_tier_label } : null}
@@ -384,8 +361,17 @@ export function App() {
                   modalities, activeGenus, activeFamily, activeSpecies, autoRecruitNeighbors: activeAutoRecruitNeighbors,
                   geographicScope: activeGeographicScope, countries: activeCountries, statesProvinces: activeStatesProvinces,
                   tdwgRegions: activeTdwgRegions, bbox: activeBbox, activeBauplanId, activeEvoMode, benchCsv, overrides, dryRun,
-                  studyId: isLiveStudy ? activeStudy?.study_id : undefined,
-                  onCompleted: () => { if (isLiveStudy && activeStudy?.study_id) { void hydrateLiveStudy(activeStudy.study_id); void refreshProjects(); } },
+                  studyId: activeStudy?.study_id,
+                  onCompleted: () => {
+                    if (activeStudy?.study_id) {
+                      void hydrateLiveStudy(activeStudy.study_id);
+                      if (!dryRun) {
+                        void apiClient.syncMorphStudy(activeGenus, activeBauplanId).then(setMorphSession).catch(() => undefined);
+                        sandbox.markRunCompleted();
+                      }
+                      void refreshProjects();
+                    }
+                  },
                 })
               }
               onCancelJob={runner.cancelActiveJob} onNavigateWorkspace={setWorkspace}
@@ -395,7 +381,7 @@ export function App() {
 
           {workspace === "voucher_harvester" && (
             <VoucherHarvesterWorkspace
-              locale={locale} activeStudyId={isLiveStudy ? activeStudy?.study_id : undefined} activeTaxonRankMode={activeTaxonRankMode}
+              locale={locale} activeStudyId={activeStudy?.study_id} activeTaxonRankMode={activeTaxonRankMode}
               activeGenus={activeGenus} activeGenera={activeGenera} activeFamily={activeFamily} activeSpecies={activeSpecies}
               activeGeographicScope={activeGeographicScope} activeCountries={activeCountries} activeStatesProvinces={activeStatesProvinces}
               activeTdwgRegions={activeTdwgRegions} activeBbox={activeBbox} activeBauplanId={activeBauplanId}
@@ -406,7 +392,7 @@ export function App() {
           )}
 
           {workspace === "specimen_bench_3col" && (
-            <SpecimenBench vouchers={vouchers} activeGenus={activeGenus} activeBauplanId={activeBauplanId} curator={curator} selectedCatalog={selectedCatalog} verifiedCatalogs={verifiedCatalogs} autoAdvance={autoAdvance} locale={locale} isLiveStudy={isLiveStudy} activeStudyName={activeStudy?.name} onOpenHarvester={() => setWorkspace("voucher_harvester")} onOpenComposer={() => setWorkspace("composer")} onOpenWelcome={() => setWorkspace("welcome_hub")} onSelectCatalog={setSelectedCatalog} onToggleAutoAdvance={() => setSession((p) => ({ ...p, autoAdvance: !p.autoAdvance }))} onOpenHistory={() => setModals((m) => ({ ...m, history: true }))} onPrintSlip={studyCrud.printSlip} onCuratorialAction={handleCuratorialAction} onJumpToPlot={() => setWorkspace("triage_maps")} onOpenCuratorSettings={() => openSettingsAt("curator")} onOpenTypeModal={setTypeModalReq} />
+            <SpecimenBench vouchers={vouchers} activeGenus={activeGenus} activeBauplanId={activeBauplanId} curator={curator} selectedCatalog={selectedCatalog} verifiedCatalogs={verifiedCatalogs} autoAdvance={autoAdvance} locale={locale} isLiveStudy={isLiveStudy || isSandboxStudy} activeStudyId={activeStudy?.study_id} activeStudyName={activeStudy?.name} onOpenHarvester={() => setWorkspace("voucher_harvester")} onOpenComposer={() => setWorkspace("composer")} onOpenWelcome={() => setWorkspace("welcome_hub")} onOpenInstallWizard={() => install.setWizardOpen(true)} onSelectCatalog={setSelectedCatalog} onToggleAutoAdvance={() => setSession((p) => ({ ...p, autoAdvance: !p.autoAdvance }))} onOpenHistory={() => setModals((m) => ({ ...m, history: true }))} onPrintSlip={studyCrud.printSlip} onCuratorialAction={handleCuratorialAction} onJumpToPlot={() => setWorkspace("triage_maps")} onOpenCuratorSettings={() => openSettingsAt("curator")} onOpenTypeModal={setTypeModalReq} onToast={showToast} />
           )}
 
           {workspace === "morphometrics_studio" && (

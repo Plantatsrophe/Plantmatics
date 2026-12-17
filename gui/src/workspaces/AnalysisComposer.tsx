@@ -35,6 +35,7 @@ interface AnalysisComposerProps {
   voucherCount: number;
   misidCount: number;
   isLiveStudy?: boolean;
+  isSandboxStudy?: boolean;
   computeRevision?: number;
   acceleratorBadge?: string;
   gpuAccelerated?: boolean;
@@ -78,16 +79,15 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
   const [customGeoTiff, setCustomGeoTiff] = useState<string>("");
   const [elapsedSec, setElapsedSec] = useState<number>(0);
   const [estimate, setEstimate] = useState<ComputeEstimateResponse | null>(null);
-  const [executionMode, setExecutionMode] = useState<"live" | "dry_run">(
-    props.isLiveStudy && props.voucherCount > 0 ? "live" : "dry_run",
-  );
+  const canRunLive = Boolean((props.isLiveStudy || props.isSandboxStudy) && props.voucherCount > 0);
+  const [executionMode, setExecutionMode] = useState<"live" | "dry_run">(canRunLive ? "live" : "dry_run");
   const [userPickedMode, setUserPickedMode] = useState(false);
 
   useEffect(() => {
     if (!userPickedMode) {
-      setExecutionMode(props.isLiveStudy && props.voucherCount > 0 ? "live" : "dry_run");
+      setExecutionMode(canRunLive ? "live" : "dry_run");
     }
-  }, [props.isLiveStudy, props.voucherCount, userPickedMode]);
+  }, [canRunLive, userPickedMode]);
 
   useEffect(() => {
     apiClient.prewarmCompute("step03").catch(() => undefined);
@@ -327,7 +327,14 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
                 void props.onLaunchJob(ov, executionMode === "dry_run");
               }}
             >
-              <Play size={14} /> {props.pipelineProgress.active ? `Running (${fmtElapsed})...` : executionMode === "dry_run" ? "Validate Plan" : tr(props.locale, "runJob")}
+              <Play size={14} />{" "}
+              {props.pipelineProgress.active
+                ? `Running (${fmtElapsed})...`
+                : executionMode === "dry_run"
+                  ? "Validate Plan"
+                  : props.isSandboxStudy
+                    ? "Run Live Mini-Run"
+                    : tr(props.locale, "runJob")}
             </button>
           </div>
         </div>

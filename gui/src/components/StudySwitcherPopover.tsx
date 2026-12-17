@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from "react";
-import { Archive, ArrowLeftCircle, Check, ChevronDown, FolderPlus } from "lucide-react";
+import { Archive, ArrowLeftCircle, Check, ChevronDown, FolderPlus, LogOut, RotateCcw } from "lucide-react";
 import type { StudySummary } from "../hooks/useSessionPersistence";
 import { isTauriDesktop } from "../utils/nativeFiles";
 
 interface StudySwitcherPopoverProps {
   isLiveStudy: boolean;
+  isSandboxStudy?: boolean;
+  sandboxTitle?: string;
   activeStudyId?: string;
   activeStudyName?: string;
   activeGenus: string;
   lastLiveStudy?: StudySummary | null;
   recentStudies: StudySummary[];
   onSelectStudy?: (study: StudySummary) => void;
+  onResetSandbox?: () => void;
+  onExitSandbox?: () => void;
   onOpenNewStudy?: () => void;
   onImportRocrate?: (file?: File) => Promise<void>;
 }
@@ -35,9 +39,11 @@ export function StudySwitcherPopover(props: StudySwitcherPopoverProps) {
     };
   }, [open]);
 
-  const label = props.isLiveStudy
-    ? `Live Study: ${props.activeStudyName || props.activeGenus}`
-    : "Sandbox Tutorial Mode";
+  const label = props.isSandboxStudy
+    ? `Sandbox Mini-Run: ${props.sandboxTitle || props.activeStudyName || props.activeGenus}`
+    : props.isLiveStudy
+      ? `Live Study: ${props.activeStudyName || props.activeGenus}`
+      : "No Study Active";
 
   return (
     <div ref={wrapRef} style={{ position: "relative", display: "inline-flex" }}>
@@ -47,11 +53,19 @@ export function StudySwitcherPopover(props: StudySwitcherPopoverProps) {
         data-testid="study-mode-pill"
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Switch Live Study, create a new study, or exit Sandbox mode"
+        title="Switch Live Study, create a new study, or manage active Sandbox Mini-Run"
         style={{
           cursor: "pointer",
-          borderColor: props.isLiveStudy ? "rgba(0,158,115,0.45)" : "rgba(86,180,233,0.45)",
-          color: props.isLiveStudy ? "var(--stream-pass)" : "var(--stream-info)",
+          borderColor: props.isLiveStudy
+            ? "rgba(0,158,115,0.45)"
+            : props.isSandboxStudy
+              ? "rgba(86,180,233,0.45)"
+              : "var(--border-subtle)",
+          color: props.isLiveStudy
+            ? "var(--stream-pass)"
+            : props.isSandboxStudy
+              ? "var(--stream-info)"
+              : "var(--text-secondary)",
         }}
         onClick={() => setOpen((v) => !v)}
       >
@@ -79,20 +93,53 @@ export function StudySwitcherPopover(props: StudySwitcherPopoverProps) {
             gap: 6,
           }}
         >
-          {!props.isLiveStudy && props.lastLiveStudy && props.onSelectStudy && (
-            <button
-              type="button"
-              role="menuitem"
-              className="btn btn-primary"
-              data-testid="exit-sandbox-return-study-btn"
-              style={{ justifyContent: "flex-start", padding: "7px 10px", fontSize: 12 }}
-              onClick={() => {
-                props.onSelectStudy?.(props.lastLiveStudy!);
-                setOpen(false);
-              }}
-            >
-              <ArrowLeftCircle size={14} /> Exit Sandbox → {props.lastLiveStudy.name}
-            </button>
+          {props.isSandboxStudy && (
+            <div style={{ display: "grid", gap: 4, paddingBottom: 6, borderBottom: "1px solid var(--border-subtle)" }}>
+              {props.onResetSandbox && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="btn btn-warn"
+                  data-testid="sandbox-reset-wipe-btn"
+                  style={{ justifyContent: "flex-start", padding: "6px 10px", fontSize: 12 }}
+                  onClick={() => {
+                    props.onResetSandbox?.();
+                    setOpen(false);
+                  }}
+                >
+                  <RotateCcw size={13} /> Reset &amp; Wipe Run
+                </button>
+              )}
+              {props.lastLiveStudy && props.onSelectStudy ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="btn btn-primary"
+                  data-testid="exit-sandbox-return-study-btn"
+                  style={{ justifyContent: "flex-start", padding: "7px 10px", fontSize: 12 }}
+                  onClick={() => {
+                    props.onSelectStudy?.(props.lastLiveStudy!);
+                    setOpen(false);
+                  }}
+                >
+                  <ArrowLeftCircle size={14} /> Exit Sandbox → {props.lastLiveStudy.name}
+                </button>
+              ) : props.onExitSandbox ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="btn btn-ghost"
+                  data-testid="exit-sandbox-btn"
+                  style={{ justifyContent: "flex-start", padding: "6px 10px", fontSize: 12 }}
+                  onClick={() => {
+                    props.onExitSandbox?.();
+                    setOpen(false);
+                  }}
+                >
+                  <LogOut size={13} /> Exit Sandbox
+                </button>
+              ) : null}
+            </div>
           )}
 
           <div className="muted" style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", padding: "2px 4px" }}>

@@ -32,9 +32,9 @@ export function VisionPreviewOverlaySvg({ preview, pointerEventsNone }: VisionPr
       data-testid="vision-preview-overlay-svg"
       style={{
         position: "absolute",
-        inset: 12,
-        width: "calc(100% - 24px)",
-        height: "calc(100% - 24px)",
+        inset: 0,
+        width: "100%",
+        height: "100%",
         pointerEvents: pointerEventsNone ? "none" : "auto",
       }}
     >

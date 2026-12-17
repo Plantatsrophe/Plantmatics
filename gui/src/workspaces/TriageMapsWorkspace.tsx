@@ -14,6 +14,7 @@ import type { LocaleCode, SandboxVoucher, TypeModalRequest } from "../types/plan
 import type { CaptionMethodsBundle } from "../types/synthesis";
 import { formatTriageBadge } from "../utils/formatters";
 import { resolveMediaUrl } from "../utils/mediaUrl";
+import { computeTaxonCovarianceEllipses, hasRealOrdination } from "../utils/morphospaceEllipses";
 
 interface TriageMapsWorkspaceProps {
   vouchers: SandboxVoucher[];
@@ -142,12 +143,11 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
     return [...list].sort((a, b) => a.catalogNumber.localeCompare(b.catalogNumber));
   }, [props.vouchers, brushedSet, searchQ, sortBy]);
 
-  const halos = useMemo(() => taxa.map((tx) => {
-    const pts = props.vouchers.filter((v) => v.species_standardized === tx && v.triage_status !== "Likely_Misidentification");
-    const cx = pts.length ? pts.reduce((a, p) => a + sx(p.PC1), 0) / pts.length : 200;
-    const cy = pts.length ? pts.reduce((a, p) => a + sy(p.PC2), 0) / pts.length : 120;
-    return { tx, cx, cy, color: colorOf(tx) };
-  }), [taxa, props.vouchers, minX, maxX, minY, maxY, colorOverrides, synth.figurePlan]);
+  const ordinationReady = useMemo(() => hasRealOrdination(props.vouchers), [props.vouchers]);
+  const halos = useMemo(
+    () => (ordinationReady ? computeTaxonCovarianceEllipses(taxa, props.vouchers, sx, sy, colorOf) : []),
+    [ordinationReady, taxa, props.vouchers, minX, maxX, minY, maxY, colorOverrides, synth.figurePlan],
+  );
 
   const highNPoints = useMemo(() => {
     if (!useHighNCanvas) return [];
@@ -251,8 +251,30 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
                     ))}
                   </div>
                 </div>
-                <div className="morphospace-stage">
-                  {useHighNCanvas && <HighNScatterCanvas points={highNPoints} />}
+                <div className="morphospace-stage" style={{ position: "relative" }}>
+                  {!ordinationReady && (
+                    <div
+                      data-testid="morphospace-pending-overlay"
+                      style={{
+                        position: "absolute",
+                        inset: 12,
+                        zIndex: 8,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        textAlign: "center",
+                        padding: 18,
+                        borderRadius: 10,
+                        background: "rgba(14, 18, 23, 0.84)",
+                        border: "1px dashed var(--border-subtle)",
+                        fontSize: 12.5,
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      Run Step 04 Morphometrics &amp; MFA in Analysis Composer to compute empirical PC1/PC2 ordination and 85% covariance ellipses.
+                    </div>
+                  )}
+                  {useHighNCanvas && ordinationReady && <HighNScatterCanvas points={highNPoints} />}
                   <svg
                     viewBox="0 0 400 245"
                     style={{ position: "relative", width: "100%", height: "100%", background: "transparent", borderRadius: 10, cursor: "crosshair", userSelect: "none" }}
@@ -285,7 +307,19 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
                       <line key={x} x1={x} y1="22" x2={x} y2="210" stroke="var(--plot-grid)" strokeDasharray="4 4" />
                     ))}
                     {halos.map((h) => (
-                      <ellipse key={h.tx} cx={h.cx} cy={h.cy} rx="42" ry="26" fill={h.color} fillOpacity="0.11" stroke={h.color} strokeOpacity="0.35" strokeDasharray="3 3" />
+                      <ellipse
+                        key={h.tx}
+                        cx={h.cx}
+                        cy={h.cy}
+                        rx={h.rx}
+                        ry={h.ry}
+                        transform={`rotate(${h.angleDeg.toFixed(1)} ${h.cx.toFixed(1)} ${h.cy.toFixed(1)})`}
+                        fill={h.color}
+                        fillOpacity="0.11"
+                        stroke={h.color}
+                        strokeOpacity="0.45"
+                        strokeDasharray="3 3"
+                      />
                     ))}
                     <line x1="42" y1="210" x2="365" y2="210" stroke="var(--plot-axis)" strokeWidth="1" />
                     <line x1="42" y1="22" x2="42" y2="210" stroke="var(--plot-axis)" strokeWidth="1" />
@@ -303,7 +337,7 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
                         strokeDasharray="4 3"
                       />
                     )}
-                    {!useHighNCanvas && props.vouchers.map((v) => {
+                    {!useHighNCanvas && ordinationReady && props.vouchers.map((v) => {
                       const sel = v.catalogNumber === props.selectedCatalog;
                       const dimmed = Boolean(brushedSet && !brushedSet.has(v.catalogNumber));
                       const col = colorOf(v.species_standardized);
@@ -409,16 +443,9 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
           locale={props.locale}
           evalResult={synth.evalResult}
           evolutionaryModes={synth.evolutionaryModes}
-          scenarios={synth.scenarios}
-          selectedScenario={synth.selectedScenario}
           selectedEvoMode={synth.selectedEvoMode}
-          scaleCalibrated={synth.scaleCalibrated}
-          singleLocusOnly={synth.singleLocusOnly}
           busy={synth.busy}
-          onChangeScenario={synth.setSelectedScenario}
           onChangeEvoMode={synth.setSelectedEvoMode}
-          onToggleScaleCalibrated={synth.setScaleCalibrated}
-          onToggleSingleLocus={synth.setSingleLocusOnly}
           onReevaluate={() => void synth.runEvaluate()}
           onOpenPlateCustomizer={() => setViewTab("plate300")}
           onInspectVoucher={props.onInspectVoucher}
@@ -433,6 +460,7 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
           captionBundle={synth.captionBundle}
           entities={synth.evalResult?.entities ?? []}
           diagnosticCharacters={synth.evalResult?.diagnostic_characters ?? []}
+          studyPlates={synth.studyPlates}
           vouchers={props.vouchers}
           journalPresets={synth.journalPresets}
           basePalettes={synth.basePalettes}

@@ -192,6 +192,25 @@ def _read_ascii_grid(path: Path) -> Tuple[np.ndarray, List[float]]:
     return arr, [round(west, 5), round(south, 5), round(west + ncols * cs, 5), round(south + nrows * cs, 5)]
 
 
+def _extract_pil_geotiff_bounds(img: Image.Image, fallback_bounds: List[float]) -> List[float]:
+    """Read WGS84 ModelPixelScale (33550) and ModelTiepoint (33922) tags via Pillow."""
+    tags = getattr(img, "tag_v2", None)
+    if not tags:
+        return fallback_bounds
+    scale = tags.get(33550)
+    tie = tags.get(33922)
+    if scale and tie and len(scale) >= 2 and len(tie) >= 6:
+        sx, sy = float(scale[0]), float(scale[1])
+        px, py, ox, oy = float(tie[0]), float(tie[1]), float(tie[3]), float(tie[4])
+        west = ox - px * sx
+        north = oy + py * sy
+        east = west + img.width * sx
+        south = north - img.height * sy
+        if -180.5 <= west <= 180.5 and -90.5 <= south <= 90.5 and east > west and north > south:
+            return [round(west, 5), round(south, 5), round(east, 5), round(north, 5)]
+    return fallback_bounds
+
+
 def _read_geotiff_or_image(path: Path, fallback_bounds: List[float]) -> Tuple[np.ndarray, List[float]]:
     try:
         from osgeo import gdal  # type: ignore[import-untyped]
@@ -210,49 +229,43 @@ def _read_geotiff_or_image(path: Path, fallback_bounds: List[float]) -> Tuple[np
             return arr, [round(min(west, east), 5), round(min(south, north), 5), round(max(west, east), 5), round(max(south, north), 5)]
     except Exception:
         pass
-    img = Image.open(path).convert("F")
-    arr = np.asarray(img, dtype=np.float32)
-    return arr, fallback_bounds
+    with Image.open(path) as img:
+        bounds = _extract_pil_geotiff_bounds(img, fallback_bounds)
+        arr = np.asarray(img.convert("F"), dtype=np.float32)
+    arr = np.where((np.abs(arr) > 1e20) | (arr <= -9990.0), np.nan, arr)
+    return arr, bounds
 
 
-def _synthesize_sdm_preview_grid(
-    occurrences: List[Dict[str, Any]],
-    bounds: Optional[List[float]],
-) -> Tuple[np.ndarray, List[float]]:
-    pts: List[Tuple[float, float]] = []
-    for o in occurrences:
-        try:
-            lo = float(o.get("decimalLongitude") if o.get("decimalLongitude") is not None else o.get("lon"))  # type: ignore[arg-type]
-            la = float(o.get("decimalLatitude") if o.get("decimalLatitude") is not None else o.get("lat"))  # type: ignore[arg-type]
-            if math.isfinite(lo) and math.isfinite(la):
-                pts.append((lo, la))
-        except (TypeError, ValueError):
+def _discover_study_rasters(request: Request) -> List[Dict[str, Any]]:
+    """List real GeoTIFF / ASCII rasters staged or computed inside the active study."""
+    act = getattr(request.app.state, "active_study", None)
+    study_dir = Path(str(act["study_dir"])) if isinstance(act, dict) and act.get("study_dir") else None
+    if not study_dir or not study_dir.is_dir():
+        return []
+    found: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    search_roots = [
+        ("sdm_output", study_dir / "runs" / "latest"),
+        ("environmental", study_dir / "data" / "environmental"),
+        ("exports", study_dir / "exports"),
+    ]
+    for category, root in search_roots:
+        if not root.is_dir():
             continue
-    if bounds and len(bounds) == 4:
-        west, south, east, north = [float(b) for b in bounds]
-    elif pts:
-        lons = [p[0] for p in pts]
-        lats = [p[1] for p in pts]
-        pad_x = max(2.0, (max(lons) - min(lons)) * 0.35)
-        pad_y = max(1.6, (max(lats) - min(lats)) * 0.35)
-        west, east = max(-179.0, min(lons) - pad_x), min(179.0, max(lons) + pad_x)
-        south, north = max(-80.0, min(lats) - pad_y), min(80.0, max(lats) + pad_y)
-    else:
-        west, south, east, north = -86.0, 32.0, -75.0, 41.0
-        pts = [(-81.5, 35.8), (-79.2, 36.1), (-80.4, 37.0), (-82.2, 35.4)]
-
-    nx, ny = 128, 96
-    gx = np.linspace(west, east, nx, dtype=np.float32)[None, :]
-    gy = np.linspace(north, south, ny, dtype=np.float32)[:, None]
-    sigma_x = max(0.45, (east - west) * 0.14)
-    sigma_y = max(0.38, (north - south) * 0.14)
-    field = np.zeros((ny, nx), dtype=np.float32)
-    for lo, la in pts[:200]:
-        field += np.exp(-0.5 * (((gx - lo) / sigma_x) ** 2 + ((gy - la) / sigma_y) ** 2))
-    mx = float(field.max())
-    if mx > 0:
-        field = field / mx
-    return field, [round(west, 5), round(south, 5), round(east, 5), round(north, 5)]
+        for p in sorted(root.rglob("*")):
+            if not p.is_file() or p.suffix.lower() not in {".tif", ".tiff", ".asc"}:
+                continue
+            rp = str(p.resolve())
+            if rp in seen:
+                continue
+            seen.add(rp)
+            found.append({
+                "path": str(p),
+                "label": p.name,
+                "category": category,
+                "size_kb": round(p.stat().st_size / 1024.0, 1),
+            })
+    return found
 
 
 @router.get("/styles")
@@ -368,28 +381,56 @@ def api_download_gis_export(request: Request, filename: str) -> FileResponse:
     return FileResponse(path=str(target), media_type=media, filename=safe_name)
 
 
+@router.get("/study-rasters")
+def api_list_study_rasters(request: Request) -> Dict[str, Any]:
+    act = getattr(request.app.state, "active_study", None)
+    rasters = _discover_study_rasters(request)
+    return {
+        "study_id": act.get("study_id") if isinstance(act, dict) else None,
+        "rasters": rasters,
+        "count": len(rasters),
+    }
+
+
 @router.post("/raster-overlay")
-def api_raster_overlay(body: RasterOverlayRequest) -> Dict[str, Any]:
+def api_raster_overlay(request: Request, body: RasterOverlayRequest) -> Dict[str, Any]:
     fallback_bounds = body.bounds if (body.bounds and len(body.bounds) == 4) else [-86.0, 32.0, -75.0, 41.0]
-    source_kind = "sdm_preview"
-    label = body.label
+    rp: Optional[Path] = None
     if body.raster_path and str(body.raster_path).strip():
-        rp = Path(str(body.raster_path)).expanduser()
-        if rp.is_file():
-            ext = rp.suffix.lower()
-            if ext == ".asc":
-                grid, bounds = _read_ascii_grid(rp)
-                source_kind = "ascii_grid"
-            elif ext in {".tif", ".tiff", ".png", ".jpg", ".jpeg"}:
-                grid, bounds = _read_geotiff_or_image(rp, fallback_bounds)
-                source_kind = "geotiff" if ext in {".tif", ".tiff"} else "image_raster"
-            else:
-                grid, bounds = _synthesize_sdm_preview_grid(body.occurrences, body.bounds)
-            label = rp.name
-        else:
-            grid, bounds = _synthesize_sdm_preview_grid(body.occurrences, body.bounds)
+        cand = Path(str(body.raster_path)).expanduser()
+        if cand.is_file():
+            rp = cand
     else:
-        grid, bounds = _synthesize_sdm_preview_grid(body.occurrences, body.bounds)
+        study_rasters = _discover_study_rasters(request)
+        if study_rasters:
+            rp = Path(study_rasters[0]["path"])
+
+    if rp is None or rp.suffix.lower() not in {".asc", ".tif", ".tiff", ".png", ".jpg", ".jpeg"}:
+        return {
+            "available": False,
+            "image_data_url": None,
+            "bounds": fallback_bounds,
+            "min_val": None,
+            "max_val": None,
+            "label": body.label,
+            "ramp": body.ramp,
+            "width": 0,
+            "height": 0,
+            "source_kind": "none",
+            "reason": (
+                "No real GeoTIFF or ASCII raster is available for the active study. "
+                "Stage environmental rasters or run Step 05 Ecological Modeling."
+            ),
+        }
+
+    ext = rp.suffix.lower()
+    if ext == ".asc":
+        grid, bounds = _read_ascii_grid(rp)
+        source_kind = "ascii_grid"
+    else:
+        grid, bounds = _read_geotiff_or_image(rp, fallback_bounds)
+        source_kind = "geotiff" if ext in {".tif", ".tiff"} else "image_raster"
+    label = rp.name
 
     # Downsample huge rasters smoothly for interactive WebGL overlay
     max_dim = 512
@@ -404,11 +445,13 @@ def api_raster_overlay(body: RasterOverlayRequest) -> Dict[str, Any]:
     b64 = base64.b64encode(buf.getvalue()).decode("ascii")
     finite = grid[np.isfinite(grid)]
     return {
+        "available": True,
         "image_data_url": f"data:image/png;base64,{b64}",
         "bounds": bounds,
         "min_val": round(float(finite.min()), 4) if finite.size else 0.0,
         "max_val": round(float(finite.max()), 4) if finite.size else 1.0,
         "label": label,
+        "raster_path": str(rp),
         "ramp": body.ramp,
         "width": img.width,
         "height": img.height,

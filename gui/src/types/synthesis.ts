@@ -100,13 +100,22 @@ export interface DiagnosticCharacterItem {
   type: string;
 }
 
+export interface StudyPlateFile {
+  filename: string;
+  rel_path: string;
+  abs_path: string;
+  format: string;
+  size_kb: number;
+  url: string;
+}
+
 export interface AdaptiveNovelEntityCard {
   novel_entity_id: string;
   target_genus: string;
   target_parent_or_sister: string;
   n_vouchers: number;
-  decimalLatitude: number;
-  decimalLongitude: number;
+  decimalLatitude: number | null;
+  decimalLongitude: number | null;
   stream_morphology: string;
   stream_ecology: string;
   stream_phenology: string;
@@ -120,26 +129,31 @@ export interface AdaptiveNovelEntityCard {
   evolutionary_mode: string;
   scale_calibrated_mm: boolean;
   single_locus_capped: boolean;
-  coalescent_gdi: number | null;
-  pairwise_fst: number | null;
-  barcode_gap_k2p: number | null;
+  coalescent_gdi?: number | null;
+  pairwise_fst?: number | null;
+  barcode_gap_k2p?: number | null;
   follow_up_checklist: string[];
 }
 
 export interface SynthesisManifestResponse {
+  available?: boolean;
   manifest: Step07EvidenceManifest;
+  study_plates?: StudyPlateFile[];
   evolutionary_modes: EvolutionaryModeSpec[];
   journal_presets: JournalSizePreset[];
   base_palettes: BasePaletteSpec[];
-  scenarios: SynthesisScenarioPreset[];
+  scenarios?: SynthesisScenarioPreset[];
 }
 
 export interface SynthesisEvaluateResponse {
+  available?: boolean;
+  reason?: string;
   manifest: Step07EvidenceManifest;
   entities: AdaptiveNovelEntityCard[];
   diagnostic_characters: DiagnosticCharacterItem[];
   figure_plan: AdaptiveFigurePlan;
   caption_bundle: CaptionMethodsBundle;
+  study_plates?: StudyPlateFile[];
 }
 
 export interface FigurePlanResponse {

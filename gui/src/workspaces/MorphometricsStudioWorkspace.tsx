@@ -105,14 +105,14 @@ export function MorphometricsStudioWorkspace(props: MorphometricsStudioWorkspace
     }
   }
 
-  async function handleLoadExample() {
+  async function handleSyncActiveStudy() {
     setBusy(true);
     try {
-      const res = await apiClient.loadDemoMorph(props.activeGenus, props.activeBauplanId);
+      const res = await apiClient.syncMorphStudy(props.activeGenus, props.activeBauplanId);
       syncSession(res);
-      props.onToast(`Loaded multi-modal example (${res.profile.n_specimens} specimens, ${res.profile.n_landmark_specimens} landmark sets, ${res.profile.n_continuous_traits}+${res.profile.n_discrete_traits} traits).`);
+      props.onToast(`Synced active study morphometrics (${res.profile.n_specimens} specimens, ${res.profile.n_outlines} outlines, ${res.profile.n_continuous_traits}+${res.profile.n_discrete_traits} traits).`);
     } catch (err) {
-      props.onToast(err instanceof Error ? err.message : "Could not load morphometrics example.");
+      props.onToast(err instanceof Error ? err.message : "Could not sync active study morphometrics.");
     } finally {
       setBusy(false);
     }
@@ -202,8 +202,8 @@ export function MorphometricsStudioWorkspace(props: MorphometricsStudioWorkspace
                 Clear Files
               </button>
             )}
-            <button type="button" className="btn" data-testid="morph-load-demo-btn" disabled={busy} onClick={() => void handleLoadExample()}>
-              <Sparkles size={13} /> {tr(loc, "morphLoadExample")}
+            <button type="button" className="btn" data-testid="morph-sync-study-btn" disabled={busy} onClick={() => void handleSyncActiveStudy()}>
+              <Sparkles size={13} /> Sync from Active Study
             </button>
             <button type="button" className="btn btn-primary" onClick={() => props.onNavigateWorkspace("composer")}>
               <Layers size={13} /> {tr(loc, "returnToComposer")}

@@ -105,14 +105,14 @@ export function EcologyStudioWorkspace(props: EcologyStudioWorkspaceProps) {
     }
   }
 
-  async function handleLoadExample() {
+  async function handleSyncActiveStudy() {
     setBusy(true);
     try {
-      const res = await apiClient.loadDemoEcology(props.activeGenus);
+      const res = await apiClient.syncEcologyStudy(props.activeGenus);
       syncSession(res);
-      props.onToast(`Loaded multi-source ecological example (${res.profile.files.length} files, ${res.profile.n_clean_georef} clean localities).`);
+      props.onToast(`Synced active study ecological layers (${res.profile.files.length} files, ${res.profile.n_clean_georef} clean localities).`);
     } catch (err) {
-      props.onToast(err instanceof Error ? err.message : "Could not load ecological example.");
+      props.onToast(err instanceof Error ? err.message : "Could not sync active study ecological layers.");
     } finally {
       setBusy(false);
     }
@@ -227,8 +227,8 @@ export function EcologyStudioWorkspace(props: EcologyStudioWorkspaceProps) {
                 Clear Layers
               </button>
             )}
-            <button type="button" className="btn" data-testid="ecology-load-demo-btn" disabled={busy} onClick={() => void handleLoadExample()}>
-              <Sparkles size={13} /> {tr(loc, "ecoLoadExample")}
+            <button type="button" className="btn" data-testid="ecology-sync-study-btn" disabled={busy} onClick={() => void handleSyncActiveStudy()}>
+              <Sparkles size={13} /> Sync from Active Study
             </button>
             <button type="button" className="btn btn-primary" onClick={() => props.onNavigateWorkspace("composer")}>
               <Layers size={13} /> {tr(loc, "returnToComposer")}

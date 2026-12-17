@@ -15,7 +15,6 @@ from plantmatics.gui_backend.app import create_plantmatics_app
 from plantmatics.gui_backend.sidecar_plugin_service import (
     build_pmplugin_bundle,
     evaluate_sidecar_four_gate_audit,
-    generate_sidecar_benchmark_samples,
     inspect_pmplugin_bundle,
 )
 from tests._fixtures._sqlite_test_fixtures import open_cloned_test_db
@@ -39,7 +38,11 @@ class TestPhase4StudioTutorialsAndPlugins(unittest.TestCase):
             for tid in ("packera_flatrock", "quercus_syngameon", "asplenium_polyploid"):
                 detail = client.get(f"/api/v2/tutorials/{tid}").json()
                 self.assertGreaterEqual(len(detail["vouchers"]), 15)
-                self.assertEqual(len(detail["coach_marks"]), 6)
+                self.assertEqual(len(detail["coach_marks"]), 7)
+                # Zero pre-baked results: no fabricated pills, masks, or hardcoded pixels_per_mm before live run
+                self.assertTrue(all(v["pills"] == [] for v in detail["vouchers"]))
+                self.assertTrue(all(v["organ_regions"] == [] for v in detail["vouchers"]))
+                self.assertTrue(all(v["pixels_per_mm"] is None for v in detail["vouchers"]))
                 img_uri = detail["vouchers"][0]["sheet_image_uri"]
                 self.assertTrue(img_uri.startswith("/tutorial_assets/") and img_uri.endswith(".webp"))
                 self.assertTrue((PROJECT_ROOT / "gui" / "public" / img_uri.lstrip("/")).is_file())
@@ -82,22 +85,14 @@ class TestPhase4StudioTutorialsAndPlugins(unittest.TestCase):
                 conn.close()
 
     def test_sidecar_four_gate_rejects_noisy_synthetic_and_signs_valid_pmplugin(self) -> None:
-        noisy = evaluate_sidecar_four_gate_audit(
-            generate_sidecar_benchmark_samples(noisy=True),
-            trait_name="Noisy Synthetic Trait",
-            bauplan_id="woody_simple_branch",
-            organ_target="acorn_cupule_scale",
-        )
+        clean_samples = [{"ground_truth": 2.0 + i * 0.5, "pred_pass1": 2.02 + i * 0.5, "pred_pass2": 1.99 + i * 0.5, "pred_scaled": 2.03 + i * 0.5, "iou": 0.91} for i in range(12)]
+        noisy_samples = [{"ground_truth": 2.0 + i * 0.5, "pred_pass1": 8.0 - (i % 4) * 1.9, "pred_pass2": 1.5 + (i % 5) * 1.4, "pred_scaled": 4.2 + (i % 3) * 2.1, "iou": 0.42} for i in range(12)]
+        noisy = evaluate_sidecar_four_gate_audit(noisy_samples, trait_name="Permuted Null Trait", bauplan_id="woody_simple_branch", organ_target="acorn_cupule_scale")
         self.assertFalse(noisy["passed_all_gates"])
         self.assertEqual(noisy["verdict"], "REJECTED_FAILED_AUDIT")
         self.assertTrue(any(not g["passed"] for g in noisy["gates"]))
 
-        clean = evaluate_sidecar_four_gate_audit(
-            generate_sidecar_benchmark_samples(noisy=False),
-            trait_name="Calibrated Cupule Trait",
-            bauplan_id="woody_simple_branch",
-            organ_target="acorn_cupule_scale",
-        )
+        clean = evaluate_sidecar_four_gate_audit(clean_samples, trait_name="Calibrated Cupule Trait", bauplan_id="woody_simple_branch", organ_target="acorn_cupule_scale")
         self.assertTrue(clean["passed_all_gates"])
         self.assertEqual(clean["verdict"], "APPROVED_FOR_PMPLUGIN")
 

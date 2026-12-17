@@ -103,6 +103,14 @@ export class PlantmaticsApiClient {
     return this.req(`/api/v2/tutorials/${encodeURIComponent(id)}`);
   }
 
+  launchTutorial(id: string): Promise<{ study: Record<string, unknown>; tutorial: TutorialCohort; vouchers: Array<Record<string, unknown>>; has_completed_run: boolean }> {
+    return this.req(`/api/v2/tutorials/${encodeURIComponent(id)}/launch`, { method: "POST", body: "{}" });
+  }
+
+  resetTutorial(id: string): Promise<{ study: Record<string, unknown>; tutorial: TutorialCohort; vouchers: Array<Record<string, unknown>>; has_completed_run: boolean }> {
+    return this.req(`/api/v2/tutorials/${encodeURIComponent(id)}/reset`, { method: "POST", body: "{}" });
+  }
+
   seedTutorialDb(id: string): Promise<{ tutorial_id: string; seeded_vouchers: number }> {
     return this.req(`/api/v2/tutorials/${encodeURIComponent(id)}/seed-db`, { method: "POST", body: "{}" });
   }
@@ -226,7 +234,7 @@ export class PlantmaticsApiClient {
     return this.req(`/api/v2/projects/${encodeURIComponent(studyId)}/scope`, { method: "PATCH", body: JSON.stringify(payload) });
   }
 
-  activateProject(studyId: string): Promise<{ study: Record<string, unknown>; voucher_count: number; vouchers: Array<Record<string, unknown>>; evidence_manifest?: Record<string, unknown> | null }> {
+  activateProject(studyId: string): Promise<{ study: Record<string, unknown>; voucher_count: number; vouchers: Array<Record<string, unknown>>; has_completed_run?: boolean; evidence_manifest?: Record<string, unknown> | null }> {
     return this.req(`/api/v2/projects/${encodeURIComponent(studyId)}/activate`, { method: "POST", body: "{}" });
   }
 
@@ -304,8 +312,8 @@ export class PlantmaticsApiClient {
     return this.req("/api/v2/genomics/inspect", { method: "POST", body: JSON.stringify(payload) });
   }
 
-  loadDemoGenomics(targetGenus: string): Promise<GenomicsSessionResponse> {
-    return this.req("/api/v2/genomics/demo-load", { method: "POST", body: JSON.stringify({ target_genus: targetGenus }) });
+  syncGenomicsStudy(targetGenus: string): Promise<GenomicsSessionResponse> {
+    return this.req("/api/v2/genomics/sync-active-study", { method: "POST", body: JSON.stringify({ target_genus: targetGenus }) });
   }
 
   updateGenomicsSampleMap(payload: Record<string, unknown>): Promise<GenomicsSessionResponse> {
@@ -333,8 +341,8 @@ export class PlantmaticsApiClient {
     return this.req("/api/v2/ecology/inspect", { method: "POST", body: JSON.stringify(payload) });
   }
 
-  loadDemoEcology(targetGenus: string): Promise<EcologySessionResponse> {
-    return this.req("/api/v2/ecology/demo-load", { method: "POST", body: JSON.stringify({ target_genus: targetGenus }) });
+  syncEcologyStudy(targetGenus: string): Promise<EcologySessionResponse> {
+    return this.req("/api/v2/ecology/sync-active-study", { method: "POST", body: JSON.stringify({ target_genus: targetGenus }) });
   }
 
   updateEcologyHygiene(payload: Record<string, unknown>): Promise<EcologySessionResponse> {
@@ -353,8 +361,8 @@ export class PlantmaticsApiClient {
     return this.req("/api/v2/morphometrics/inspect", { method: "POST", body: JSON.stringify(payload) });
   }
 
-  loadDemoMorph(targetGenus: string, bauplanId = "auto"): Promise<MorphSessionResponse> {
-    return this.req("/api/v2/morphometrics/demo-load", { method: "POST", body: JSON.stringify({ target_genus: targetGenus, bauplan_id: bauplanId }) });
+  syncMorphStudy(targetGenus: string, bauplanId = "auto"): Promise<MorphSessionResponse> {
+    return this.req("/api/v2/morphometrics/sync-active-study", { method: "POST", body: JSON.stringify({ target_genus: targetGenus, bauplan_id: bauplanId }) });
   }
 
   updateMorphConfig(payload: Record<string, unknown>): Promise<MorphSessionResponse> {
@@ -404,6 +412,10 @@ export class PlantmaticsApiClient {
     return this.req("/api/v2/harvester/run", { method: "POST", body: JSON.stringify(payload) });
   }
 
+  syncHarvesterStudy(payload: Record<string, unknown>): Promise<HarvestSessionSummary> {
+    return this.req("/api/v2/harvester/sync-active-study", { method: "POST", body: JSON.stringify(payload) });
+  }
+
   importHarvesterDropin(payload: Record<string, unknown>): Promise<{ imported_count: number; jstor_parsed: Array<{ ref: string; parsed: string[] | null }> }> {
     return this.req("/api/v2/harvester/import-dropin", { method: "POST", body: JSON.stringify(payload) });
   }
@@ -412,13 +424,11 @@ export class PlantmaticsApiClient {
     target_genus?: string;
     bauplan_id?: string;
     evolutionary_mode?: string;
-    scenario_id?: string;
   }): Promise<SynthesisManifestResponse> {
     const qs = new URLSearchParams();
     if (params?.target_genus) qs.set("target_genus", params.target_genus);
     if (params?.bauplan_id) qs.set("bauplan_id", params.bauplan_id);
     if (params?.evolutionary_mode) qs.set("evolutionary_mode", params.evolutionary_mode);
-    if (params?.scenario_id) qs.set("scenario_id", params.scenario_id);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
     return this.req(`/api/v2/synthesis/manifest${suffix}`);
   }

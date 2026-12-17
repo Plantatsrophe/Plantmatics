@@ -3,13 +3,9 @@
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime, timezone
-import hashlib
-import json
 import math
-import os
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import cv2
 import numpy as np
@@ -157,64 +153,75 @@ def extract_metric_normalized_features(
     scale_factor: float = 1.0,
     noise_seed: int = 0,
 ) -> np.ndarray:
-    """Extract DPI/px-per-mm normalized visual & anatomical crop features (real image or descriptor fallback)."""
-    ppm = float(ann.get("pixels_per_mm") or 11.8)
-    eff_ppm = max(1.0, ppm * float(scale_factor))
-    feats: Optional[np.ndarray] = None
-
+    """Extract real metric-normalized pixel features from an on-disk herbarium crop (zero hash fallback)."""
     raw_vec = ann.get("feature_vector")
     if isinstance(raw_vec, Sequence) and len(raw_vec) >= 4:
         base = np.asarray([float(v) for v in raw_vec[:12]], dtype=float)
         if len(base) < 12:
             base = np.pad(base, (0, 12 - len(base)))
-        feats = base
+        return base
 
     img_path = str(ann.get("image_path") or "").strip()
-    if feats is None and img_path and Path(img_path).is_file():
-        img = cv2.imread(img_path, cv2.IMREAD_COLOR)
-        if img is not None and img.size > 0:
-            h, w = img.shape[:2]
-            # Normalize crop resolution to standard metric scale (10 px/mm) before extracting texture
-            resize_ratio = max(0.25, min(2.0, (10.0 / eff_ppm) * float(scale_factor)))
-            nh, nw = max(32, int(round(h * resize_ratio))), max(32, int(round(w * resize_ratio)))
-            norm_img = cv2.resize(img, (min(nw, 256), min(nh, 256)), interpolation=cv2.INTER_AREA)
-            lab = cv2.cvtColor(norm_img, cv2.COLOR_BGR2LAB).astype(np.float32)
-            gray = cv2.cvtColor(norm_img, cv2.COLOR_BGR2GRAY).astype(np.float32)
-            lap = cv2.Laplacian(gray, cv2.CV_32F)
-            sx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
-            sy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
-            grad = np.hypot(sx, sy)
-            boxes = list(ann.get("boxes") or [])
-            bx_w = float(np.mean([float(b.get("w", 20.0)) for b in boxes])) if boxes else 20.0
-            bx_h = float(np.mean([float(b.get("h", 20.0)) for b in boxes])) if boxes else 20.0
-            feats = np.array([
-                float(np.mean(lab[:, :, 0])) / 255.0, float(np.std(lab[:, :, 0])) / 128.0,
-                float(np.mean(lab[:, :, 1])) / 255.0, float(np.std(lab[:, :, 1])) / 128.0,
-                float(np.mean(lab[:, :, 2])) / 255.0, float(np.std(lab[:, :, 2])) / 128.0,
-                math.log1p(float(np.var(lap))) / 12.0, float(np.mean(grad)) / 128.0,
-                float(np.percentile(gray, 15)) / 255.0, float(np.percentile(gray, 85)) / 255.0,
-                bx_w / 100.0, bx_h / 100.0,
-            ], dtype=float)
+    if not img_path or not Path(img_path).is_file():
+        raise ValueError(
+            f"Real on-disk herbarium image_path is required for '{ann.get('catalogNumber') or 'annotation'}'; "
+            "synthetic SHA-256 hash feature fallback has been removed."
+        )
+    img = cv2.imread(img_path, cv2.IMREAD_COLOR)
+    if img is None or img.size == 0:
+        raise ValueError(f"Unable to decode herbarium image at '{img_path}'.")
 
-    if feats is None:
-        # Deterministic descriptor derived from voucher morphology + scale-invariant target geometry
-        key_bytes = hashlib.sha256(f"{ann.get('catalogNumber', '')}|{ann.get('species', '')}".encode("utf-8")).digest()
-        rng = np.random.default_rng(int.from_bytes(key_bytes[:8], "little"))
-        y_sig = _target_numeric_value(ann, schema)
-        hn_flag = -1.5 if bool(ann.get("is_hard_negative", False)) else 1.0
-        jitter_base = rng.normal(0.0, 0.14, size=12)
-        signal_vec = np.array([
-            y_sig * 0.45, y_sig * 0.32 + 0.1 * hn_flag, math.sin(y_sig * 0.6), math.cos(y_sig * 0.4),
-            hn_flag * 0.8, y_sig * 0.25, 0.2 * y_sig - 0.1, 0.15 * y_sig + 0.2,
-            0.3 * hn_flag, y_sig * 0.18, 0.12 * y_sig, 0.1 * hn_flag,
-        ], dtype=float)
-        feats = signal_vec + jitter_base
+    ih, iw = img.shape[:2]
+    boxes = list(ann.get("boxes") or [])
+    if boxes:
+        bx0 = min(float(b.get("x", 0.0)) for b in boxes)
+        by0 = min(float(b.get("y", 0.0)) for b in boxes)
+        bx1 = max(float(b.get("x", 0.0)) + float(b.get("w", 100.0)) for b in boxes)
+        by1 = max(float(b.get("y", 0.0)) + float(b.get("h", 100.0)) for b in boxes)
+        x1 = max(0, min(iw - 8, int(round(bx0 / 100.0 * iw))))
+        y1 = max(0, min(ih - 8, int(round(by0 / 100.0 * ih))))
+        x2 = max(x1 + 8, min(iw, int(round(bx1 / 100.0 * iw))))
+        y2 = max(y1 + 8, min(ih, int(round(by1 / 100.0 * ih))))
+        crop = img[y1:y2, x1:x2]
+    else:
+        crop = img
 
-    if scale_factor != 1.0 or noise_seed != 0:
-        rng_n = np.random.default_rng(104729 + abs(int(noise_seed)) + int(round(scale_factor * 1000)))
-        drift_amp = 0.012 * abs(scale_factor - 1.0) + (0.008 if noise_seed else 0.0)
-        feats = feats + rng_n.normal(0.0, drift_amp, size=feats.shape)
-    return feats
+    # Real JPEG roundtrip perturbation for Gate 1 test-retest repeatability
+    if noise_seed != 0:
+        ok, buf = cv2.imencode(".jpg", crop, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+        if ok:
+            dec = cv2.imdecode(buf, cv2.IMREAD_COLOR)
+            if dec is not None and dec.size > 0:
+                crop = dec
+
+    h, w = crop.shape[:2]
+    ppm_raw = ann.get("pixels_per_mm")
+    ppm = float(ppm_raw) if (ppm_raw is not None and math.isfinite(float(ppm_raw)) and float(ppm_raw) > 0.0) else None
+    if ppm is not None:
+        eff_ppm = max(1.0, ppm * float(scale_factor))
+        resize_ratio = max(0.25, min(2.0, 10.0 / eff_ppm))
+    else:
+        resize_ratio = max(0.25, min(2.0, (256.0 / float(max(h, w, 1))) / max(0.5, float(scale_factor))))
+
+    nh = max(32, min(256, int(round(h * resize_ratio))))
+    nw = max(32, min(256, int(round(w * resize_ratio))))
+    norm_img = cv2.resize(crop, (nw, nh), interpolation=cv2.INTER_AREA)
+    lab = cv2.cvtColor(norm_img, cv2.COLOR_BGR2LAB).astype(np.float32)
+    gray = cv2.cvtColor(norm_img, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    lap = cv2.Laplacian(gray, cv2.CV_32F)
+    sx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
+    sy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
+    grad = np.hypot(sx, sy)
+    bx_w = float(np.mean([float(b.get("w", 100.0)) for b in boxes])) if boxes else 100.0
+    bx_h = float(np.mean([float(b.get("h", 100.0)) for b in boxes])) if boxes else 100.0
+    return np.array([
+        float(np.mean(lab[:, :, 0])) / 255.0, float(np.std(lab[:, :, 0])) / 128.0,
+        float(np.mean(lab[:, :, 1])) / 255.0, float(np.std(lab[:, :, 1])) / 128.0,
+        float(np.mean(lab[:, :, 2])) / 255.0, float(np.std(lab[:, :, 2])) / 128.0,
+        math.log1p(float(np.var(lap))) / 12.0, float(np.mean(grad)) / 128.0,
+        float(np.percentile(gray, 15)) / 255.0, float(np.percentile(gray, 85)) / 255.0,
+        bx_w / 100.0, bx_h / 100.0,
+    ], dtype=float)
 
 
 def rank_active_learning_queue(
@@ -227,10 +234,13 @@ def rank_active_learning_queue(
     sp_counts = Counter(str(a.get("species") or a.get("species_standardized") or "Unknown").strip() for a in labeled_annotations)
     inst_counts = Counter(str(a.get("institutionCode") or "LOCAL").strip().upper() for a in labeled_annotations)
 
-    labeled_feats = (
-        np.vstack([extract_metric_normalized_features(a, trait_schema) for a in labeled_annotations])
-        if labeled_annotations else None
-    )
+    labeled_vecs: List[np.ndarray] = []
+    for a in labeled_annotations:
+        try:
+            labeled_vecs.append(extract_metric_normalized_features(a, trait_schema))
+        except ValueError:
+            continue
+    labeled_feats = np.vstack(labeled_vecs) if labeled_vecs else None
     ranked: List[Dict[str, Any]] = []
     for v in candidate_vouchers:
         cat = str(v.get("catalogNumber") or "").strip()
@@ -241,9 +251,12 @@ def rank_active_learning_queue(
         rare_sp_score = 1.0 / (1.0 + sp_counts.get(sp, 0))
         rare_inst_score = 1.0 / (1.0 + inst_counts.get(inst, 0))
         if labeled_feats is not None and len(labeled_feats) > 0:
-            fv = extract_metric_normalized_features(v, trait_schema)
-            dists = np.linalg.norm(labeled_feats - fv[None, :], axis=1)
-            uncertainty = float(min(1.0, float(np.min(dists)) / 2.5))
+            try:
+                fv = extract_metric_normalized_features(v, trait_schema)
+                dists = np.linalg.norm(labeled_feats - fv[None, :], axis=1)
+                uncertainty = float(min(1.0, float(np.min(dists)) / 2.5))
+            except ValueError:
+                uncertainty = 0.5
         else:
             uncertainty = 0.75
         priority = round(0.45 * uncertainty + 0.35 * rare_sp_score + 0.20 * rare_inst_score, 4)
@@ -415,10 +428,4 @@ def train_tier1_sidecar_model(
     }
 
 
-__all__ = [
-    "build_grouped_cv_splits",
-    "compute_label_balance_audit",
-    "extract_metric_normalized_features",
-    "rank_active_learning_queue",
-    "train_tier1_sidecar_model",
-]
+__all__ = ["build_grouped_cv_splits", "compute_label_balance_audit", "extract_metric_normalized_features", "rank_active_learning_queue", "train_tier1_sidecar_model"]

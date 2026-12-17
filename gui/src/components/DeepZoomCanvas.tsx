@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { ClipboardList, Columns2, Crosshair, Eye, EyeOff, Hand, Link2, Microscope, RotateCcw, Ruler, Scissors, ZoomIn, ZoomOut } from "lucide-react";
+import { ClipboardList, Columns2, Crosshair, Eye, EyeOff, Hand, Link2, Microscope, RotateCcw, Ruler, Scissors, Sparkles, ZoomIn, ZoomOut } from "lucide-react";
 import { tr } from "../i18n/translations";
 import type { VisionPreviewResult } from "../api/visionPreviewApi";
 import type { LocaleCode, MicroOrganImage, SandboxVoucher } from "../types/plantmatics";
 import { resolveMediaUrl } from "../utils/mediaUrl";
 import { LandmarkBenchDrawer, type BenchTraitEntry, type PlacedLandmark } from "./LandmarkBenchDrawer";
+import { LightboxOrganMasksSvg } from "./LightboxOrganMasksSvg";
 import { VisionPreviewOverlaySvg } from "./VisionPreviewOverlaySvg";
 import {
   FloatingMicroLoupe,
@@ -12,7 +13,6 @@ import {
   NavigatorMinimap,
   OrganQcPopover,
   type OrganRegion,
-  zoneColor,
 } from "./LightboxOverlays";
 
 interface DeepZoomCanvasProps {
@@ -32,6 +32,8 @@ interface DeepZoomCanvasProps {
   onSaveLandmarks?: (landmarks: PlacedLandmark[]) => Promise<void>;
   onSaveBenchTraits?: (entries: BenchTraitEntry[]) => Promise<void>;
   visionPreview?: VisionPreviewResult | null;
+  liveVisionBusy?: boolean;
+  onRunLiveVision?: () => void;
 }
 
 export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
@@ -46,7 +48,7 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
   const [activeMicro, setActiveMicro] = useState<MicroOrganImage | null>(null);
   const [swapMicroToStage, setSwapMicroToStage] = useState(false);
   const [organs, setOrgans] = useState<OrganRegion[]>(() =>
-    props.voucher.organ_regions?.length ? props.voucher.organ_regions.map((o) => ({ ...o })) : bauplanCfg.defaultRegions.map((o) => ({ ...o })),
+    props.voucher.organ_regions?.length ? props.voucher.organ_regions.map((o) => ({ ...o })) : [],
   );
   const [imgNaturalSize, setImgNaturalSize] = useState<{ w: number; h: number }>({ w: 1000, h: 1400 });
   const [selectedOrganId, setSelectedOrganId] = useState<string>("");
@@ -59,7 +61,6 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
   const [midBadge, setMidBadge] = useState<string>("");
 
   useEffect(() => {
-    const cfg = getBauplanOrganConfig(props.activeBauplanId);
     setZoomPct(100);
     setPan({ x: 0, y: 0 });
     setCaliperPts([]);
@@ -72,7 +73,7 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
     setOrgans(
       props.voucher.organ_regions?.length
         ? props.voucher.organ_regions.map((o) => ({ ...o }))
-        : cfg.defaultRegions.map((o) => ({ ...o })),
+        : [],
     );
   }, [props.voucher.catalogNumber, props.activeBauplanId, props.voucher.organ_regions]);
 
@@ -282,36 +283,17 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
                   pointerEventsNone={props.toolMode === "caliper" || props.toolMode === "landmark"}
                 />
               )}
-              {props.showMask && !swapMicroToStage && !props.visionPreview && (
-                <svg
-                  viewBox="0 0 100 100"
-                  preserveAspectRatio="none"
-                  style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: props.toolMode === "caliper" || props.toolMode === "landmark" ? "none" : "auto" }}
-                >
-                  {organs.map((org) => {
-                    const col = zoneColor(org.zone, props.activeBauplanId);
-                    return (
-                      <g
-                        key={org.id}
-                        data-testid={`organ-mask-${org.id}`}
-                        style={{ cursor: "pointer" }}
-                        onClick={(ev) => {
-                          ev.stopPropagation();
-                          setActiveMicro(null);
-                          setSelectedOrganId((cur) => (cur === org.id ? "" : org.id));
-                        }}
-                      >
-                        <rect
-                          x={org.x} y={org.y} width={org.w} height={org.h} rx="2.5"
-                          fill={org.excluded ? "rgba(213,94,0,0.12)" : `${col}1c`}
-                          stroke={org.excluded ? "#D55E00" : col}
-                          strokeWidth={selectedOrganId === org.id ? "1.1" : "0.75"}
-                          strokeDasharray={org.excluded ? "2 1.5" : "2.5 1.2"}
-                        />
-                      </g>
-                    );
-                  })}
-                </svg>
+              {props.showMask && !swapMicroToStage && !props.visionPreview && organs.length > 0 && (
+                <LightboxOrganMasksSvg
+                  organs={organs}
+                  activeBauplanId={props.activeBauplanId}
+                  selectedOrganId={selectedOrganId}
+                  pointerEventsNone={props.toolMode === "caliper" || props.toolMode === "landmark"}
+                  onSelectOrgan={(id) => {
+                    setActiveMicro(null);
+                    setSelectedOrganId((cur) => (cur === id ? "" : id));
+                  }}
+                />
               )}
               <svg
                 data-testid="caliper-interactive-layer"
@@ -381,6 +363,17 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
             />
           )}
 
+          {props.showMask && !swapMicroToStage && !props.visionPreview && organs.length === 0 && (
+            <div data-testid="unsegmented-voucher-banner" onClick={(e) => e.stopPropagation()} style={{ position: "absolute", top: 12, left: "50%", transform: "translateX(-50%)", zIndex: 15, display: "flex", alignItems: "center", gap: 8, padding: "6px 12px", borderRadius: 999, background: "rgba(16, 20, 25, 0.92)", border: "1px solid rgba(216, 169, 91, 0.45)", color: "#F0F4F8", fontSize: 11.5, whiteSpace: "nowrap" }}>
+              <span>Unsegmented voucher — run Step 02 Vision</span>
+              {props.onRunLiveVision && (
+                <button type="button" className="btn btn-primary" data-testid="run-live-onnx-vision-btn" disabled={props.liveVisionBusy} style={{ padding: "3px 9px", fontSize: 11 }} onClick={props.onRunLiveVision}>
+                  <Sparkles size={11} /> {props.liveVisionBusy ? "Running ONNX..." : "Run Live ONNX Vision"}
+                </button>
+              )}
+            </div>
+          )}
+
           {zoomPct > 100 && <NavigatorMinimap imageUri={stageImageUri} zoomPct={zoomPct} panX={pan.x} panY={pan.y} />}
         </div>
 
@@ -420,7 +413,7 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
       {drawerOpen && (
         <LandmarkBenchDrawer
           catalogNumber={props.voucher.catalogNumber}
-          pixelsPerMm={props.voucher.pixels_per_mm}
+          pixelsPerMm={props.voucher.pixels_per_mm || 0}
           bauplanId={bauplanCfg.bauplanId}
           defaultLandmarkNames={bauplanCfg.defaultLandmarks}
           activeTab={drawerTab}
@@ -465,7 +458,10 @@ export function DeepZoomCanvas(props: DeepZoomCanvasProps) {
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "7px 14px", background: "#0E1115", borderTop: "1px solid rgba(255,255,255,0.07)", fontSize: 11.5 }}>
         <span className="mono-num">
-          {props.voucher.catalogNumber} • {props.voucher.institutionCode} • Scale {props.voucher.pixels_per_mm} px/mm
+          {props.voucher.catalogNumber} • {props.voucher.institutionCode} •{" "}
+          {props.voucher.pixels_per_mm && props.voucher.pixels_per_mm > 0
+            ? `Scale ${props.voucher.pixels_per_mm} px/mm`
+            : "Scale: Uncalibrated"}
         </span>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <button type="button" className="icon-btn" style={{ width: 28, height: 28 }} aria-label="Zoom out" onClick={() => applyZoom(-25)}><ZoomOut size={13} /></button>

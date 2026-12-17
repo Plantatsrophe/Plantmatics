@@ -94,8 +94,48 @@ export async function runSingleSheetVisionPreview(file: File, runOnnx = true): P
     body: JSON.stringify({ filename: file.name, image_base64: b64, run_onnx: runOnnx }),
   });
   if (!res.ok) {
-    const txt = await res.text().catch(() => "");
-    throw new Error(txt || `Vision preview failed (${res.status}).`);
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    const detail = data?.detail;
+    const msg = typeof detail === "object" && detail && "message" in detail
+      ? String((detail as Record<string, unknown>).message)
+      : typeof detail === "string"
+        ? detail
+        : `Vision preview failed (${res.status}).`;
+    const err = new Error(msg) as Error & { status?: number; errorCode?: string; missingModels?: string[] };
+    err.status = res.status;
+    if (typeof detail === "object" && detail) {
+      err.errorCode = String((detail as Record<string, unknown>).error_code || "");
+      err.missingModels = ((detail as Record<string, unknown>).missing_models as string[]) || [];
+    }
+    throw err;
+  }
+  return (await res.json()) as VisionPreviewResult;
+}
+
+export async function previewStudyVoucherVision(
+  studyId: string,
+  catalogNumber: string,
+): Promise<VisionPreviewResult> {
+  const res = await fetch(urlFor("/api/v2/vision/preview-study-voucher"), {
+    method: "POST",
+    headers: headers(true),
+    body: JSON.stringify({ study_id: studyId, catalog_number: catalogNumber, run_onnx: true }),
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    const detail = data?.detail;
+    const msg = typeof detail === "object" && detail && "message" in detail
+      ? String((detail as Record<string, unknown>).message)
+      : typeof detail === "string"
+        ? detail
+        : `Live ONNX voucher preview failed (${res.status}).`;
+    const err = new Error(msg) as Error & { status?: number; errorCode?: string; missingModels?: string[] };
+    err.status = res.status;
+    if (typeof detail === "object" && detail) {
+      err.errorCode = String((detail as Record<string, unknown>).error_code || "");
+      err.missingModels = ((detail as Record<string, unknown>).missing_models as string[]) || [];
+    }
+    throw err;
   }
   return (await res.json()) as VisionPreviewResult;
 }

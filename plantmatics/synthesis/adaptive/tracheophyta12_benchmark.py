@@ -23,7 +23,6 @@ from plantmatics.gui_backend.pmplugin_hub_catalog import COMMUNITY_PMPLUGIN_HUB
 from plantmatics.gui_backend.sidecar_plugin_service import (
     build_pmplugin_bundle,
     evaluate_sidecar_four_gate_audit,
-    generate_sidecar_benchmark_samples,
     inspect_pmplugin_bundle,
 )
 from plantmatics.harvest.intake.universal_taxon_standardizer import standardize_vascular_taxon
@@ -72,6 +71,24 @@ def _build_clade_vouchers(spec: Mapping[str, Any]) -> List[Dict[str, Any]]:
     return rows
 
 
+def _benchmark_gate_samples(*, noisy: bool, seed: int) -> List[Dict[str, Any]]:
+    """Deterministic unit-benchmark arrays for verifying 4-Gate pass/reject firewall math."""
+    import numpy as np
+
+    rng = np.random.default_rng(seed + (99 if noisy else 0))
+    samples: List[Dict[str, Any]] = []
+    for i in range(18):
+        gt = 2.5 + (i % 3) * 2.2 + float(rng.normal(0.0, 0.35))
+        if not noisy:
+            p1, p2 = gt + float(rng.normal(0.0, 0.08)), gt + float(rng.normal(0.0, 0.08))
+            ps, iou = p1 * (1.0 + float(rng.normal(0.0, 0.01))), float(np.clip(0.90 + rng.normal(0.0, 0.025), 0.80, 0.98))
+        else:
+            p1, p2 = float(rng.uniform(0.5, 9.5)), float(rng.uniform(0.5, 9.5))
+            ps, iou = p1 * float(rng.uniform(0.65, 1.45)), float(np.clip(0.42 + rng.normal(0.0, 0.14), 0.12, 0.72))
+        samples.append({"sample_id": f"BM_{i + 1:03d}", "ground_truth": round(gt, 4), "pred_pass1": round(p1, 4), "pred_pass2": round(p2, 4), "pred_scaled": round(ps, 4), "iou": round(iou, 4)})
+    return samples
+
+
 def evaluate_single_tracheophyta_clade(
     spec: Mapping[str, Any],
     *,
@@ -106,8 +123,8 @@ def evaluate_single_tracheophyta_clade(
     env_ok = bool(env_region["is_conus"]) == bool(spec["expect_conus"])
 
     seed_base = 2027 + clade_idx * 17
-    clean_samples = generate_sidecar_benchmark_samples(noisy=False, seed=seed_base)
-    noisy_samples = generate_sidecar_benchmark_samples(noisy=True, seed=seed_base)
+    clean_samples = _benchmark_gate_samples(noisy=False, seed=seed_base)
+    noisy_samples = _benchmark_gate_samples(noisy=True, seed=seed_base)
     audit_clean = evaluate_sidecar_four_gate_audit(
         clean_samples,
         trait_name=f"{spec['genus']} {spec['organ_target']}",

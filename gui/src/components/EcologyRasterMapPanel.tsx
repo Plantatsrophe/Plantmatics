@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Layers, Sparkles } from "lucide-react";
-import { fetchRasterOverlay } from "../api/mapsApi";
-import type { MapRasterOverlay, MapVoucherPoint } from "../types/maps";
+import { fetchRasterOverlay, fetchStudyRasters } from "../api/mapsApi";
+import type { MapRasterOverlay, MapVoucherPoint, StudyRasterItem } from "../types/maps";
 import type { EcologySessionResponse } from "../types/plantmatics";
 import { DynamicWorldMap } from "./DynamicWorldMap";
 
@@ -14,16 +14,42 @@ interface EcologyRasterMapPanelProps {
 const OKABE = ["#0072B2", "#009E73", "#D55E00", "#CC79A7", "#E69F00", "#56B4E9"];
 
 export function EcologyRasterMapPanel(props: EcologyRasterMapPanelProps) {
+  const [studyRasters, setStudyRasters] = useState<StudyRasterItem[]>([]);
   const [selectedRasterPath, setSelectedRasterPath] = useState<string>("");
   const [ramp, setRamp] = useState<"viridis" | "magma" | "botanical">("viridis");
   const [opacity, setOpacity] = useState<number>(0.72);
   const [overlay, setOverlay] = useState<MapRasterOverlay | null>(null);
+  const [unavailableMsg, setUnavailableMsg] = useState<string>("");
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    let active = true;
+    fetchStudyRasters()
+      .then((res) => {
+        if (!active) return;
+        setStudyRasters(res.rasters || []);
+        if (!selectedRasterPath && res.rasters?.length) {
+          setSelectedRasterPath(res.rasters[0].path);
+        }
+      })
+      .catch(() => {
+        if (active) setStudyRasters([]);
+      });
+    return () => { active = false; };
+  }, [props.session, props.activeGenus]);
+
   const rasterChoices = useMemo(() => {
-    const files = props.session?.profile.files || [];
-    return files.filter((f) => /\.(tif|tiff|asc|nc|png)$/i.test(f.filename) || f.format_id.includes("raster"));
-  }, [props.session]);
+    const byPath = new Map<string, { path: string; label: string }>();
+    for (const r of studyRasters) {
+      byPath.set(r.path, { path: r.path, label: `${r.label} (${r.category})` });
+    }
+    for (const f of props.session?.profile.files || []) {
+      if (/\.(tif|tiff|asc|nc|png)$/i.test(f.filename) || f.format_id.includes("raster")) {
+        if (!byPath.has(f.path)) byPath.set(f.path, { path: f.path, label: f.filename });
+      }
+    }
+    return Array.from(byPath.values());
+  }, [studyRasters, props.session]);
 
   const mapVouchers = useMemo<MapVoucherPoint[]>(() => {
     const occs = props.session?.occurrences || [];
@@ -45,15 +71,23 @@ export function EcologyRasterMapPanel(props: EcologyRasterMapPanelProps) {
 
   async function handleRenderOverlay(nextRamp = ramp, nextPath = selectedRasterPath) {
     setBusy(true);
+    setUnavailableMsg("");
     try {
+      const targetPath = nextPath || rasterChoices[0]?.path || "";
       const res = await fetchRasterOverlay({
-        raster_path: nextPath || undefined,
+        raster_path: targetPath || undefined,
         ramp: nextRamp,
-        occurrences: mapVouchers.map((v) => ({ decimalLatitude: v.decimalLatitude, decimalLongitude: v.decimalLongitude })),
-        label: nextPath ? nextPath.split(/[\\/]/).pop() : `${props.activeGenus} SDM Habitat Suitability (terra)`,
+        label: targetPath ? targetPath.split(/[\\/]/).pop() : `${props.activeGenus} Environmental Raster`,
       });
+      if (res.available === false || !res.image_data_url) {
+        setOverlay(null);
+        const msg = res.reason || "No real GeoTIFF or ASCII raster is available yet. Stage rasters or run Step 05 Ecological Modeling.";
+        setUnavailableMsg(msg);
+        props.onToast?.(msg);
+        return;
+      }
       setOverlay(res);
-      props.onToast?.(`Overlayed ${res.label} (${res.width}×${res.height} px, ${res.ramp}).`);
+      props.onToast?.(`Overlayed real ${res.label} (${res.width}x${res.height} px, ${res.ramp}).`);
     } catch (err) {
       props.onToast?.(`Could not render raster overlay: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -69,7 +103,7 @@ export function EcologyRasterMapPanel(props: EcologyRasterMapPanelProps) {
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
         <strong style={{ fontSize: 13, display: "inline-flex", alignItems: "center", gap: 6 }}>
-          <Layers size={14} color="var(--accent-botanical)" /> Interactive SDM &amp; Edaphic Raster Map
+          <Layers size={14} color="var(--accent-botanical)" /> Real GeoTIFF &amp; Step 05 SDM Raster Map
         </strong>
         <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
           <select
@@ -79,10 +113,13 @@ export function EcologyRasterMapPanel(props: EcologyRasterMapPanelProps) {
             value={selectedRasterPath}
             onChange={(e) => setSelectedRasterPath(e.target.value)}
           >
-            <option value="">SDM Habitat Suitability Preview (terra)</option>
-            {rasterChoices.map((f) => (
-              <option key={f.path} value={f.path}>{f.filename}</option>
-            ))}
+            {rasterChoices.length === 0 ? (
+              <option value="">No GeoTIFF layers staged yet</option>
+            ) : (
+              rasterChoices.map((f) => (
+                <option key={f.path} value={f.path}>{f.label}</option>
+              ))
+            )}
           </select>
           <select
             className="select-ctrl"
@@ -116,10 +153,10 @@ export function EcologyRasterMapPanel(props: EcologyRasterMapPanelProps) {
             className="btn btn-primary"
             data-testid="ecology-render-raster-btn"
             style={{ padding: "4px 10px", fontSize: 11.5 }}
-            disabled={busy}
+            disabled={busy || rasterChoices.length === 0}
             onClick={() => void handleRenderOverlay()}
           >
-            <Sparkles size={12} /> {busy ? "Rendering..." : "Overlay Suitability Raster"}
+            <Sparkles size={12} /> {busy ? "Rendering..." : "Overlay GeoTIFF"}
           </button>
           {overlay && (
             <button type="button" className="btn" style={{ padding: "4px 8px", fontSize: 11 }} onClick={() => setOverlay(null)}>
@@ -129,20 +166,28 @@ export function EcologyRasterMapPanel(props: EcologyRasterMapPanelProps) {
         </div>
       </div>
 
+      {unavailableMsg && (
+        <div className="muted" data-testid="ecology-raster-unavailable" style={{ fontSize: 11.5, padding: "6px 10px", borderRadius: 8, border: "1px dashed var(--border-subtle)" }}>
+          {unavailableMsg}
+        </div>
+      )}
+
       <DynamicWorldMap
         vouchers={mapVouchers}
         colorOf={colorOf}
         height={255}
         showEooHullsDefault={mapVouchers.length >= 3}
-        rasterOverlay={overlay}
+        rasterOverlay={overlay && overlay.image_data_url ? overlay : null}
         rasterOpacity={opacity}
         testId="ecology-world-map"
       />
 
-      {overlay && (
+      {overlay && overlay.image_data_url && (
         <div className="muted" data-testid="ecology-raster-legend" style={{ fontSize: 11, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
           <span>Active layer: <strong>{overlay.label}</strong> ({overlay.source_kind})</span>
-          <span className="mono-num">Range [{overlay.min_val.toFixed(2)} – {overlay.max_val.toFixed(2)}] • Bounds [{overlay.bounds.map((v) => v.toFixed(2)).join(", ")}]</span>
+          <span className="mono-num">
+            Range [{overlay.min_val != null ? overlay.min_val.toFixed(2) : "--"} - {overlay.max_val != null ? overlay.max_val.toFixed(2) : "--"}] • Bounds [{overlay.bounds.map((v) => v.toFixed(2)).join(", ")}]
+          </span>
         </div>
       )}
     </div>

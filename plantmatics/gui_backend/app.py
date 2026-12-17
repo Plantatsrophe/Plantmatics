@@ -279,6 +279,9 @@ def create_plantmatics_app(
         if isinstance(act_study, dict) and act_study.get("db_path"):
             payload.setdefault("db_path", str(act_study["db_path"]))
             payload.setdefault("study_dir", str(act_study.get("study_dir") or ""))
+            if act_study.get("is_sandbox"):
+                payload["is_sandbox"] = True
+                payload["demo"] = False
             if not payload.get("taxa") and act_study.get("target_species"):
                 payload["taxa"] = list(act_study["target_species"])
             if not payload.get("focal_taxon") and act_study.get("focal_taxon"):

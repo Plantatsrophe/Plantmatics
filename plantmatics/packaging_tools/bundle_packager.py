@@ -40,12 +40,12 @@ from plantmatics.packaging_tools.resumable_downloader import (
 
 def _copy_app_tree(project_root: Path, stage_app_dir: Path) -> List[str]:
     copied: List[str] = []
-    for rel in ("main.py", "pyproject.toml", "LICENSE", "CITATION.cff", "requirements.txt", "pixi.toml"):
+    for rel in ("main.py", "pyproject.toml", "LICENSE", "NOTICE", "CITATION.cff", "requirements.txt", "pixi.toml"):
         src = project_root / rel
         if src.is_file():
             atomic_copy_file(src, stage_app_dir / rel)
             copied.append(rel)
-    for rel_dir in ("config", "packaging/manifests", "plantmatics", "tools"):
+    for rel_dir in ("config", "data/tutorial_raw_inputs", "packaging/manifests", "packaging/licenses", "plantmatics", "tools"):
         src_dir = project_root / rel_dir
         if src_dir.is_dir():
             dst_dir = stage_app_dir / rel_dir
@@ -124,7 +124,7 @@ def _stage_offline_assets(
             "local_probe": rel,
             "size_bytes": dst_file.stat().st_size,
             "sha256": sha,
-            "license": spec.get("license", "MIT"),
+            "license": spec.get("license", "AGPL-3.0-only"),
         }
 
     if workers == 1:
@@ -133,12 +133,24 @@ def _stage_offline_assets(
         with ThreadPoolExecutor(max_workers=workers) as pool:
             staged = list(pool.map(_stage_one, resolved))
 
+    bundled_licenses: List[str] = []
+    for src_rel, dst_name in (
+        ("LICENSE", "LICENSE"),
+        ("NOTICE", "NOTICE"),
+        ("packaging/licenses/LICENSE_DINOV3.md", "LICENSE_DINOV3.md"),
+    ):
+        lic_src = project_root / src_rel
+        if lic_src.is_file():
+            atomic_copy_file(lic_src, offline_dest_dir / dst_name)
+            bundled_licenses.append(dst_name)
+
     bundle_manifest = {
         "schema_version": manifest.get("schema_version", "1.0.0"),
         "flavor": "offline",
         "built_at_utc": datetime.now(timezone.utc).isoformat(),
         "asset_count": len(staged),
         "total_bytes": sum(int(s["size_bytes"]) for s in staged),
+        "bundled_license_files": bundled_licenses,
         "assets": staged,
     }
     atomic_write_text(
@@ -223,15 +235,32 @@ def package_installer_bundle(
     atomic_write_text(stage_dir / f"tauri.flavor.{flavor}.conf.json", json.dumps(flavor_conf, indent=2) + "\n")
 
     license_text = (root / "LICENSE").read_text(encoding="utf-8") if (root / "LICENSE").is_file() else ""
-    if "MIT License" not in license_text:
-        raise ValueError("Repository LICENSE must remain MIT.")
+    if "GNU AFFERO GENERAL PUBLIC LICENSE" not in license_text:
+        raise ValueError("Repository LICENSE must contain the GNU Affero General Public License v3.0.")
+    notice_text = (root / "NOTICE").read_text(encoding="utf-8") if (root / "NOTICE").is_file() else ""
+    lm3_attr = "LeafMachine3 by William Weaver, University of Michigan -- https://leafmachine.org"
+    if lm3_attr not in notice_text:
+        raise ValueError("Repository NOTICE must preserve LeafMachine3 AGPL-3.0 Section 7(b) attribution.")
+    dinov3_lic = root / "packaging" / "licenses" / "LICENSE_DINOV3.md"
+    if not dinov3_lic.is_file():
+        raise FileNotFoundError("Missing Meta DINOv3 License Agreement at packaging/licenses/LICENSE_DINOV3.md.")
+    for src_rel, dst_name in (
+        ("LICENSE", "LICENSE"),
+        ("NOTICE", "NOTICE"),
+        ("packaging/licenses/LICENSE_DINOV3.md", "LICENSE_DINOV3.md"),
+    ):
+        atomic_copy_file(root / src_rel, stage_dir / dst_name)
     sbom = {
         "product": "Plantmatics",
         "version": version,
         "flavor": flavor,
         "platform": target_platform,
-        "primary_license": "MIT",
-        "asset_licenses": sorted({str(a.get("license", "MIT")) for a in manifest["assets"]}),
+        "primary_license": "AGPL-3.0-only",
+        "source_repository": "https://github.com/Plantatsrophe/Plantmatics",
+        "notice_file": "NOTICE",
+        "leafmachine3_attribution": lm3_attr,
+        "dinov3_license_file": "LICENSE_DINOV3.md",
+        "asset_licenses": sorted({str(a.get("license", "AGPL-3.0-only")) for a in manifest["assets"]}),
         "bundled_bio_toolchain": list(BUNDLED_BIO_TOOLCHAIN),
         "staged_items": copied_items,
     }
@@ -285,7 +314,7 @@ def package_installer_bundle(
         "updater_manifest": str(updater_path),
         "offline_asset_count": int(offline_manifest["asset_count"]) if offline_manifest else 0,
         "bundled_bio_toolchain": list(BUNDLED_BIO_TOOLCHAIN),
-        "license_verified": "MIT",
+        "license_verified": "AGPL-3.0-only",
         "has_gui_dist": "gui_dist" in copied_items,
     }
     atomic_write_text(out_dir / f"packaging_receipt-{target_platform}-{flavor}.json", json.dumps(receipt, indent=2) + "\n")

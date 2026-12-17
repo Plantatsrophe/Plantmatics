@@ -17,18 +17,9 @@ from plantmatics.pipeline.dag.engine_dag import CrossPlatformDAGEngine
 def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-
 class JobManager:
     """Manages local or remote SSH HPC DAG jobs and streams live events to WebSockets."""
-
-    def __init__(
-        self,
-        workspace_root: Path,
-        *,
-        db_path: Optional[Path] = None,
-        executor_fn: Optional[Callable[[Dict[str, Any], Callable[[Dict[str, Any]], None]], Dict[str, Any]]] = None,
-        warm_r_manager: Optional[Any] = None,
-    ) -> None:
+    def __init__(self, workspace_root: Path, *, db_path: Optional[Path] = None, executor_fn: Optional[Callable[[Dict[str, Any], Callable[[Dict[str, Any]], None]], Dict[str, Any]]] = None, warm_r_manager: Optional[Any] = None) -> None:
         self.workspace_root = Path(workspace_root).resolve()
         self.db_path = Path(db_path).resolve() if db_path else None
         self._executor_fn = executor_fn
@@ -58,13 +49,19 @@ class JobManager:
                 app_sock = str(self._warm_r_manager.get_or_start_endpoint() or "")
             except Exception:
                 app_sock = ""
+        study_dir_val = str(params.get("study_dir") or "").strip()
+        study_dir_p = Path(study_dir_val).resolve() if study_dir_val else None
+        is_sandbox_run = bool(params.get("is_sandbox", False)) or (
+            study_dir_p is not None and study_dir_p.name.startswith("_sandbox_")
+        )
         engine = CrossPlatformDAGEngine(
             self.workspace_root,
             run_id=params.get("run_id"),
             db_path=Path(params["db_path"]) if params.get("db_path") else self.db_path,
+            study_dir=study_dir_p,
             modalities=params.get("modalities"),
-            start_step=int(params.get("start_step", 1)),
-            skip_harvest=bool(params.get("skip_harvest", False)),
+            start_step=int(params.get("start_step", 2 if is_sandbox_run else 1)),
+            skip_harvest=bool(params.get("skip_harvest", is_sandbox_run)),
             threads=params.get("threads"),
             focal_taxon=str(params.get("focal_taxon") or ""),
             taxa=params.get("taxa"),
@@ -77,7 +74,12 @@ class JobManager:
             bauplan_id=str(params.get("bauplan_id") or "auto"),
             evolutionary_mode=str(params.get("evolutionary_mode") or "auto"),
             bench_traits_csv=str(params.get("bench_traits_csv") or ""),
-            demo=bool(params.get("demo", False)),
+            demo=False if is_sandbox_run else bool(params.get("demo", False)),
+            force=bool(params.get("force", is_sandbox_run)),
+            skip_env_download=bool(params.get("skip_env_download", is_sandbox_run)),
+            skip_cytology_download=bool(params.get("skip_cytology_download", is_sandbox_run)),
+            skip_backbone_download=bool(params.get("skip_backbone_download", is_sandbox_run)),
+            skip_nwi_network=bool(params.get("skip_nwi_network", is_sandbox_run)),
             defer_figures=bool(params.get("defer_figures", False)), custom_overrides=params.get("custom_overrides"),
             genomics_plan_path=str(params.get("genomics_plan_path") or ""), genomics_inputs=params.get("genomics_inputs"),
             ecology_plan_path=str(params.get("ecology_plan_path") or ""), ecology_inputs=params.get("ecology_inputs"),

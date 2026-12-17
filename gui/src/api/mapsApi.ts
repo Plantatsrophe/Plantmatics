@@ -7,6 +7,7 @@ import type {
   MapRasterOverlay,
   MapStylesResponse,
   MapVoucherPoint,
+  StudyRastersResponse,
 } from "../types/maps";
 
 function buildHeaders(json = true): Record<string, string> {
@@ -60,6 +61,12 @@ export async function exportMapGis(payload: {
     throw new Error(txt || `GIS export failed (${res.status}).`);
   }
   return (await res.json()) as GisExportResponse;
+}
+
+export async function fetchStudyRasters(): Promise<StudyRastersResponse> {
+  const res = await fetch(apiUrl("/api/v2/maps/study-rasters"), { headers: buildHeaders(false) });
+  if (!res.ok) throw new Error(`Study rasters request failed (${res.status}).`);
+  return (await res.json()) as StudyRastersResponse;
 }
 
 export async function fetchRasterOverlay(payload: {

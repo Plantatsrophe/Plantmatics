@@ -167,9 +167,21 @@ class TestV11MapsVisionGpuUpdates(unittest.TestCase):
             self.assertEqual(ov["bounds"], [-82.0, 34.0, -80.0, 35.5])
             self.assertTrue(ov["image_data_url"].startswith("data:image/png;base64,"))
 
+            # Without a real GeoTIFF/ASCII raster, backend refuses synthetic Gaussian heatmap spoofing
             r_sdm = client.post("/api/v2/maps/raster-overlay", json={"occurrences": vouchers, "ramp": "viridis"})
             self.assertEqual(r_sdm.status_code, 200)
-            self.assertEqual(r_sdm.json()["source_kind"], "sdm_preview")
+            self.assertFalse(r_sdm.json()["available"])
+            self.assertEqual(r_sdm.json()["source_kind"], "none")
+
+            # Real clipped WorldClim GeoTIFF renders genuine georeferenced RGBA overlay
+            wc_tif = Path(__file__).resolve().parents[2] / "data" / "tutorial_raw_inputs" / "shared_env_eastern_na" / "climate" / "wc2.1_2.5m" / "wc2.1_2.5m_bio_1.tif"
+            if wc_tif.is_file():
+                r_tif = client.post("/api/v2/maps/raster-overlay", json={"raster_path": str(wc_tif), "ramp": "viridis"})
+                self.assertEqual(r_tif.status_code, 200)
+                t_ov = r_tif.json()
+                self.assertTrue(t_ov["available"])
+                self.assertEqual(t_ov["source_kind"], "geotiff")
+                self.assertTrue(t_ov["image_data_url"].startswith("data:image/png;base64,"))
 
     def test_single_sheet_vision_preview_endpoint(self) -> None:
         sheet_png = _make_synthetic_herbarium_sheet_png()
@@ -183,16 +195,26 @@ class TestV11MapsVisionGpuUpdates(unittest.TestCase):
             self.assertEqual(m_res.status_code, 200)
             self.assertEqual(m_res.json()["total_count"], 6)
 
+            # Classical Otsu fallback is strictly disabled -> HTTP 428 PM-VISION-MODELS-REQUIRED
             p_res = client.post("/api/v2/vision/preview-sheet", json={
                 "filename": "NCU_DROP_TEST.png", "image_base64": b64, "run_onnx": False,
             })
-            self.assertEqual(p_res.status_code, 200, p_res.text)
-            body = p_res.json()
-            self.assertTrue(body["preview_image_uri"].startswith("data:image/jpeg;base64,"))
-            self.assertGreaterEqual(len(body["detections"]), 1)
-            self.assertGreaterEqual(len(body["landmarks"]), 4)
-            self.assertTrue(body["ruler"]["calibrated"])
-            self.assertAlmostEqual(float(body["ruler"]["pixels_per_mm"]), 10.0, delta=1.5)
+            self.assertEqual(p_res.status_code, 428, p_res.text)
+            self.assertEqual(p_res.json().get("error_code"), "PM-VISION-MODELS-REQUIRED")
+
+            # When real LeafMachine3 ONNX models are installed, live ONNX inference returns genuine polygons
+            if m_res.json().get("ready_count", 0) >= 2:
+                real_scan = Path(__file__).resolve().parents[2] / "gui" / "public" / "tutorial_assets" / "packera_01_NY00232445.webp"
+                if real_scan.is_file():
+                    rb64 = base64.b64encode(real_scan.read_bytes()).decode("ascii")
+                    p_live = client.post("/api/v2/vision/preview-sheet", json={
+                        "filename": real_scan.name, "image_base64": rb64, "run_onnx": True,
+                    })
+                    self.assertEqual(p_live.status_code, 200, p_live.text)
+                    body = p_live.json()
+                    self.assertTrue(body["preview_image_uri"].startswith("data:image/jpeg;base64,"))
+                    self.assertIn("onnx", body["engine"])
+                    self.assertGreaterEqual(len(body["detections"]), 1)
 
             bad = client.post("/api/v2/vision/preview-sheet", json={"filename": "notes.txt", "image_base64": b64})
             self.assertEqual(bad.status_code, 422)

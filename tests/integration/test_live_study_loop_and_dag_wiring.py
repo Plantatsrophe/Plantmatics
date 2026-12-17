@@ -74,7 +74,20 @@ class TestLiveStudyLoopAndDAGWiring(unittest.TestCase):
                 media_json = client.get(f"/api/v2/projects/{sid}/media/study.json")
                 self.assertEqual(media_json.status_code, 403)
 
-                # Running Harvester Studio while study is active persists directly into Study SQLite
+                # Stage real multi-portal DwC feed in the active study and sync/persist via Harvester Studio
+                st_dir = Path(meta["study_dir"])
+                raw_feed = {
+                    "records": [
+                        {"catalogNumber": "MEL245102", "institutionCode": "MEL", "scientificName": "Eucalyptus globulus", "species_standardized": "Eucalyptus globulus", "decimalLatitude": -42.88, "decimalLongitude": 147.33, "countryCode": "AU", "portal": "avh_ala", "persistent_specimen_pid": "https://avh.chah.org.au/MEL245102"},
+                        {"catalogNumber": "MEL245102", "institutionCode": "MEL", "scientificName": "Eucalyptus globulus", "species_standardized": "Eucalyptus globulus", "decimalLatitude": -42.88, "decimalLongitude": 147.33, "countryCode": "AU", "portal": "gbif", "persistent_specimen_pid": "https://avh.chah.org.au/MEL245102"},
+                        {"catalogNumber": "MEL245103", "institutionCode": "MEL", "scientificName": "Eucalyptus globulus", "species_standardized": "Eucalyptus globulus", "decimalLatitude": -37.81, "decimalLongitude": 144.96, "countryCode": "AU", "portal": "avh_ala"},
+                        {"catalogNumber": "NSW90112", "institutionCode": "NSW", "scientificName": "Eucalyptus regnans", "species_standardized": "Eucalyptus regnans", "decimalLatitude": -37.54, "decimalLongitude": 145.71, "countryCode": "AU", "portal": "gbif"},
+                        {"catalogNumber": "CANB88210", "institutionCode": "CANB", "scientificName": "Eucalyptus regnans", "species_standardized": "Eucalyptus regnans", "decimalLatitude": -35.28, "decimalLongitude": 149.13, "countryCode": "AU", "portal": "gbif"},
+                    ]
+                }
+                (st_dir / "data").mkdir(parents=True, exist_ok=True)
+                (st_dir / "data" / "portal_harvest_raw.json").write_text(json.dumps(raw_feed), encoding="utf-8")
+
                 harv = client.post("/api/v2/harvester/run", json={
                     "target_genus": "Eucalyptus",
                     "taxa": ["Eucalyptus globulus", "Eucalyptus regnans"],
