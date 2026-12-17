@@ -186,7 +186,7 @@ def build_plantmatics_rocrate(
                 "name": study_title,
                 "description": f"Plantmatics reproducible vascular-plant study bundle for {target_genus} (run {run_id}).",
                 "datePublished": now_iso,
-                "license": "https://opensource.org/licenses/MIT",
+                "license": "https://spdx.org/licenses/AGPL-3.0-only.html",
                 "author": {"@id": author_id},
                 "identifier": gbif_derived_doi or f"urn:plantmatics:run:{run_id}",
                 "keywords": ["Plantmatics", target_genus, bauplan_id, evolutionary_mode],

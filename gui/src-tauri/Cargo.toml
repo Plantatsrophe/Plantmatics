@@ -3,7 +3,7 @@ name = "plantmatics-studio"
 version = "1.2.3"
 description = "Plantmatics Vascular Plant Systematics Desktop Studio"
 authors = ["Brandon Fuller <UNC-Chapel Hill Herbarium (NCU)>"]
-license = "MIT"
+license = "AGPL-3.0-only"
 edition = "2021"
 
 [lib]

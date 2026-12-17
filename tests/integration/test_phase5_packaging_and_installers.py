@@ -81,7 +81,7 @@ class TestPhase5PackagingAndInstallers(unittest.TestCase):
     def test_canonical_asset_manifest_and_regional_packs(self) -> None:
         manifest = load_asset_manifest()
         self.assertEqual(manifest["default_install_profile"], "full")
-        self.assertEqual(manifest["license"], "MIT")
+        self.assertEqual(manifest["license"], "AGPL-3.0-only")
         self.assertEqual(set(manifest["flavors"].keys()), {"core", "offline"})
         self.assertFalse(manifest["flavors"]["core"]["includes_embedded_models"])
         self.assertTrue(manifest["flavors"]["offline"]["includes_embedded_models"])
@@ -94,6 +94,8 @@ class TestPhase5PackagingAndInstallers(unittest.TestCase):
             self.assertTrue(all(c in "0123456789abcdef" for c in a["sha256"].lower()))
             self.assertGreaterEqual(len(a["download_urls"]), 2)
             self.assertTrue(all(u.startswith("https://") for u in a["download_urls"]))
+            expected_lic = "DINOv3-License" if a["asset_id"] == "lm3_ruler_scale_solver" else "AGPL-3.0-only"
+            self.assertEqual(a["license"], expected_lic)
 
         regions = {p["region_code"] for p in manifest["regional_data_packs"]}
         self.assertTrue({"CONUS", "NEOTROPICS", "AUSTRALASIA"}.issubset(regions))
@@ -215,7 +217,9 @@ class TestPhase5PackagingAndInstallers(unittest.TestCase):
                 max_workers=2,
             )
             self.assertEqual(core_rec["offline_asset_count"], 0)
-            self.assertEqual(core_rec["license_verified"], "MIT")
+            self.assertEqual(core_rec["license_verified"], "AGPL-3.0-only")
+            self.assertTrue((Path(core_rec["stage_dir"]) / "NOTICE").is_file())
+            self.assertTrue((Path(core_rec["stage_dir"]) / "LICENSE_DINOV3.md").is_file())
             self.assertTrue(Path(core_rec["archive_path"]).is_file())
             self.assertTrue(Path(core_rec["sums_file"]).is_file())
             self.assertTrue(Path(core_rec["updater_manifest"]).is_file())
@@ -250,6 +254,8 @@ class TestPhase5PackagingAndInstallers(unittest.TestCase):
             self.assertEqual(off_rec["offline_asset_count"], 8)
             off_assets_dir = Path(off_rec["stage_dir"]) / "resources" / "offline_assets"
             self.assertTrue((off_assets_dir / "offline_bundle_manifest.json").is_file())
+            self.assertTrue((off_assets_dir / "LICENSE_DINOV3.md").is_file())
+            self.assertTrue((off_assets_dir / "NOTICE").is_file())
 
             # Verify SHA256SUMS matches actual archive hash
             sums_txt = Path(off_rec["sums_file"]).read_text(encoding="utf-8")
@@ -302,7 +308,7 @@ class TestPhase5PackagingAndInstallers(unittest.TestCase):
 
         recipe = yaml.safe_load((PROJECT_ROOT / "packaging" / "rattler" / "recipe.yaml").read_text(encoding="utf-8"))
         self.assertEqual(recipe["schema_version"], 1)
-        self.assertEqual(recipe["about"]["license"], "MIT")
+        self.assertEqual(recipe["about"]["license"], "AGPL-3.0-only")
 
         tauri_conf = json.loads((PROJECT_ROOT / "gui" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
         self.assertTrue(tauri_conf["bundle"]["createUpdaterArtifacts"])
@@ -312,7 +318,7 @@ class TestPhase5PackagingAndInstallers(unittest.TestCase):
         self.assertIn("appimage", tauri_conf["bundle"]["targets"])
 
         cargo = tomllib.loads((PROJECT_ROOT / "gui" / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8"))
-        self.assertEqual(cargo["package"]["license"], "MIT")
+        self.assertEqual(cargo["package"]["license"], "AGPL-3.0-only")
         lib_rs = (PROJECT_ROOT / "gui" / "src-tauri" / "src" / "lib.rs").read_text(encoding="utf-8")
         self.assertIn("PLANTMATICS_OFFLINE_BUNDLE_DIR", lib_rs)
         self.assertIn("resolve_embedded_paths", lib_rs)
@@ -326,7 +332,7 @@ class TestPhase5PackagingAndInstallers(unittest.TestCase):
         self.assertIn('arch arm: "aarch64", intel: "x86_64"', cask)
 
         winget = yaml.safe_load((PROJECT_ROOT / "packaging" / "winget" / "UNC.Plantmatics.yaml").read_text(encoding="utf-8"))
-        self.assertEqual(winget["License"], "MIT")
+        self.assertEqual(winget["License"], "AGPL-3.0-only")
         self.assertEqual(winget["PackageIdentifier"], "UNC.Plantmatics")
 
         flatpak = yaml.safe_load(

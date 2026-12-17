@@ -1,6 +1,6 @@
 # Plantmatics Packaging and Cluster Release Guide
 
-**Scope:** Dual-Flavor Cross-OS Desktop Installers (`Core` and `Air-Gapped Offline`) alongside `12` Flagship `.pmplugin` Packs and `SLURM`/PBS HPC Containers | **License:** `MIT`
+**Scope:** Dual-Flavor Cross-OS Desktop Installers (`Core` and `Air-Gapped Offline`) alongside `12` Flagship `.pmplugin` Packs and `SLURM`/PBS HPC Containers | **License:** `AGPL-3.0-only`
 
 I structured the **Plantmatics** distribution pipeline so every release ships self-contained runtimes that never collide with a researcher's existing Python or R installation. One canonical asset manifest drives the first-launch GUI Install Wizard and the air-gapped offline packager alongside the GitHub Actions release matrix.
 

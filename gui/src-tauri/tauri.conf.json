@@ -40,7 +40,7 @@
     ],
     "targets": ["msi", "nsis", "dmg", "appimage", "deb", "rpm"],
     "category": "Education",
-    "copyright": "Copyright (c) 2026 Brandon Fuller, UNC-Chapel Hill Herbarium (NCU). MIT License.",
+    "copyright": "Copyright (c) 2026 Brandon Fuller, UNC-Chapel Hill Herbarium (NCU). GNU AGPL v3.0.",
     "shortDescription": "Integrative vascular-plant morphometrics, ecology, phylogenomics, and monograph studio",
     "longDescription": "Universal vascular-plant systematics platform uniting whole-sheet and dissecting-scope morphometrics, rhizosphere niche modeling, phylogenomics, vouchered curation, and publication monograph export.",
     "fileAssociations": [

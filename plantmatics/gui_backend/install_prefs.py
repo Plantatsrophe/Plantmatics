@@ -85,6 +85,7 @@ def build_asset_catalog(
             "status": "installed" if already else "available",
             "sha256_verified": already,
             "core_required": bool(spec["core_required"]),
+            "license": str(spec.get("license") or "AGPL-3.0-only"),
             "enabled": spec["asset_id"] not in disabled_ids,
             "local_probe": str(spec.get("local_probe") or ""),
             "sha256": str(spec.get("sha256") or ""),
@@ -107,6 +108,7 @@ def public_asset_dict(item: Dict[str, Any]) -> Dict[str, Any]:
         "status": item["status"],
         "sha256_verified": item["sha256_verified"],
         "core_required": item["core_required"],
+        "license": str(item.get("license") or "AGPL-3.0-only"),
         "enabled": bool(item.get("enabled", True)),
         "error_message": str(item.get("error_message") or ""),
     }

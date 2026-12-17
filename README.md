@@ -2,7 +2,7 @@
 
 **Automated herbarium phenotyping and integrative species delimitation across all vascular plants.** I built **Plantmatics** at the UNC-Chapel Hill Herbarium (`NCU`) as a cross-platform desktop studio paired with a seven-stage analytical engine. It unites herbarium computer vision and multi-scale morphometrics alongside global rhizosphere soils and all-biome phenology plus cytology and phylogenomics into reproducible taxonomic revisions and editable dichotomous keys.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL_v3.0-blue.svg)](LICENSE)
 [![Version: 1.0.0](https://img.shields.io/badge/Plantmatics-1.0.0-10B981.svg)](CHANGELOG.md)
 [![Desktop: Windows · macOS · Linux](https://img.shields.io/badge/Desktop-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-1F4E79.svg)](docs/INSTALLATION.md)
 [![Vision: LeafMachine3 ONNX](https://img.shields.io/badge/Vision-LeafMachine3_ONNX-2E7D32.svg)](https://leafmachine.org)
@@ -221,13 +221,13 @@ I welcome new bauplan profiles and regional geospatial adapters alongside bug re
 
 ### Upstream Attribution
 
-Plantmatics builds directly on the open-source herbarium computer vision ecosystem created by **William N. Weaver** (University of Michigan) and **Stephen A. Smith**. Step 02 executes **[LeafMachine3](https://github.com/Gene-Weaver/LeafMachine3)** ([leafmachine.org](https://leafmachine.org)) strictly untouched as its vision engine for organ detection and instance leaf segmentation alongside 31-keypoint pose skeletons, ruler tick-lattice calibration, `UNet++ v9` paper cleanup, and Euler Characteristic Transform extraction. Pretrained checkpoints derive from William N. Weaver's pinned open-weight models published on [Hugging Face (`phyloforfun`)](https://huggingface.co/phyloforfun).
+Plantmatics builds directly on the open-source herbarium computer vision ecosystem created by **William N. Weaver** (University of Michigan) and **Stephen A. Smith**. Step 02 executes **[LeafMachine3](https://github.com/Gene-Weaver/LeafMachine3)** ([leafmachine.org](https://leafmachine.org)) strictly untouched as its vision engine for organ detection and instance leaf segmentation alongside 31-keypoint pose skeletons, ruler tick-lattice calibration, `UNet++ v9` paper cleanup, and Euler Characteristic Transform extraction. Pretrained checkpoints derive from William N. Weaver's pinned open-weight models published on [Hugging Face (`phyloforfun`)](https://huggingface.co/phyloforfun), which build on **Ultralytics YOLO26** (`AGPL-3.0-only`) alongside **Meta DINOv3** representations (`DINOv3 License`; [`packaging/licenses/LICENSE_DINOV3.md`](packaging/licenses/LICENSE_DINOV3.md)).
 
 I also acknowledge **Dr. Alan S. Weakley** and the **University of North Carolina at Chapel Hill Herbarium (`NCU`)** for taxonomic guidance and collection access, alongside the open biodiversity, soil, and phylogenomic communities behind GBIF, iDigBio, SERNEC, AVH/ALA, Naturalis, DiSSCo, JACQ, REFLORA, WCVP, IPNI, WFO, World Ferns, BHL, NatureServe, USDA-NRCS SSURGO/SOLUS100, CHELSA, SoilGrids, USGS SGMC/3DEP/`DS-801`/`DS-425`, Macrostrat, USFWS NWI, CCDB, and the [Moore-Pollard, Ellestad, and Mandel (2026)](https://doi.org/10.1093/sysbio/syag041) *Packera* phylogenomic backbone.
 
 ### License and Citation
 
-**Plantmatics** (`https://github.com/Plantatsrophe/Plantmatics`) is released under the [MIT License](LICENSE). **[LeafMachine3](https://github.com/Gene-Weaver/LeafMachine3)** (William N. Weaver) is distributed separately under `AGPL-3.0-only` without modifying upstream source code. Federal U.S. geospatial datasets reside in the public domain (`CC0 1.0`), whereas herbarium specimen imagery retains the Creative Commons license assigned by each contributing institution.
+**Plantmatics** (`https://github.com/Plantatsrophe/Plantmatics`) is free software released under the [GNU Affero General Public License v3.0 (`AGPL-3.0-only`)](LICENSE) alongside [`NOTICE`](NOTICE), which preserves upstream attribution for **[LeafMachine3](https://github.com/Gene-Weaver/LeafMachine3)** (William N. Weaver, University of Michigan; [leafmachine.org](https://leafmachine.org)) under Section 7(b) of `AGPL-3.0`. The ruler classifier checkpoint incorporates **Meta DINOv3** Materials governed by [`packaging/licenses/LICENSE_DINOV3.md`](packaging/licenses/LICENSE_DINOV3.md). Federal U.S. geospatial datasets reside in the public domain (`CC0 1.0`), whereas herbarium specimen imagery retains the Creative Commons license assigned by each contributing institution.
 
 Machine-readable citation metadata live in [`CITATION.cff`](CITATION.cff). When citing Plantmatics or its Step 02 computer vision outputs, please cite this repository alongside the LeafMachine references requested by William N. Weaver:
 

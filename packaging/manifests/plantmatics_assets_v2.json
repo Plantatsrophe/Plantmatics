@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "release_tag": "v1.2.3",
   "default_install_profile": "full",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "flavors": {
     "core": {
       "label": "Fast Core Installer",
@@ -33,7 +33,7 @@
         "https://huggingface.co/phyloforfun/lm3_leaf_segmenter__yolo26x_seg_1024/resolve/66eae346cee62ec1dfda2ba4a4a327325509e633/onnx/model.onnx",
         "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/lm3_leaf_segmenter__yolo26x_seg_1024.onnx"
       ],
-      "license": "MIT"
+      "license": "AGPL-3.0-only"
     },
     {
       "asset_id": "lm3_unetpp_v9",
@@ -50,7 +50,7 @@
         "https://huggingface.co/phyloforfun/lm3_specimen_segmenter__unetpp_effb7_1024_dinov3_vith16plus_2048_selftrain/resolve/e98803c53bcdd539d3ce02c39124bf986d542b20/onnx/model.onnx",
         "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/lm3_specimen_segmenter__unetpp_effb7_1024_dinov3_vith16plus_2048_selftrain.onnx"
       ],
-      "license": "MIT"
+      "license": "AGPL-3.0-only"
     },
     {
       "asset_id": "lm3_ruler_scale_solver",
@@ -67,7 +67,7 @@
         "https://huggingface.co/phyloforfun/lm3_ruler_classifier__dinov3_vits16_tile_four_896_mlp/resolve/9647d4bc7deeb47a13f817515fb9ab68d0efa347/onnx/model.onnx",
         "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/lm3_ruler_classifier__dinov3_vits16_tile_four_896_mlp.onnx"
       ],
-      "license": "MIT"
+      "license": "DINOv3-License"
     },
     {
       "asset_id": "lm3_plant_detector_pack",
@@ -84,7 +84,7 @@
         "https://huggingface.co/phyloforfun/lm3_plant_detector__yolo26x_det_1280/resolve/86fcde82e671ca025a9d3d8be09ebe861599851b/onnx/model.onnx",
         "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/lm3_plant_detector__yolo26x_det_1280.onnx"
       ],
-      "license": "MIT"
+      "license": "AGPL-3.0-only"
     },
     {
       "asset_id": "lm3_landmark_pose_pack",
@@ -101,7 +101,7 @@
         "https://huggingface.co/phyloforfun/lm3_landmark_detector__yolo26x_pose_640_canonical/resolve/f90f952717cf4190f64d19dffc7f3410eafe4dcd/onnx/model.onnx",
         "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/lm3_landmark_detector__yolo26x_pose_640_canonical.onnx"
       ],
-      "license": "MIT"
+      "license": "AGPL-3.0-only"
     },
     {
       "asset_id": "lm3_archival_detector_pack",
@@ -118,7 +118,7 @@
         "https://huggingface.co/phyloforfun/lm3_archival_detector__yolo26x_det_1280/resolve/cf178fe1d4474d03447144aed06165637c6e8813/onnx/model.onnx",
         "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/lm3_archival_detector__yolo26x_det_1280.onnx"
       ],
-      "license": "MIT"
+      "license": "AGPL-3.0-only"
     },
     {
       "asset_id": "sidecar_repro_vestiture_pack",
@@ -135,7 +135,7 @@
         "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/leaf_vestiture_convnext.onnx",
         "https://zenodo.org/records/plantmatics-v2/files/leaf_vestiture_convnext.onnx"
       ],
-      "license": "MIT"
+      "license": "AGPL-3.0-only"
     },
     {
       "asset_id": "global_tdwg_climate_index",
@@ -152,7 +152,7 @@
         "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.0-weights/roots_habit_convnext.onnx",
         "https://zenodo.org/records/plantmatics-v2/files/roots_habit_convnext.onnx"
       ],
-      "license": "MIT"
+      "license": "AGPL-3.0-only"
     }
   ],
   "regional_data_packs": [

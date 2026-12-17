@@ -5,9 +5,10 @@
 FROM ghcr.io/prefix-dev/pixi:0.41.4-noble AS builder
 
 WORKDIR /opt/plantmatics
-COPY pixi.toml pyproject.toml LICENSE CITATION.cff main.py ./
+COPY pixi.toml pyproject.toml LICENSE NOTICE CITATION.cff main.py ./
 COPY config ./config
 COPY packaging/manifests ./packaging/manifests
+COPY packaging/licenses ./packaging/licenses
 COPY plantmatics ./plantmatics
 COPY tools ./tools
 COPY gui/public/tutorial_assets ./gui/public/tutorial_assets
@@ -21,7 +22,7 @@ FROM ubuntu:24.04 AS runtime
 LABEL org.opencontainers.image.title="Plantmatics" \
       org.opencontainers.image.description="Universal vascular-plant systematics platform (Python 3.12 + R 4.5 + GDAL + FastAPI)" \
       org.opencontainers.image.source="https://github.com/Plantatsrophe/Plantmatics" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="AGPL-3.0-only"
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PLANTMATICS_ROOT=/opt/plantmatics \

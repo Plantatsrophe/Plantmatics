@@ -130,7 +130,10 @@ export function DownloadsCenterModal(props: DownloadsCenterModalProps) {
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 8 }}>
                   <div>
-                    <div style={{ fontWeight: 600, fontSize: 13.5 }}>{asset.title}</div>
+                    <div style={{ fontWeight: 600, fontSize: 13.5, display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+                      <span>{asset.title}</span>
+                      {asset.license && <span className="chip" style={{ fontSize: 10, padding: "1px 6px" }}>{asset.license}</span>}
+                    </div>
                     <div className="muted" style={{ fontSize: 11.5 }}>
                       {asset.category} •{" "}
                       <span className="mono-num">

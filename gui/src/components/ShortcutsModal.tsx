@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, Bug, Copy, Keyboard, Search, Trash2, X } from "lucide-react";
+import { AlertCircle, Bug, Copy, Keyboard, Scale, Search, Trash2, X } from "lucide-react";
 import { diagnosticsApi } from "../api/diagnosticsApi";
 import {
   formatErrorForClipboard,
@@ -9,9 +9,10 @@ import {
 } from "../utils/errorCatalog";
 import { modKeyLabel } from "../utils/formatters";
 import { HelpBugReportTab } from "./HelpBugReportTab";
+import { HelpLegalNoticesTab } from "./HelpLegalNoticesTab";
 import { ModalShell } from "./ModalShell";
 
-export type HelpModalTabId = "shortcuts" | "errors" | "bug";
+export type HelpModalTabId = "shortcuts" | "errors" | "bug" | "licenses";
 
 interface ShortcutsModalProps {
   open: boolean;
@@ -122,6 +123,9 @@ export function ShortcutsModal({
         </button>
         <button type="button" data-testid="help-tab-bug" className={`segmented-btn ${tab === "bug" ? "active" : ""}`} onClick={() => setTab("bug")}>
           <Bug size={13} style={{ marginRight: 5, verticalAlign: -2 }} /> Report a Bug
+        </button>
+        <button type="button" data-testid="help-tab-licenses" className={`segmented-btn ${tab === "licenses" ? "active" : ""}`} onClick={() => setTab("licenses")}>
+          <Scale size={13} style={{ marginRight: 5, verticalAlign: -2 }} /> Legal &amp; Licenses
         </button>
       </div>
 
@@ -239,6 +243,8 @@ export function ShortcutsModal({
           onToast={emitToast}
         />
       )}
+
+      {tab === "licenses" && <HelpLegalNoticesTab />}
     </ModalShell>
   );
 }

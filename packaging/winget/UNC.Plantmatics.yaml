@@ -7,7 +7,7 @@ PublisherUrl: https://github.com/Plantatsrophe/Plantmatics
 Author: Brandon Fuller
 PackageName: Plantmatics Studio
 PackageUrl: https://github.com/Plantatsrophe/Plantmatics
-License: MIT
+License: AGPL-3.0-only
 LicenseUrl: https://raw.githubusercontent.com/Plantatsrophe/Plantmatics/main/LICENSE
 ShortDescription: Universal vascular-plant morphometrics, rhizosphere ecology, phylogenomics, and monograph desktop studio
 Tags:

@@ -286,7 +286,10 @@ export function InstallWizardModal(props: InstallWizardModalProps) {
                           style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "4px 2px" }}
                         >
                           <div style={{ minWidth: 0 }}>
-                            <div style={{ fontWeight: 600, fontSize: 12.5 }}>{a.title}</div>
+                            <div style={{ fontWeight: 600, fontSize: 12.5, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                              <span>{a.title}</span>
+                              {a.license && <span className="chip" style={{ fontSize: 10, padding: "1px 6px" }}>{a.license}</span>}
+                            </div>
                             <div className="muted" style={{ fontSize: 11.5 }}>{a.description}</div>
                           </div>
                           <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>

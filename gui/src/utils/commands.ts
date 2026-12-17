@@ -9,6 +9,7 @@ interface CommandBuilderArgs {
   openInstallWizard: () => void;
   openNewStudy: () => void;
   openShortcuts: () => void;
+  openLegalNotices?: () => void;
   openHistory: () => void;
   toggleSidebar: () => void;
   undoLast: () => void;
@@ -82,6 +83,9 @@ export function buildStudioPaletteCommands(args: CommandBuilderArgs): PaletteCom
     { id: "undo-curation", group: "Curator", label: "Undo Last Curatorial Action", shortcut: formatShortcut("Mod+Z"), run: args.undoLast },
     { id: "open-history", group: "Curator", label: "Open ORCID Curatorial Audit Ledger", run: args.openHistory },
     { id: "open-shortcuts", group: "Help", label: "Show Keyboard Shortcuts Overlay", shortcut: "?", run: args.openShortcuts },
+    ...(args.openLegalNotices
+      ? [{ id: "open-legal-notices", group: "Help", label: "View Legal Notices & Licenses (AGPL-3.0, LeafMachine3, DINOv3)", run: args.openLegalNotices }]
+      : []),
     { id: "open-settings", group: "Preferences", label: "Open Settings (Appearance, Authority, Vault, HPC)", run: () => args.openSettingsAt("appearance") },
     { id: "open-updates", group: "Preferences", label: "Check for Plantmatics Updates", run: () => args.openSettingsAt("updates") },
     { id: "open-downloads", group: "Activity", label: "Open Downloads & Models Center", run: args.openDownloads },

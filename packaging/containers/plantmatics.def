@@ -4,7 +4,7 @@ From: ghcr.io/prefix-dev/pixi:0.41.4-noble
 %labels
     Author Brandon Fuller <UNC-Chapel Hill Herbarium (NCU)>
     Version 1.2.3
-    License MIT
+    License AGPL-3.0-only
     Description Plantmatics SLURM HPC Apptainer/Singularity image with --nv CUDA GPU pass-through
 
 %help
@@ -21,10 +21,12 @@ From: ghcr.io/prefix-dev/pixi:0.41.4-noble
     pixi.toml /opt/plantmatics/pixi.toml
     pyproject.toml /opt/plantmatics/pyproject.toml
     LICENSE /opt/plantmatics/LICENSE
+    NOTICE /opt/plantmatics/NOTICE
     CITATION.cff /opt/plantmatics/CITATION.cff
     main.py /opt/plantmatics/main.py
     config /opt/plantmatics/config
     packaging/manifests /opt/plantmatics/packaging/manifests
+    packaging/licenses /opt/plantmatics/packaging/licenses
     plantmatics /opt/plantmatics/plantmatics
     tools /opt/plantmatics/tools
     gui/public/tutorial_assets /opt/plantmatics/gui/public/tutorial_assets

@@ -16,8 +16,10 @@ build:
   number: 0
   noarch: generic
   script:
-    - mkdir -p "$PREFIX/share/plantmatics"
-    - cp -r main.py pyproject.toml config plantmatics tools packaging/manifests "$PREFIX/share/plantmatics/"
+    - mkdir -p "$PREFIX/share/plantmatics/packaging"
+    - cp -r main.py pyproject.toml LICENSE NOTICE config plantmatics tools "$PREFIX/share/plantmatics/"
+    - cp -r packaging/manifests packaging/licenses "$PREFIX/share/plantmatics/packaging/"
+    - ln -sfn packaging/manifests "$PREFIX/share/plantmatics/manifests"
     - mkdir -p "$PREFIX/bin"
     - |
       cat << 'EOF' > "$PREFIX/bin/plantmatics"
@@ -60,7 +62,7 @@ tests:
 
 about:
   homepage: https://github.com/Plantatsrophe/Plantmatics
-  license: MIT
+  license: AGPL-3.0-only
   license_file: LICENSE
   summary: Universal vascular-plant morphometrics, rhizosphere ecology, phylogenomics, and monograph platform
   repository: https://github.com/Plantatsrophe/Plantmatics
