@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<article xmlns:tp="http://www.plazi.org/taxpub" article-type="research-article">
+  <body>
+    <tp:taxon-treatment>
+      <tp:nomenclature>
+        <tp:taxon-name>
+          <tp:taxon-name-part taxon-name-part-type="genus">Packera</tp:taxon-name-part>
+          <tp:taxon-name-part taxon-name-part-type="species">dubia</tp:taxon-name-part>
+        </tp:taxon-name>
+        <tp:taxon-authority>Plantmatics Empirical Synthesis</tp:taxon-authority>
+        <tp:taxon-status>sp. reval.</tp:taxon-status>
+      </tp:nomenclature>
+      <tp:treatment-sec sec-type="diagnosis">
+        <title>Diagnosis</title>
+        <p>Empirical Plant Ontology diagnosis distinguishing Packera dubia from sister lineages.</p>
+      </tp:treatment-sec>
+      <tp:treatment-sec sec-type="description">
+        <title>Description</title>
+        <p>Vascular herbarium monograph draft synthesized across 15 physical vouchers.</p>
+      </tp:treatment-sec>
+      <tp:treatment-sec sec-type="distribution">
+        <title>Distribution and Habitat</title>
+        <p>Verified physical voucher distribution.</p>
+      </tp:treatment-sec>
+      <tp:treatment-sec sec-type="material">
+        <title>Specimens Examined</title>
+        <p>**US.** **Louisiana:** *Grant*: Fuller, J. Brandon PACANO01-LA1, 2020-07-27 (NCU); Fuller, J. Brandon PACANO02-LA1, 2020-07-27 (NCU) **Michigan:** *Crawford*: Robert R. Kowal s.n., s.d. (MICH); *Houghton*: Robert R. Kowal s.n., s.d. (MICH); *Kalkaska*: Robert R. Kowal s.n., s.d. (MICH); *Lenawee*: Robert R. Kowal s.n., s.d. (MICH); *Manistee*: Robert R. Kowal s.n., s.d. (MICH) **North Carolina:** *Alamance*: Peifer, Mark s.n., 2009-05-06 (NCU); *Orange*: Peifer, Mark; McCormick, Carol Ann s.n., 2014-06-01 (NCU); *Pender*: Weakley, Alan S.; LeBlond, Richard J. 7223, 2003-04-30 (NCU) **South Carolina:** *Lancaster*: C. Chapman 29, 1969-04-19 (BAYLU); Chapman, Caywood 29, 1969-04-19 (NCU); Knight, R. L. 212, 1973-04-14 (NCU); Massey, Jimmy R. 3502, 1973-04-14 (NCU); Massey, Jimmy R. 3502, 1973-04-14 (NCU)</p>
+      </tp:treatment-sec>
+      <tp:treatment-sec sec-type="comparative-table">
+        <title>Comparative Sister-Taxon Diagnosis</title>
+        <table-wrap>
+          <table>
+            <thead>
+              <tr>
+                <th>Character</th>
+                <th>Packera dubia</th>
+                <th>Packera anonyma</th>
+                <th>Packera paupercula</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Pc1</td>
+                <td>-2.46-0.05(-2.07)</td>
+                <td>2.25-2.59</td>
+                <td>-0.12-0.32</td>
+              </tr>
+              <tr>
+                <td>Pc2</td>
+                <td>(-0.70-)0.10-1.25</td>
+                <td>-1.07--0.83</td>
+                <td>2.09-2.41</td>
+              </tr>
+              <tr>
+                <td>Blade length cm</td>
+                <td>3.38-5.75(-7.83) cm</td>
+                <td>7.94-8.14 cm</td>
+                <td>5.17-5.43 cm</td>
+              </tr>
+              <tr>
+                <td>Blade width cm</td>
+                <td>1.60-2.52(-3.33) cm</td>
+                <td>3.37-3.46 cm</td>
+                <td>1.84-1.95 cm</td>
+              </tr>
+              <tr>
+                <td>Capitula count</td>
+                <td>11.05-20.75(-29.40)</td>
+                <td>29.79-30.51</td>
+                <td>16.52-17.48</td>
+              </tr>
+              <tr>
+                <td>Lobe depth ratio</td>
+                <td>(0.14-)0.31-0.51</td>
+                <td>0.15-0.16</td>
+                <td>0.28-0.30</td>
+              </tr>
+              <tr>
+                <td>Recommended taxon</td>
+                <td>Packera anonyma or Packera dubia</td>
+                <td>Packera anonyma</td>
+                <td>Packera paupercula</td>
+              </tr>
+              <tr>
+                <td>Vest density</td>
+                <td>0.13-0.40(-0.64)</td>
+                <td>0.65-0.66</td>
+                <td>0.24-0.26</td>
+              </tr>
+            </tbody>
+          </table>
+        </table-wrap>
+      </tp:treatment-sec>
+    </tp:taxon-treatment>
+  </body>
+</article>

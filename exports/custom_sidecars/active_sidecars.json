@@ -1,0 +1,92 @@
+{
+  "schema": "plantmatics.active_sidecars.v1",
+  "sidecars": [
+    {
+      "plugin_id": "custom_indusium_margin_ciliation_lycophyte_monilophyte_frond_v1",
+      "plugin_path": "/home/brandon/Plantmatics-v2/exports/custom_sidecars/exports/custom_indusium_margin_ciliation_lycophyte_monilophyte_frond_v1.pmplugin",
+      "trait_name": "Indusium Margin Ciliation",
+      "column_slug": "custom_indusium_margin_ciliation",
+      "template_id": "coral_ordinal",
+      "bauplan_id": "lycophyte_monilophyte_frond",
+      "organ_target": "basal_leaf_lamina",
+      "downstream_propagation": {
+        "step02_sqlite_table": "tabular_organ_measurements",
+        "step02_trait_column": "custom_indusium_margin_ciliation",
+        "step03_04_mfa_block": "Custom_Sidecar_lycophyte_monilophyte_frond",
+        "step07_evidence_field": "custom_indusium_margin_ciliation",
+        "phase_d_key_trait_type": "ordinal",
+        "phase_d_key_label": "Indusium Margin Ciliation"
+      },
+      "botanical_model_card": {
+        "schema": "plantmatics.botanical_model_card.v1",
+        "trait_name": "Indusium Margin Ciliation",
+        "column_slug": "custom_indusium_margin_ciliation",
+        "template_id": "coral_ordinal",
+        "bauplan_id": "lycophyte_monilophyte_frond",
+        "organ_target": "basal_leaf_lamina",
+        "unit": "ordinal_0_to_3",
+        "class_labels": [
+          "Glabrous",
+          "Sparse",
+          "Moderate",
+          "Dense Tomentose"
+        ],
+        "ordinal_anchors": [
+          {
+            "level": 0,
+            "label": "Glabrous",
+            "description": "No visible trichomes"
+          },
+          {
+            "level": 1,
+            "label": "Sparse",
+            "description": "Scattered hairs on veins"
+          },
+          {
+            "level": 2,
+            "label": "Moderate",
+            "description": "Even floccose layer"
+          },
+          {
+            "level": 3,
+            "label": "Dense Tomentose",
+            "description": "Matted wool obscuring epidermis"
+          }
+        ],
+        "landmark_names": [],
+        "downstream_propagation": {
+          "step02_sqlite_table": "tabular_organ_measurements",
+          "step02_trait_column": "custom_indusium_margin_ciliation",
+          "step03_04_mfa_block": "Custom_Sidecar_lycophyte_monilophyte_frond",
+          "step07_evidence_field": "custom_indusium_margin_ciliation",
+          "phase_d_key_trait_type": "ordinal",
+          "phase_d_key_label": "Indusium Margin Ciliation"
+        },
+        "training_taxa": [
+          "Asplenium platyneuron",
+          "Taxon alpha",
+          "Taxon beta",
+          "Taxon gamma"
+        ],
+        "herbaria_covered": [
+          "K",
+          "MEL",
+          "NCU",
+          "NY",
+          "UF"
+        ],
+        "n_training_vouchers": 17,
+        "n_hard_negatives": 1,
+        "cv_strategy": "Leave-One-Herbarium-Out",
+        "anti_leakage_verified": true,
+        "taxon_inverse_frequency_balanced": true,
+        "four_gate_verdict": "APPROVED_FOR_PMPLUGIN",
+        "passed_all_gates": true,
+        "author_name": "",
+        "author_orcid": "",
+        "created_at_utc": "2026-12-16T23:14:49Z"
+      },
+      "activated_at_utc": "2026-12-16T23:14:49Z"
+    }
+  ]
+}

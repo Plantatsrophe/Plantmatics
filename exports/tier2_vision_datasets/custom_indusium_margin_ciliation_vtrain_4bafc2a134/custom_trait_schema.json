@@ -1,0 +1,51 @@
+{
+  "annotation_mode": "ordinal",
+  "bauplan_id": "lycophyte_monilophyte_frond",
+  "class_labels": [
+    "Glabrous",
+    "Sparse",
+    "Moderate",
+    "Dense Tomentose"
+  ],
+  "column_slug": "custom_indusium_margin_ciliation",
+  "downstream_propagation": {
+    "phase_d_key_label": "Indusium Margin Ciliation",
+    "phase_d_key_trait_type": "ordinal",
+    "step02_sqlite_table": "tabular_organ_measurements",
+    "step02_trait_column": "custom_indusium_margin_ciliation",
+    "step03_04_mfa_block": "Custom_Sidecar_lycophyte_monilophyte_frond",
+    "step07_evidence_field": "custom_indusium_margin_ciliation"
+  },
+  "ideal_recommended": 60,
+  "landmark_names": [],
+  "min_recommended": 15,
+  "ordinal_anchors": [
+    {
+      "description": "No visible trichomes",
+      "label": "Glabrous",
+      "level": 0
+    },
+    {
+      "description": "Scattered hairs on veins",
+      "label": "Sparse",
+      "level": 1
+    },
+    {
+      "description": "Even floccose layer",
+      "label": "Moderate",
+      "level": 2
+    },
+    {
+      "description": "Matted wool obscuring epidermis",
+      "label": "Dense Tomentose",
+      "level": 3
+    }
+  ],
+  "organ_target": "basal_leaf_lamina",
+  "publication_label": "Indusium Margin Ciliation",
+  "requires_scale_calibration": false,
+  "template_id": "coral_ordinal",
+  "template_title": "CORAL-Style Ordinal Scorer (0 -> K)",
+  "trait_name": "Indusium Margin Ciliation",
+  "unit": "ordinal_0_to_3"
+}

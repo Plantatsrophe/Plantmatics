@@ -1,0 +1,262 @@
+{
+  "entities": [
+    {
+      "id": "E1",
+      "name": "Packera anonyma"
+    },
+    {
+      "id": "E2",
+      "name": "Packera dubia"
+    },
+    {
+      "id": "E3",
+      "name": "Packera paupercula"
+    }
+  ],
+  "features": [
+    {
+      "id": "F1",
+      "label": "Pc1",
+      "po_uri": "http://purl.obolibrary.org/obo/PO_0009011",
+      "trait_key": "PC1",
+      "type": "numeric_interval",
+      "unit": ""
+    },
+    {
+      "id": "F2",
+      "label": "Pc2",
+      "po_uri": "http://purl.obolibrary.org/obo/PO_0009011",
+      "trait_key": "PC2",
+      "type": "numeric_interval",
+      "unit": ""
+    },
+    {
+      "id": "F3",
+      "label": "Blade length cm",
+      "po_uri": "http://purl.obolibrary.org/obo/PO_0009011",
+      "trait_key": "blade_length_cm",
+      "type": "numeric_interval",
+      "unit": "cm"
+    },
+    {
+      "id": "F4",
+      "label": "Blade width cm",
+      "po_uri": "http://purl.obolibrary.org/obo/PO_0009011",
+      "trait_key": "blade_width_cm",
+      "type": "numeric_interval",
+      "unit": "cm"
+    },
+    {
+      "id": "F5",
+      "label": "Capitula count",
+      "po_uri": "http://purl.obolibrary.org/obo/PO_0009011",
+      "trait_key": "capitula_count",
+      "type": "numeric_interval",
+      "unit": ""
+    },
+    {
+      "id": "F6",
+      "label": "Lobe depth ratio",
+      "po_uri": "http://purl.obolibrary.org/obo/PO_0009011",
+      "trait_key": "lobe_depth_ratio",
+      "type": "numeric_interval",
+      "unit": ""
+    },
+    {
+      "id": "F7",
+      "label": "Recommended taxon",
+      "po_uri": "http://purl.obolibrary.org/obo/PO_0009011",
+      "states": [
+        "Packera anonyma",
+        "Packera dubia",
+        "Packera paupercula"
+      ],
+      "trait_key": "recommended_taxon",
+      "type": "discrete_states",
+      "unit": ""
+    },
+    {
+      "id": "F8",
+      "label": "Vest density",
+      "po_uri": "http://purl.obolibrary.org/obo/PO_0009011",
+      "trait_key": "vest_density",
+      "type": "numeric_interval",
+      "unit": ""
+    }
+  ],
+  "schema": "plantmatics.lucid.multiaccess.v2",
+  "scores": {
+    "Packera anonyma": {
+      "PC1": {
+        "max": 2.63,
+        "median": 2.42,
+        "min": 2.21,
+        "q10": 2.252,
+        "q90": 2.588
+      },
+      "PC2": {
+        "max": -0.802,
+        "median": -0.949,
+        "min": -1.096,
+        "q10": -1.0666,
+        "q90": -0.8314
+      },
+      "blade_length_cm": {
+        "max": 8.17,
+        "median": 8.04,
+        "min": 7.92,
+        "q10": 7.944,
+        "q90": 8.143
+      },
+      "blade_width_cm": {
+        "max": 3.47,
+        "median": 3.42,
+        "min": 3.36,
+        "q10": 3.372,
+        "q90": 3.461
+      },
+      "capitula_count": {
+        "max": 30.6,
+        "median": 30.15,
+        "min": 29.7,
+        "q10": 29.79,
+        "q90": 30.51
+      },
+      "lobe_depth_ratio": {
+        "max": 0.161,
+        "median": 0.153,
+        "min": 0.144,
+        "q10": 0.1458,
+        "q90": 0.1595
+      },
+      "recommended_taxon": {
+        "modal_state": "Packera anonyma",
+        "states": [
+          "Packera anonyma"
+        ]
+      },
+      "vest_density": {
+        "max": 0.658,
+        "median": 0.652,
+        "min": 0.646,
+        "q10": 0.6472,
+        "q90": 0.6568
+      }
+    },
+    "Packera dubia": {
+      "PC1": {
+        "max": 2.07,
+        "median": -2.18,
+        "min": -2.53,
+        "q10": -2.46,
+        "q90": 0.05
+      },
+      "PC2": {
+        "max": 1.296,
+        "median": 1.051,
+        "min": -0.704,
+        "q10": 0.1,
+        "q90": 1.247
+      },
+      "blade_length_cm": {
+        "max": 7.83,
+        "median": 3.54,
+        "min": 3.33,
+        "q10": 3.375,
+        "q90": 5.75
+      },
+      "blade_width_cm": {
+        "max": 3.33,
+        "median": 1.665,
+        "min": 1.58,
+        "q10": 1.595,
+        "q90": 2.525
+      },
+      "capitula_count": {
+        "max": 29.4,
+        "median": 11.65,
+        "min": 10.9,
+        "q10": 11.05,
+        "q90": 20.75
+      },
+      "lobe_depth_ratio": {
+        "max": 0.511,
+        "median": 0.497,
+        "min": 0.139,
+        "q10": 0.314,
+        "q90": 0.5085
+      },
+      "recommended_taxon": {
+        "modal_state": "Packera dubia",
+        "states": [
+          "Packera anonyma",
+          "Packera dubia"
+        ]
+      },
+      "vest_density": {
+        "max": 0.642,
+        "median": 0.142,
+        "min": 0.132,
+        "q10": 0.134,
+        "q90": 0.395
+      }
+    },
+    "Packera paupercula": {
+      "PC1": {
+        "max": 0.38,
+        "median": 0.1,
+        "min": -0.18,
+        "q10": -0.124,
+        "q90": 0.324
+      },
+      "PC2": {
+        "max": 2.446,
+        "median": 2.25,
+        "min": 2.054,
+        "q10": 2.0932,
+        "q90": 2.4068
+      },
+      "blade_length_cm": {
+        "max": 5.47,
+        "median": 5.3,
+        "min": 5.13,
+        "q10": 5.166,
+        "q90": 5.434
+      },
+      "blade_width_cm": {
+        "max": 1.97,
+        "median": 1.9,
+        "min": 1.83,
+        "q10": 1.842,
+        "q90": 1.954
+      },
+      "capitula_count": {
+        "max": 17.6,
+        "median": 17.0,
+        "min": 16.4,
+        "q10": 16.52,
+        "q90": 17.48
+      },
+      "lobe_depth_ratio": {
+        "max": 0.301,
+        "median": 0.29,
+        "min": 0.279,
+        "q10": 0.281,
+        "q90": 0.299
+      },
+      "recommended_taxon": {
+        "modal_state": "Packera paupercula",
+        "states": [
+          "Packera paupercula"
+        ]
+      },
+      "vest_density": {
+        "max": 0.258,
+        "median": 0.25,
+        "min": 0.242,
+        "q10": 0.2436,
+        "q90": 0.2564
+      }
+    }
+  }
+}
