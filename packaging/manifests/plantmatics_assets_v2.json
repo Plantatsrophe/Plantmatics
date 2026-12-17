@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "release_tag": "v1.2.2",
+  "release_tag": "v1.2.3",
   "default_install_profile": "full",
   "license": "MIT",
   "flavors": {
