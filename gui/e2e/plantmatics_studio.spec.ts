@@ -186,7 +186,9 @@ test.describe.serial("Plantmatics App-Store Studio E2E", () => {
     await page.goto("/");
     await expect(page.getByTestId("backend-status-pill")).toHaveText("Ready", { timeout: 10_000 });
     const modal = page.getByTestId("install-wizard-modal");
-    if (!(await modal.isVisible().catch(() => false))) {
+    try {
+      await modal.waitFor({ state: "visible", timeout: 3000 });
+    } catch {
       await page.getByTestId("welcome-install-wizard-btn").click();
     }
     await expect(modal).toBeVisible();
