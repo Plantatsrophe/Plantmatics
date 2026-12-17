@@ -159,6 +159,13 @@ export class PlantmaticsApiClient {
     return this.req("/api/v2/updates/apply", { method: "POST", body: "{}" });
   }
 
+  installNativeShellUpdate(targetVersion?: string): Promise<AppUpdateStatus> {
+    return this.req("/api/v2/updates/install-native-shell", {
+      method: "POST",
+      body: JSON.stringify(targetVersion ? { target_version: targetVersion } : {}),
+    });
+  }
+
   startDownload(payload: { asset_id: string; title?: string; category?: string; total_mb?: number }): Promise<DownloadAsset> {
     return this.req("/api/v2/downloads/start", { method: "POST", body: JSON.stringify(payload) });
   }

@@ -169,7 +169,7 @@ class TestPhase5UpdaterAndReleasePush(unittest.TestCase):
                 try:
                     st_skew = client.get("/api/v2/updates/status").json()
                     self.assertEqual(st_skew["shell_version"], "1.0.0")
-                    self.assertEqual(st_skew["package_format"], "deb_rpm")
+                    self.assertIn(st_skew["package_format"], {"deb", "rpm", "deb_rpm"})
                     self.assertTrue(st_skew["shell_outdated"])
                 finally:
                     os.environ.pop("PLANTMATICS_SHELL_VERSION", None)

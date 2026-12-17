@@ -1,4 +1,4 @@
-import { ArrowDownCircle, Cpu, DownloadCloud, Maximize2, Minimize2, Search, Settings, Zap } from "lucide-react";
+import { ArrowDownCircle, Cpu, DownloadCloud, Search, Settings, Zap } from "lucide-react";
 import type { StudySummary } from "../hooks/useSessionPersistence";
 import { tr } from "../i18n/translations";
 import type { AppUpdateStatus, DownloadAsset, LocaleCode, PipelineProgressState, WorkspaceId } from "../types/plantmatics";
@@ -30,8 +30,6 @@ interface TopCommandBarProps {
   onOpenSettings: () => void;
   onOpenComputeSettings?: () => void;
   onOpenUpdates?: () => void;
-  isFullscreen?: boolean;
-  onToggleFullscreen?: () => void;
 }
 
 export function TopCommandBar(props: TopCommandBarProps) {
@@ -118,19 +116,25 @@ export function TopCommandBar(props: TopCommandBarProps) {
       </button>
 
       <div className="top-bar-right" style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-        {(props.updateAvailable || props.updateStatus?.state === "ready_to_restart") && (
+        {(props.updateAvailable || props.updateStatus?.state === "ready_to_restart" || props.updateStatus?.shell_outdated) && (
           <button
             type="button"
             className="btn btn-primary"
             data-testid="update-available-pill"
-            aria-label={`Plantmatics update v${props.updateStatus?.latest_version || ""} available`}
+            aria-label={
+              props.updateStatus?.shell_outdated && !props.updateAvailable
+                ? `Upgrade Plantmatics desktop shell to v${props.updateStatus.native_shell_update?.target_version || props.updateStatus.current_version}`
+                : `Plantmatics update v${props.updateStatus?.latest_version || ""} available`
+            }
             onClick={props.onOpenUpdates || props.onOpenSettings}
             style={{ padding: "5px 11px", gap: 6, fontSize: 12 }}
           >
             <ArrowDownCircle size={14} />
             {props.updateStatus?.pending_restart
               ? `Restart for v${props.updateStatus.latest_version}`
-              : `Update v${props.updateStatus?.latest_version || ""}`}
+              : props.updateAvailable
+                ? `Update v${props.updateStatus?.latest_version || ""}`
+                : `Upgrade Shell v${props.updateStatus?.native_shell_update?.target_version || props.updateStatus?.current_version || ""}`}
           </button>
         )}
         <button
@@ -153,19 +157,6 @@ export function TopCommandBar(props: TopCommandBarProps) {
             <span style={{ fontSize: 12.5 }}>{tr(props.locale, "activityLabel")}</span>
           )}
         </button>
-
-        {props.onToggleFullscreen && (
-          <button
-            type="button"
-            className="icon-btn"
-            data-testid="toggle-fullscreen-btn"
-            aria-label={props.isFullscreen ? "Exit Full Screen" : "Enter Full Screen"}
-            title={props.isFullscreen ? "Exit Full Screen (F11)" : "Enter Full Screen (F11)"}
-            onClick={props.onToggleFullscreen}
-          >
-            {props.isFullscreen ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
-          </button>
-        )}
 
         <button
           type="button"

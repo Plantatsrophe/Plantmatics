@@ -12,6 +12,7 @@ import urllib.error
 import urllib.request
 
 from plantmatics.core.config.version import PLANTMATICS_VERSION, is_newer_version
+from plantmatics.gui_backend.native_shell_updater import NativeShellUpdater
 from plantmatics.packaging_tools.bundle_packager import detect_host_platform
 from plantmatics.packaging_tools.resumable_downloader import (
     AirGappedNetworkError,
@@ -79,6 +80,7 @@ class AppUpdateManager:
         self.current_version = str(current_version)
         self.prefs_path = self.workspace_root / ".plantmatics_updater_prefs.json"
         self.updates_dir = self.workspace_root / "updates"
+        self.native_shell = NativeShellUpdater(self.workspace_root)
         self._lock = threading.RLock()
         self._prefs: Dict[str, Any] = self._load_prefs()
         self._state: Dict[str, Any] = {
@@ -124,31 +126,34 @@ class AppUpdateManager:
         app_flavor = str(os.environ.get("PLANTMATICS_APP_FLAVOR", "")).strip().lower()
         if app_flavor not in {"core", "offline"}:
             app_flavor = "offline" if os.environ.get("PLANTMATICS_OFFLINE_BUNDLE_DIR") else "core"
-        shell_version = str(os.environ.get("PLANTMATICS_SHELL_VERSION", "")).strip()
-        package_format = str(os.environ.get("PLANTMATICS_PACKAGE_FORMAT", "")).strip()
-        shell_outdated = bool(shell_version and is_newer_version(self.current_version, shell_version))
         with self._lock:
             target_ver = str(self._state.get("latest_version") or self.current_version).strip() or self.current_version
             release_tag_ver = target_ver if is_newer_version(target_ver, self.current_version) else self.current_version
-            native_release_url = f"https://github.com/Plantatsrophe/Plantmatics/releases/tag/v{release_tag_ver}"
+            shell_info = self.native_shell.get_status(self.current_version, release_tag_ver)
             return {
                 "current_version": self.current_version,
-                "shell_version": shell_version,
-                "package_format": package_format,
-                "shell_outdated": shell_outdated,
-                "native_release_url": native_release_url,
-                "platform": host_plat,
-                "app_flavor": app_flavor,
-                "airgapped_mode": is_airgapped_mode(),
-                "channel": self._prefs["channel"],
-                "auto_check": bool(self._prefs["auto_check"]),
-                "auto_download": bool(self._prefs["auto_download"]),
-                "feed_url": str(self._prefs["feed_url"] or ""),
+                "shell_version": shell_info["shell_version"],
+                "package_format": shell_info["package_format"],
+                "shell_outdated": shell_info["shell_outdated"],
+                "native_shell_supported": shell_info["supported"],
+                "native_shell_update": shell_info["native_shell_update"],
+                "native_release_url": f"https://github.com/Plantatsrophe/Plantmatics/releases/tag/v{release_tag_ver}",
+                "platform": host_plat, "app_flavor": app_flavor, "airgapped_mode": is_airgapped_mode(),
+                "channel": self._prefs["channel"], "auto_check": bool(self._prefs["auto_check"]),
+                "auto_download": bool(self._prefs["auto_download"]), "feed_url": str(self._prefs["feed_url"] or ""),
                 "effective_feed_url": self._resolve_effective_feed_url(),
                 "skipped_version": str(self._prefs["skipped_version"] or ""),
                 "last_checked_utc": str(self._prefs["last_checked_utc"] or ""),
                 **self._state,
             }
+
+    def start_native_shell_install(self, *, target_version: Optional[str] = None, release_base_url: Optional[str] = None) -> Dict[str, Any]:
+        with self._lock:
+            latest = str(self._state.get("latest_version") or self.current_version).strip() or self.current_version
+        ver = target_version or (latest if is_newer_version(latest, self.current_version) else self.current_version)
+        port = int(os.environ.get("PLANTMATICS_GUI_PORT", "8765") or "8765")
+        self.native_shell.start_install(target_version=ver, release_base_url=release_base_url, port=port)
+        return self.get_status()
 
     def update_preferences(
         self, *, channel: Optional[str] = None, auto_check: Optional[bool] = None,

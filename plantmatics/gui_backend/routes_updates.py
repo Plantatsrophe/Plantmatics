@@ -2,15 +2,10 @@
 
 from __future__ import annotations
 
-import os
-import signal
-import threading
-import time
+import os, signal, threading, time
 from typing import Any, Dict, Optional
-
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
-
 from plantmatics.packaging_tools.resumable_downloader import AirGappedNetworkError, ChecksumMismatchError
 
 router = APIRouter(prefix="/api/v2/updates")
@@ -28,6 +23,11 @@ class UpdatePreferencesRequest(BaseModel):
     skipped_version: Optional[str] = None
 
 
+class NativeShellInstallRequest(BaseModel):
+    target_version: Optional[str] = None
+    release_base_url: Optional[str] = None
+
+
 @router.get("/status")
 def api_updates_status(request: Request) -> Dict[str, Any]:
     return request.app.state.updater.get_status()
@@ -35,20 +35,13 @@ def api_updates_status(request: Request) -> Dict[str, Any]:
 
 @router.post("/check")
 def api_updates_check(request: Request, body: Optional[UpdateCheckRequest] = None) -> Dict[str, Any]:
-    override = body.feed_url if body is not None else None
-    return request.app.state.updater.check_for_updates(feed_override_url=override)
+    return request.app.state.updater.check_for_updates(feed_override_url=body.feed_url if body else None)
 
 
 @router.post("/preferences")
 def api_updates_preferences(request: Request, body: UpdatePreferencesRequest) -> Dict[str, Any]:
     try:
-        return request.app.state.updater.update_preferences(
-            channel=body.channel,
-            auto_check=body.auto_check,
-            auto_download=body.auto_download,
-            feed_url=body.feed_url,
-            skipped_version=body.skipped_version,
-        )
+        return request.app.state.updater.update_preferences(**body.model_dump())
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -71,17 +64,22 @@ def api_updates_apply(request: Request) -> Dict[str, Any]:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@router.post("/install-native-shell")
+def api_updates_install_native_shell(request: Request, body: Optional[NativeShellInstallRequest] = None) -> Dict[str, Any]:
+    try:
+        return request.app.state.updater.start_native_shell_install(
+            target_version=body.target_version if body else None,
+            release_base_url=body.release_base_url if body else None,
+        )
+    except AirGappedNetworkError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except (ValueError, ChecksumMismatchError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @router.post("/shutdown-for-restart")
 def api_updates_shutdown_for_restart(request: Request) -> Dict[str, Any]:
-    """Allow an orphaned loopback backend to exit cleanly when a verified staged update is pending."""
     if not request.app.state.updater.has_pending_update_handoff():
         raise HTTPException(status_code=409, detail="No verified pending update handoff exists on disk.")
-
-    def _exit_soon() -> None:
-        time.sleep(0.08)
-        if os.name == "nt":
-            os._exit(0)
-        os.kill(os.getpid(), signal.SIGTERM)
-
-    threading.Thread(target=_exit_soon, daemon=True).start()
+    threading.Thread(target=lambda: (time.sleep(0.08), os._exit(0) if os.name == "nt" else os.kill(os.getpid(), signal.SIGTERM)), daemon=True).start()
     return {"shutting_down": True}

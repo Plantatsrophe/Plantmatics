@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { ArrowDownCircle, CheckCircle2, ExternalLink, RefreshCw, RotateCcw, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowDownCircle, CheckCircle2, RefreshCw, RotateCcw, ShieldCheck, Sparkles } from "lucide-react";
 import { apiClient } from "../api/client";
 import type { AppUpdateStatus } from "../types/plantmatics";
-import { isTauriDesktop, openExternalUrl, restartDesktopApp } from "../utils/nativeFiles";
+import { isTauriDesktop, restartDesktopApp } from "../utils/nativeFiles";
+import { NativeShellUpdateCard } from "./NativeShellUpdateCard";
 
 interface SettingsUpdatesTabProps {
   status: AppUpdateStatus | null;
@@ -22,8 +23,14 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
     setFeedDraft(props.status?.feed_url || "");
   }, [props.status?.feed_url]);
 
+  const shellState = props.status?.native_shell_update?.state;
+  const isShellInstalling =
+    shellState === "downloading" ||
+    shellState === "verifying" ||
+    shellState === "installing" ||
+    shellState === "relaunching";
   const isDownloading =
-    nativeDownloading || props.status?.state === "downloading" || props.status?.state === "verifying";
+    nativeDownloading || isShellInstalling || props.status?.state === "downloading" || props.status?.state === "verifying";
 
   useEffect(() => {
     if (!isDownloading) return;
@@ -233,42 +240,11 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
           </button>
         </div>
 
-        {(st.shell_outdated || (isTauriDesktop() && !st.shell_version)) && (
-          <div
-            className="panel-card"
-            data-testid="updates-shell-outdated-banner"
-            style={{
-              marginTop: 10,
-              padding: "10px 12px",
-              background: "rgba(86, 180, 233, 0.08)",
-              borderColor: "rgba(86, 180, 233, 0.35)",
-              boxShadow: "none",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
-              flexWrap: "wrap",
-            }}
-          >
-            <div style={{ fontSize: 12, lineHeight: 1.45, flex: "1 1 260px" }}>
-              <strong>Desktop Shell Update Recommended</strong>{" "}
-              <span className="muted">
-                {st.shell_version
-                  ? `Installed desktop shell is v${st.shell_version} while the active app runtime is v${st.current_version}.`
-                  : `Your installed desktop package is an older binary shell than v${st.current_version}.`}{" "}
-                Install the latest system package (.deb / .rpm / installer) once to activate native portrait full-screen and one-click auto-restart fixes.
-              </span>
-            </div>
-            <button
-              type="button"
-              className="btn"
-              data-testid="updates-download-shell-btn"
-              onClick={() => void openExternalUrl(st.native_release_url || "https://github.com/Plantatsrophe/Plantmatics/releases")}
-            >
-              <ExternalLink size={13} /> Download Desktop Package
-            </button>
-          </div>
-        )}
+        <NativeShellUpdateCard
+          status={st}
+          onStatusChange={props.onStatusChange}
+          onToast={props.onToast}
+        />
 
         {(st.error_message || feedErr) && (
           <div className="guardrail-banner err" role="alert" data-testid="updates-error-banner" style={{ marginTop: 10, marginBottom: 0 }}>
