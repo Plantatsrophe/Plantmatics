@@ -29,6 +29,11 @@
   </categories>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.3.0" date="2026-12-17">
+      <description>
+        <p>Authentic Live Sandbox Mini-Runs and zero-spoof Studio overhaul: replace every fabricated organ polygon, classical Otsu fallback, Gaussian SDM blob, synthetic studio demo loader, SHA-256 hash-RNG vision feature fallback, and decorative fallback plate across all 3 Sandbox tutorials and every Evidence Lab with real zero-prebaked mini-runs powered by 53 high-resolution museum herbarium scans (including authentic Holotypes/Isotypes/Lectotypes), real LeafMachine3 ONNX YOLO26-seg/pose inference, 11 clipped WorldClim v2.1 and SOLUS 100m GeoTIFF rasters, real NCBI GenBank FASTA, empirical VCF, and CCDB cytology inputs, real Warm-R Steps 02-07 outputs, and AGPL-3.0-only legal notice compliance.</p>
+      </description>
+    </release>
     <release version="1.2.3" date="2026-12-17">
       <description>
         <p>Native Ubuntu window controls &amp; 1-click Linux desktop shell updater: remove the in-app top-bar Full Screen button while keeping F11 quietly available; rely cleanly on native OS titlebar maximize and drag-to-snap window management (480x400 min, 1024x740 default); add SHA-256-verified 1-click Linux .deb/.rpm native shell upgrade via PolicyKit (pkexec) with automatic live shell version detection and clean app relaunch.</p>

@@ -3,7 +3,7 @@ From: ghcr.io/prefix-dev/pixi:0.41.4-noble
 
 %labels
     Author Brandon Fuller <UNC-Chapel Hill Herbarium (NCU)>
-    Version 1.2.3
+    Version 1.3.0
     License AGPL-3.0-only
     Description Plantmatics SLURM HPC Apptainer/Singularity image with --nv CUDA GPU pass-through
 

@@ -4,6 +4,22 @@ All notable changes to **Plantmatics** follow [Keep a Changelog](https://keepach
 
 ---
 
+## [1.3.0] (2026-12-17)
+
+**Plantmatics 1.3.0 (Pre-release)** replaces every spoofed polygon, synthetic demo generator, classical Otsu fallback, Gaussian SDM blob, and placeholder plate across all Sandbox Tutorial Mode steps and connected workspaces with authentic, zero-prebaked live mini-runs over real museum herbarium scans, real environmental GeoTIFF rasters, and real public molecular and cytology datasets.
+
+### Added
+
+* **Authentic Zero-Prebaked Sandbox Mini-Runs (`sandbox_study_launcher.py`, `useSandboxTutorial.ts`, `stage_tutorial_raw_assets.py`):** Launching any of the three Sandbox tutorials (*Packera* granite flatrock, *Quercus* woody syngameon, or *Asplenium* allopolyploid fern complex) now materializes a fresh, isolated study under `studies/_sandbox_<id>/` seeded strictly with raw museum scans (`53` high-resolution WebPs including real Holotype, Isotype, and Lectotype sheets), `11` clipped WorldClim v2.1 and SOLUS 100m GeoTIFF rasters, real NCBI GenBank FASTA alignments, empirical polymorphic VCFs, CCDB chromosome count CSVs, and raw multi-portal Darwin Core JSON feeds (`data/tutorial_raw_inputs/`). Zero pre-baked Step 02 through Step 07 outputs, pills, or polygons exist until the user runs live ONNX vision and the real DAG pipeline, with an explicit Reset & Wipe Run control in the header study switcher and an ONNX readiness gate (`HTTP 428 PM-VISION-MODELS-REQUIRED`) when core models are missing.
+* **Real LeafMachine3 ONNX Polygons, Dynamic Micro-Organ Crops & Empirical Study Rasters (`single_sheet_onnx_seg.py`, `step02_micro_organ_crops.py`, `LightboxOrganMasksSvg.tsx`, `morphospaceEllipses.ts`):** Added pure-`onnxruntime` YOLO26-seg 3-class polygon extraction (`Leaf - Hole`) and 31-keypoint canonical pose overlays, dynamic Step 02 organ detail crop generation (`micro_organ_images`), study-scoped GeoTIFF raster discovery (`GET /api/v2/maps/study-rasters`) with real Pillow TIFF georeferencing bounds, empirical bivariate covariance ellipses in Triage & Maps, empirical one-way ANOVA eta-squared diagnostic character ranking, real-pixel `cv2.imread` 4-Gate Sidecar auditing (`sidecar_empirical_eval.py`), and active-study sync endpoints (`/sync-active-study`) across Harvester, Morphometrics, Ecology, and Genomics studios.
+* **AGPL-3.0-only Licensing, `NOTICE`, and Help Legal Tab (`LICENSE`, `NOTICE`, `packaging/licenses/LICENSE_DINOV3.md`, `HelpLegalNoticesTab.tsx`):** Aligned repository, desktop installer, container, and RO-Crate metadata to `AGPL-3.0-only` alongside upstream attribution notices for LeafMachine3 and Meta DINOv3.
+
+### Removed
+
+* **Eliminated All Spoofed Sandbox Data and Fallbacks:** Removed `DEFAULT_ORGAN_REGIONS`, all `45` blind `*_detail.webp` crops, `_classical_sheet_fallback_detections`, `_synthesize_sdm_preview_grid()`, `_build_demo_*` and `/demo-load` studio endpoints, `generate_sidecar_benchmark_samples`, SHA-256 hash-RNG vision feature vectors, `Taxon alpha/beta/gamma` starter seeders, synthetic Step 07 scenario presets, unconditional `<GENUS>_NOV_01` synthesis fabrication, and decorative fallback SVG/PNG plate rendering.
+
+---
+
 ## [Unreleased]
 
 ### Fixed

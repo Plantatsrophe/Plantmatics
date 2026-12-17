@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "release_tag": "v1.2.3",
+  "release_tag": "v1.3.0",
   "default_install_profile": "full",
   "license": "AGPL-3.0-only",
   "flavors": {
