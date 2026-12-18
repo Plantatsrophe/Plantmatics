@@ -15,6 +15,7 @@ import type { CaptionMethodsBundle } from "../types/synthesis";
 import { formatTriageBadge } from "../utils/formatters";
 import { resolveMediaUrl } from "../utils/mediaUrl";
 import { computeTaxonCovarianceEllipses, hasRealOrdination } from "../utils/morphospaceEllipses";
+import { useTutorialUiAction } from "../utils/tutorialEvents";
 
 interface TriageMapsWorkspaceProps {
   vouchers: SandboxVoucher[];
@@ -49,6 +50,7 @@ export function TriageMapsWorkspace(props: TriageMapsWorkspaceProps) {
 
   const colorOverrides = props.taxonColorOverrides ?? localColorOverrides;
   const setColorOverrides = props.onChangeTaxonColorOverrides ?? setLocalColorOverrides;
+  useTutorialUiAction("triage_maps", (a) => { if (a.tab === "interactive" || a.tab === "novel_synthesis" || a.tab === "plate300") setViewTab(a.tab); });
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {

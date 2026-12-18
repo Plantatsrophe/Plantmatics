@@ -1,0 +1,420 @@
+/* Interactive Option A+B Spotlight Cutout, Multi-Pin Anatomy Callouts, & Anchored Tutorial Pop-Up */
+
+.tutorial-dim-svg {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+}
+
+.tutorial-spotlight-ring {
+  position: fixed;
+  z-index: 71;
+  border-radius: 12px;
+  pointer-events: none;
+  border: 2px solid var(--accent-botanical);
+  box-shadow:
+    0 0 0 3px rgba(56, 178, 126, 0.25),
+    0 0 24px rgba(56, 178, 126, 0.42);
+  transition: all 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: spotlightPulse 2s ease-in-out infinite;
+}
+
+.tutorial-spotlight-ring.minimized {
+  border-style: dashed;
+  box-shadow: 0 0 0 2px rgba(56, 178, 126, 0.22);
+}
+
+/* Option B: Numbered 1..N Anatomy Callout Pins */
+.tutorial-pin-badge {
+  position: fixed;
+  z-index: 72;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 750;
+  cursor: pointer;
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  transition: transform 160ms ease, background 160ms ease, box-shadow 160ms ease;
+  padding: 0;
+}
+
+.tutorial-pin-badge:hover:not(:disabled) {
+  transform: scale(1.16);
+}
+
+.tutorial-pin-badge.active {
+  background: var(--accent-botanical);
+  color: #08130e;
+  transform: scale(1.15);
+  box-shadow:
+    0 0 0 4px rgba(56, 178, 126, 0.35),
+    0 6px 16px rgba(0, 0, 0, 0.5);
+}
+
+.tutorial-pin-badge.done {
+  background: #1d7a55;
+  color: #f3fff9;
+}
+
+.tutorial-pin-badge.upcoming {
+  background: rgba(18, 24, 32, 0.94);
+  color: #e6edf5;
+  border-color: rgba(86, 180, 233, 0.85);
+}
+
+.tutorial-pin-badge.locked {
+  background: rgba(32, 36, 42, 0.85);
+  color: rgba(255, 255, 255, 0.45);
+  border-color: rgba(255, 255, 255, 0.22);
+  cursor: not-allowed;
+}
+
+/* Anchored Floating Pop-Up Box */
+.tutorial-popover-card {
+  position: fixed;
+  z-index: 74;
+  width: min(430px, calc(100vw - 24px));
+  max-height: min(560px, calc(100vh - 28px));
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  border: 1px solid rgba(56, 178, 126, 0.55);
+  box-shadow:
+    0 22px 54px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(255, 255, 255, 0.06);
+  transition: top 220ms cubic-bezier(0.2, 0.8, 0.2, 1), left 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: modalPop 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.tutorial-popover-caret {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: var(--bg-panel);
+  border: 1px solid rgba(56, 178, 126, 0.55);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.tutorial-popover-caret.caret-right {
+  left: -7px;
+  margin-top: -6px;
+  border-top: none;
+  border-right: none;
+}
+
+.tutorial-popover-caret.caret-left {
+  right: -7px;
+  margin-top: -6px;
+  border-bottom: none;
+  border-left: none;
+}
+
+.tutorial-popover-caret.caret-bottom {
+  top: -7px;
+  margin-left: -6px;
+  border-bottom: none;
+  border-right: none;
+}
+
+.tutorial-popover-caret.caret-top {
+  bottom: -7px;
+  margin-left: -6px;
+  border-top: none;
+  border-left: none;
+}
+
+.tutorial-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 12px 8px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: linear-gradient(90deg, rgba(56, 178, 126, 0.13), rgba(86, 180, 233, 0.08));
+  border-radius: 14px 14px 0 0;
+}
+
+.tutorial-chapter-pill {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--accent-botanical);
+  white-space: nowrap;
+}
+
+.tutorial-pin-mini {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: rgba(86, 180, 233, 0.18);
+  color: var(--stream-info);
+  border: 1px solid rgba(86, 180, 233, 0.4);
+}
+
+.tutorial-progress-strip {
+  padding: 6px 14px 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.tutorial-progress-track {
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--bg-canvas);
+  overflow: hidden;
+}
+
+.tutorial-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent-botanical), var(--stream-info));
+  transition: width 200ms ease;
+}
+
+.tutorial-popover-body {
+  padding: 12px 14px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+
+.tutorial-chapter-subtitle {
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.tutorial-step-heading {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 720;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.tutorial-what-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.tutorial-section-box {
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  display: grid;
+  gap: 6px;
+}
+
+.tutorial-why-box {
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(86, 180, 233, 0.08);
+  border: 1px solid rgba(86, 180, 233, 0.28);
+  display: grid;
+  gap: 4px;
+}
+
+.tutorial-cohort-box {
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(216, 169, 91, 0.1);
+  border: 1px solid rgba(216, 169, 91, 0.35);
+  display: grid;
+  gap: 4px;
+}
+
+.tutorial-section-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent-botanical);
+}
+
+.tutorial-controls-ul {
+  margin: 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 5px;
+  font-size: 11.8px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.tutorial-controls-ul strong {
+  color: var(--text-primary);
+}
+
+.tutorial-handson-banner {
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(86, 180, 233, 0.14);
+  border: 1px solid rgba(86, 180, 233, 0.55);
+  color: var(--text-primary);
+}
+
+.tutorial-handson-banner.done {
+  background: rgba(56, 178, 126, 0.16);
+  border-color: rgba(56, 178, 126, 0.62);
+}
+
+.tutorial-skip-link {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.tutorial-skip-link:hover {
+  color: var(--text-primary);
+}
+
+.tutorial-popover-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  border-radius: 0 0 14px 14px;
+}
+
+/* Minimized Pill */
+.tutorial-minimized-pill {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 74;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--bg-panel);
+  border: 1px solid rgba(56, 178, 126, 0.6);
+  box-shadow: var(--shadow-modal);
+}
+
+/* Expandable 11-Chapter Syllabus Popover */
+.tutorial-syllabus-popover {
+  position: relative;
+  z-index: 76;
+  max-height: 255px;
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--border-strong);
+  background: var(--bg-canvas);
+}
+
+.tutorial-syllabus-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  font-size: 11.5px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.tutorial-syllabus-list {
+  overflow-y: auto;
+  padding: 6px 8px;
+  display: grid;
+  gap: 4px;
+}
+
+.tutorial-syllabus-chapter {
+  border-radius: 8px;
+  border: 1px solid transparent;
+}
+
+.tutorial-syllabus-chapter.current {
+  border-color: rgba(56, 178, 126, 0.35);
+  background: rgba(56, 178, 126, 0.06);
+}
+
+.tutorial-syllabus-ch-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 7px;
+  text-align: left;
+}
+
+.tutorial-syllabus-ch-btn:hover {
+  background: var(--accent-soft);
+}
+
+.tutorial-syllabus-steps {
+  display: grid;
+  gap: 2px;
+  padding: 2px 6px 6px 18px;
+}
+
+.tutorial-syllabus-step-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 7px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.tutorial-syllabus-step-btn:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.tutorial-syllabus-step-btn.active {
+  background: rgba(56, 178, 126, 0.18);
+  color: var(--text-primary);
+  font-weight: 650;
+}
+
+.tutorial-syllabus-step-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}

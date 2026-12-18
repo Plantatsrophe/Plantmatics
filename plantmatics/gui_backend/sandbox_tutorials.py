@@ -13,6 +13,11 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from plantmatics.gui_backend.tutorial_curriculum_cohorts import (
+    assemble_tutorial_curriculum,
+    build_workspace_screen_tours,
+)
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 REAL_MANIFEST_PATH = PROJECT_ROOT / "gui" / "public" / "tutorial_assets" / "tutorials_real_manifest.json"
 RAW_BUNDLES_ROOT = PROJECT_ROOT / "data" / "tutorial_raw_inputs"
@@ -94,6 +99,9 @@ def _build_all_tutorials() -> Dict[str, Dict[str, Any]]:
     p_vouchers = _build_raw_vouchers(manifest.get("packera_flatrock", []))
     q_vouchers = _build_raw_vouchers(manifest.get("quercus_syngameon", []))
     a_vouchers = _build_raw_vouchers(manifest.get("asplenium_polyploid", []))
+    p_curr = assemble_tutorial_curriculum("packera_flatrock")
+    q_curr = assemble_tutorial_curriculum("quercus_syngameon")
+    a_curr = assemble_tutorial_curriculum("asplenium_polyploid")
 
     return {
         "packera_flatrock": {
@@ -104,61 +112,11 @@ def _build_all_tutorials() -> Dict[str, Dict[str, Any]]:
             "target_genus": "Packera",
             "bauplan_id": "herb_rosette_cauline",
             "evolutionary_mode": "bifurcating_sexual_msc",
-            "estimated_minutes": 4,
+            "estimated_minutes": 10,
             "cover_image_uri": p_vouchers[0]["sheet_image_uri"] if p_vouchers else "",
             "vouchers": p_vouchers,
-            "coach_marks": [
-                {
-                    "step": 1,
-                    "workspace": "voucher_harvester",
-                    "target": "harvester-sync-study-btn",
-                    "title": "Inspect Real Multi-Portal Deduplication & QC",
-                    "body": "Review the raw GBIF/SERNEC/iDigBio Darwin Core records for these 18 Packera sheets, including cross-herbarium duplicates (Chapman #29 at NCU & BAYLU, Kowal #3197 Holotype/Isotype) and real Holotypes.",
-                },
-                {
-                    "step": 2,
-                    "workspace": "ecology_studio",
-                    "target": "ecology-sync-study-btn",
-                    "title": "Verify Auto-Synced GeoTIFF Rasters & NCBI Molecular Inputs",
-                    "body": "Inspect the clipped WorldClim v2.1 and SOLUS soil GeoTIFF layers auto-bound to this sandbox study (plus NCBI ITS/ETS alignments and CCDB chromosome counts in Genomics Studio).",
-                },
-                {
-                    "step": 3,
-                    "workspace": "composer",
-                    "target": "launch-pipeline-btn",
-                    "requires_run_complete": True,
-                    "title": "Execute Real Live Mini-Run (Steps 02 to 07)",
-                    "body": "Click Run Full Analysis to execute LeafMachine3 ONNX segmentation, ruler calibration, dynamic organ cropping, Warm-R EFA/CDA, Spatial RF SDM, genomics, and 300-DPI synthesis live on your machine.",
-                },
-                {
-                    "step": 4,
-                    "workspace": "specimen_bench_3col",
-                    "target": "voucher-filmstrip",
-                    "title": "Inspect Real ONNX Polygons, Ruler Scale & 5-Stream Pills",
-                    "body": "Explore real polygon organ masks, pose landmarks, dynamically cropped reproductive organs, and empirical 5-stream triage calls (including NCU00377925 labeled Packera tomentosa on 40-Acre Rock).",
-                },
-                {
-                    "step": 5,
-                    "workspace": "triage_maps",
-                    "target": "brushing-plot",
-                    "title": "Explore Empirical Morphospace, terra SDM & 300-DPI Plates",
-                    "body": "Brush across empirical PCA covariance ellipses and Equal-Area map points, overlay the computed terra SDM suitability raster, and inspect the R-rendered 300-DPI publication plates.",
-                },
-                {
-                    "step": 6,
-                    "workspace": "sidecar_studio",
-                    "target": "sidecar-audit-real-btn",
-                    "title": "Audit Real Organ Crops With the 4-Gate Firewall",
-                    "body": "Evaluate real Step 02 organ crops and archival hard negatives on actual image pixels, then run the Label-Permutation Negative Control to verify 4-Gate Firewall rejection.",
-                },
-                {
-                    "step": 7,
-                    "workspace": "publication_studio",
-                    "target": "export-monograph-btn",
-                    "title": "Compile Empirical Keys, Type Citations & RO-Crate",
-                    "body": "Generate dichotomous keys from measured leaf/organ traits, inspect genuine Holotype/Isotype citations and IUCN redaction, and package a .plantmatics Reviewer Reader archive.",
-                },
-            ],
+            "chapters": p_curr["chapters"],
+            "coach_marks": p_curr["coach_marks"],
         },
         "quercus_syngameon": {
             "tutorial_id": "quercus_syngameon",
@@ -168,61 +126,11 @@ def _build_all_tutorials() -> Dict[str, Dict[str, Any]]:
             "target_genus": "Quercus",
             "bauplan_id": "woody_simple_branch",
             "evolutionary_mode": "homoploid_syngameon",
-            "estimated_minutes": 4,
+            "estimated_minutes": 10,
             "cover_image_uri": q_vouchers[0]["sheet_image_uri"] if q_vouchers else "",
             "vouchers": q_vouchers,
-            "coach_marks": [
-                {
-                    "step": 1,
-                    "workspace": "voucher_harvester",
-                    "target": "harvester-sync-study-btn",
-                    "title": "Inspect Real Oak Multi-Portal Vouchers & Types",
-                    "body": "Audit genuine GBIF/SERNEC/iDigBio white-oak records across Q. alba, Q. stellata, and Q. margaretta, including digitized Type specimens and duplicate collections (TEX00218507/TEX00218509).",
-                },
-                {
-                    "step": 2,
-                    "workspace": "ecology_studio",
-                    "target": "ecology-sync-study-btn",
-                    "title": "Inspect Woody Soil Horizon Rasters & NCBI Sequences",
-                    "body": "Review the real clipped WorldClim and SOLUS soil GeoTIFFs alongside NCBI GenBank ITS/cpDNA alignments and diploid 2n=24 CCDB records auto-bound to this study.",
-                },
-                {
-                    "step": 3,
-                    "workspace": "composer",
-                    "target": "launch-pipeline-btn",
-                    "requires_run_complete": True,
-                    "title": "Execute Live Woody Syngameon Mini-Run",
-                    "body": "Run Steps 02 to 07 live with woody_simple_branch and homoploid_syngameon active to segment real oak leaves, calibrate scales, and fit real morpho-edaphic and molecular models.",
-                },
-                {
-                    "step": 4,
-                    "workspace": "specimen_bench_3col",
-                    "target": "voucher-filmstrip",
-                    "title": "Inspect Real Oak Leaf Polygons & Syngameon Evidence",
-                    "body": "Verify LeafMachine3 polygon contours on lobed oak blades, calibrate scale with the 2-click caliper, and review empirical 5-stream concordance pills.",
-                },
-                {
-                    "step": 5,
-                    "workspace": "triage_maps",
-                    "target": "brushing-plot",
-                    "title": "Cross-Filter Sandhills vs. Mesic Oak Morphospace",
-                    "body": "Link empirical PC1/PC2 covariance ellipses to the Equal-Area distribution map and inspect the real Step 05/07 R synthesis plates.",
-                },
-                {
-                    "step": 6,
-                    "workspace": "sidecar_studio",
-                    "target": "sidecar-audit-real-btn",
-                    "title": "Test 4-Gate Sidecar Quality on Real Oak Crops",
-                    "body": "Run real pixel feature cross-validation on Step 02 oak leaf crops and test firewall rejection with the real Label-Permutation Negative Control.",
-                },
-                {
-                    "step": 7,
-                    "workspace": "publication_studio",
-                    "target": "export-monograph-btn",
-                    "title": "Compile an Empirical FNA / PhytoKeys Monograph",
-                    "body": "Generate empirical oak keys, Specimens Examined (!), and a self-contained .plantmatics RO-Crate archive.",
-                },
-            ],
+            "chapters": q_curr["chapters"],
+            "coach_marks": q_curr["coach_marks"],
         },
         "asplenium_polyploid": {
             "tutorial_id": "asplenium_polyploid",
@@ -232,71 +140,31 @@ def _build_all_tutorials() -> Dict[str, Dict[str, Any]]:
             "target_genus": "Asplenium",
             "bauplan_id": "lycophyte_monilophyte_frond",
             "evolutionary_mode": "allopolyploid_subgenome_reticulation",
-            "estimated_minutes": 4,
+            "estimated_minutes": 10,
             "cover_image_uri": a_vouchers[0]["sheet_image_uri"] if a_vouchers else "",
             "vouchers": a_vouchers,
-            "coach_marks": [
-                {
-                    "step": 1,
-                    "workspace": "voucher_harvester",
-                    "target": "harvester-sync-study-btn",
-                    "title": "Inspect Diploid & Allotetraploid Fern Vouchers",
-                    "body": "Audit real digitized museum records for diploid A. platyneuron, diploid A. rhizophyllum, and allotetraploid nothospecies Asplenium x ebenoides including real Type specimens.",
-                },
-                {
-                    "step": 2,
-                    "workspace": "genomics_studio",
-                    "target": "genomics-sync-study-btn",
-                    "title": "Verify Real NCBI rbcL/trnL Alignments & 2n=72/144 Cytology",
-                    "body": "Inspect the auto-synced NCBI GenBank fern alignments, empirical polymorphic SNP VCF, and Wagner/CCDB cytotype table (2n=72 vs. 2n=144).",
-                },
-                {
-                    "step": 3,
-                    "workspace": "composer",
-                    "target": "launch-pipeline-btn",
-                    "requires_run_complete": True,
-                    "title": "Execute Live Allopolyploid Fern Mini-Run",
-                    "body": "Run Steps 02 to 07 live with lycophyte_monilophyte_frond and allopolyploid_subgenome_reticulation active to extract real frond polygons, ecological niches, and reticulate synthesis plates.",
-                },
-                {
-                    "step": 4,
-                    "workspace": "specimen_bench_3col",
-                    "target": "voucher-filmstrip",
-                    "title": "Compare Real Parent & Nothospecies Frond Masks",
-                    "body": "Inspect real segmented pinnae/fronds, dynamically cropped sori/blade details, calibrated scale bars, and 5-stream ploidy/morphological evidence pills.",
-                },
-                {
-                    "step": 5,
-                    "workspace": "triage_maps",
-                    "target": "brushing-plot",
-                    "title": "Visualize Reticulate Morphospace & R 300-DPI Plates",
-                    "body": "Examine how allotetraploid Asplenium x ebenoides bridges diploid parents in empirical PCA space and across calcareous cliff habitats.",
-                },
-                {
-                    "step": 6,
-                    "workspace": "sidecar_studio",
-                    "target": "sidecar-audit-real-btn",
-                    "title": "Audit Real Fern Organ Crops & Label Permutation Control",
-                    "body": "Verify real pixel feature cross-validation on Step 02 fern organ detections and inspect 4-Gate rejection under real label permutation.",
-                },
-                {
-                    "step": 7,
-                    "workspace": "publication_studio",
-                    "target": "export-monograph-btn",
-                    "title": "Generate Empirical ICN Nothospecies Treatment & RO-Crate",
-                    "body": "Compile keys with flush multiplication signs, ICN exclamation marks (!) on examined vouchers, and verify the .plantmatics RO-Crate bundle.",
-                },
-            ],
+            "chapters": a_curr["chapters"],
+            "coach_marks": a_curr["coach_marks"],
         },
     }
 
 
 _TUTORIALS_CACHE: Optional[Dict[str, Dict[str, Any]]] = None
+_SCREEN_TOURS_CACHE: Optional[Dict[str, List[Dict[str, Any]]]] = None
 
 
 def invalidate_tutorials_cache() -> None:
-    global _TUTORIALS_CACHE
+    global _TUTORIALS_CACHE, _SCREEN_TOURS_CACHE
     _TUTORIALS_CACHE = None
+    _SCREEN_TOURS_CACHE = None
+
+
+def get_workspace_screen_tours() -> Dict[str, List[Dict[str, Any]]]:
+    """Return on-demand multi-pin component tours indexed by workspace ID for Live Studies."""
+    global _SCREEN_TOURS_CACHE
+    if _SCREEN_TOURS_CACHE is None:
+        _SCREEN_TOURS_CACHE = build_workspace_screen_tours()
+    return _SCREEN_TOURS_CACHE
 
 
 def list_sandbox_tutorials() -> List[Dict[str, Any]]:
@@ -317,6 +185,7 @@ def list_sandbox_tutorials() -> List[Dict[str, Any]]:
             "cover_image_uri": t["cover_image_uri"],
             "n_vouchers": len(t["vouchers"]),
             "n_steps": len(t["coach_marks"]),
+            "n_chapters": len(t.get("chapters") or []),
         }
         for t in _TUTORIALS_CACHE.values()
     ]

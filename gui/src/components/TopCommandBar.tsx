@@ -1,4 +1,4 @@
-import { ArrowDownCircle, Cpu, DownloadCloud, Save, Search, Settings, Zap } from "lucide-react";
+import { ArrowDownCircle, Compass, Cpu, DownloadCloud, Save, Search, Settings, Zap } from "lucide-react";
 import type { StudySummary } from "../hooks/useSessionPersistence";
 import { tr } from "../i18n/translations";
 import type { ResearcherProfile } from "../types/authAndProjectState";
@@ -41,6 +41,7 @@ interface TopCommandBarProps {
   onOpenAuthGate?: () => void;
   onLockSwitchUser?: () => Promise<void>;
   onOpenProfileSettings?: () => void;
+  onStartScreenTour?: () => void;
   onOpenPalette: () => void;
   onOpenDownloads: () => void;
   onOpenSettings: () => void;
@@ -171,6 +172,20 @@ export function TopCommandBar(props: TopCommandBarProps) {
               : props.updateAvailable
                 ? `Update v${props.updateStatus?.latest_version || ""}`
                 : `Upgrade Shell v${props.updateStatus?.native_shell_update?.target_version || props.updateStatus?.current_version || ""}`}
+          </button>
+        )}
+        {props.onStartScreenTour && (
+          <button
+            type="button"
+            className="btn btn-ghost"
+            data-testid="topbar-tour-screen-btn"
+            aria-label="Tour This Screen"
+            title="Launch interactive pop-up tour explaining every component on this screen"
+            onClick={props.onStartScreenTour}
+            style={{ padding: "5px 10px", gap: 6, fontSize: 12 }}
+          >
+            <Compass size={14} color="var(--accent-botanical)" />
+            <span>Tour Screen</span>
           </button>
         )}
         <button

@@ -108,7 +108,7 @@ export function App() {
     clearModalitySessions, setSession, setVouchers, setSelectedCatalog, setWorkspace,
     onOpenInstallWizard: () => install.setWizardOpen(true), showToast,
   });
-  const isSandboxStudy = Boolean(activeStudy?.is_sandbox || sandbox.activeTutorial);
+  const isSandboxStudy = Boolean(activeStudy?.is_sandbox || (sandbox.activeTutorial && !sandbox.activeTutorial.is_screen_tour));
   const isLiveStudy = Boolean(activeStudy && !isSandboxStudy);
   const projectImg = useProjectImageState({
     activeStudy, isLiveStudy, workspace, modalities, customAlpha, benchCsv, selectedCatalog, verifiedCatalogs,
@@ -215,7 +215,10 @@ export function App() {
     setModals((m) => ({ ...m, settings: true, settingsTab }));
   }, []);
 
-  const { startTutorial, navigateCoach } = sandbox;
+  const { startTutorial, startScreenTour, navigateCoach } = sandbox;
+  useEffect(() => {
+    if (sandbox.activeTutorial?.is_screen_tour && sandbox.activeTutorial.coach_marks[0]?.workspace !== workspace) sandbox.setActiveTutorial(null);
+  }, [workspace, sandbox.activeTutorial, sandbox.setActiveTutorial]);
 
   const handleCreateStudy = useCallback(
     async (payload: CreateStudyPayload): Promise<StudySummary> => {
@@ -245,7 +248,7 @@ export function App() {
   const handleUpdateProjectScope = useCallback(
     async (scope: StudyScopePayload, bauplanId?: string, evoMode?: string) => {
       let updatedStudy: StudySummary | null = null;
-      if (activeStudy?.study_id && !sandbox.activeTutorial) {
+      if (activeStudy?.study_id && !isSandboxStudy) {
         updatedStudy = (await apiClient.updateProjectScope(activeStudy.study_id, {
           ...scope,
           ...(bauplanId ? { bauplan_id: bauplanId } : {}),
@@ -302,6 +305,7 @@ export function App() {
     () =>
       buildStudioPaletteCommands({
         setWorkspace, openSettingsAt, startTutorial,
+        startScreenTour: () => void startScreenTour(workspace),
         openDownloads: () => setModals((m) => ({ ...m, downloads: true })),
         openInstallWizard: () => install.setWizardOpen(true),
         openNewStudy: () => setModals((m) => ({ ...m, newStudy: true })),
@@ -314,7 +318,7 @@ export function App() {
         toggleSidebar: () => setSession((p) => ({ ...p, sidebarCollapsed: !p.sidebarCollapsed })),
         undoLast: () => void handleUndoLast(),
       }),
-    [openSettingsAt, openHelpAt, startTutorial, install.setWizardOpen, setSession, handleUndoLast, isLiveStudy, projectImg.saveCurrentProject, projectImg.exportPmprojFile, projectImg.importPmprojFile, userAuth.lockOrSwitchResearcher],
+    [openSettingsAt, openHelpAt, startTutorial, startScreenTour, workspace, install.setWizardOpen, setSession, handleUndoLast, isLiveStudy, projectImg.saveCurrentProject, projectImg.exportPmprojFile, projectImg.importPmprojFile, userAuth.lockOrSwitchResearcher],
   );
 
   const misidCount = useMemo(() => vouchers.filter((v) => v.triage_status === "Likely_Misidentification" || v.triage_status === "Suspected_Misidentification").length, [vouchers]);
@@ -349,6 +353,7 @@ export function App() {
           onOpenAuthGate={userAuth.openAuthGate}
           onLockSwitchUser={() => userAuth.lockOrSwitchResearcher(async () => { await projectImg.saveCurrentProject(true); })}
           onOpenProfileSettings={() => openSettingsAt("curator")}
+          onStartScreenTour={() => void startScreenTour(workspace)}
           onOpenPalette={() => setModals((m) => ({ ...m, palette: true }))}
           onOpenDownloads={() => setModals((m) => ({ ...m, downloads: true }))} onOpenSettings={() => openSettingsAt("appearance")} onOpenComputeSettings={() => openSettingsAt("compute")} onOpenUpdates={() => openSettingsAt("updates")}
         />
@@ -356,11 +361,23 @@ export function App() {
         <CoachMarkOverlay
           tutorial={sandbox.activeTutorial} stepIndex={sandbox.coachIdx} completed={sandbox.tutorialCompleted}
           hasCompletedRun={sandbox.hasCompletedRun} locale={locale}
+          liveSignals={{
+            harvesterSession: Boolean(harvesterSession), morphSession: Boolean(morphSession),
+            ecologySession: Boolean(ecologySession), genomicsSession: Boolean(genomicsSession),
+            hasCompletedRun: sandbox.hasCompletedRun,
+            hasCalibratedVoucher: vouchers.some((v) => Boolean(v.pixels_per_mm && v.pixels_per_mm > 0)),
+            hasVerifiedVoucher: verifiedCatalogs.length > 0,
+          }}
           onPrev={() => navigateCoach(sandbox.coachIdx - 1)} onNext={() => navigateCoach(sandbox.coachIdx + 1)}
+          onJumpToStep={navigateCoach}
+          onOpenSettingsTab={openSettingsAt}
+          onCloseModals={() => setModals((m) => ({ ...m, settings: false }))}
           onFinish={() => {
             if (!sandbox.activeTutorial) return;
             sandbox.setTutorialCompleted(true);
-            sandbox.setCompletedTutorials((p) => (p.includes(sandbox.activeTutorial!.tutorial_id) ? p : [...p, sandbox.activeTutorial!.tutorial_id]));
+            if (!sandbox.activeTutorial.is_screen_tour) {
+              sandbox.setCompletedTutorials((p) => (p.includes(sandbox.activeTutorial!.tutorial_id) ? p : [...p, sandbox.activeTutorial!.tutorial_id]));
+            }
           }}
           onDismiss={() => sandbox.setActiveTutorial(null)}
         />

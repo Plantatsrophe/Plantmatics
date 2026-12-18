@@ -13,6 +13,7 @@ import { tr } from "../i18n/translations";
 import type { CuratorProfile, LocaleCode, SandboxVoucher, TypeModalRequest, TypificationConcept } from "../types/plantmatics";
 import type { CaptionMethodsBundle } from "../types/synthesis";
 import { isTauriDesktop, openNativePathDialog, streamBrowserFilesToPaths } from "../utils/nativeFiles";
+import { useTutorialUiAction } from "../utils/tutorialEvents";
 
 interface PublicationStudioProps {
   vouchers: SandboxVoucher[];
@@ -51,6 +52,7 @@ export function PublicationStudio(props: PublicationStudioProps) {
   const [errMsg, setErrMsg] = useState("");
   const [selectedConcept, setSelectedConcept] = useState<TypificationConcept | null>(null);
   const [includeVerbatimTypeLoc, setIncludeVerbatimTypeLoc] = useState(false);
+  useTutorialUiAction("publication_studio", (a) => { if (a.tab === "key" || a.tab === "specimens" || a.tab === "methods" || a.tab === "iucn" || a.tab === "reader") setActiveTab(a.tab); });
 
   const taxa = Array.from(new Set(props.vouchers.map((v) => v.species_standardized)));
   const focalTaxon = selectedConcept?.display_taxon_label || taxa[0] || `${props.activeGenus} sp.`;

@@ -14,6 +14,7 @@ import type {
 import { tr } from "../i18n/translations";
 import type { LocaleCode, WorkspaceId } from "../types/plantmatics";
 import { resolveMediaUrl } from "../utils/mediaUrl";
+import { useTutorialUiAction } from "../utils/tutorialEvents";
 import {
   parseCommaSeparatedSpecies,
   parseCsvList,
@@ -106,6 +107,11 @@ export function VoucherHarvesterWorkspace(props: VoucherHarvesterWorkspaceProps)
   useEffect(() => {
     void loadCatalog();
   }, [loadCatalog]);
+
+  useTutorialUiAction("voucher_harvester", (a) => {
+    if (a.ensure_sync && !session && !busy) void handleSyncActiveStudyFeed();
+    if (a.tab === "portals" || a.tab === "scope" || a.tab === "queue") setTab(a.tab);
+  });
 
   const studySyncKey = `${props.activeStudyId || ""}|${seededTaxon}|${seededGeo}|${seededCountries}|${seededStates}|${seededTdwg}|${seededBbox}`;
   useEffect(() => {

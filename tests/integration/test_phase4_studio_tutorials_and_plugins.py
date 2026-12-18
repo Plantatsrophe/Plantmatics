@@ -38,7 +38,9 @@ class TestPhase4StudioTutorialsAndPlugins(unittest.TestCase):
             for tid in ("packera_flatrock", "quercus_syngameon", "asplenium_polyploid"):
                 detail = client.get(f"/api/v2/tutorials/{tid}").json()
                 self.assertGreaterEqual(len(detail["vouchers"]), 15)
-                self.assertEqual(len(detail["coach_marks"]), 7)
+                self.assertEqual(len(detail["chapters"]), 11)
+                self.assertGreaterEqual(len(detail["coach_marks"]), 50)
+                self.assertTrue(all(s.get("controls_explained") and s.get("why_it_matters") and s.get("cohort_note") for s in detail["coach_marks"]))
                 # Zero pre-baked results: no fabricated pills, masks, or hardcoded pixels_per_mm before live run
                 self.assertTrue(all(v["pills"] == [] for v in detail["vouchers"]))
                 self.assertTrue(all(v["organ_regions"] == [] for v in detail["vouchers"]))
@@ -49,6 +51,9 @@ class TestPhase4StudioTutorialsAndPlugins(unittest.TestCase):
                 seed_res = client.post(f"/api/v2/tutorials/{tid}/seed-db")
                 self.assertEqual(seed_res.status_code, 200)
                 self.assertEqual(seed_res.json()["seeded_vouchers"], len(detail["vouchers"]))
+            tours = client.get("/api/v2/tutorials/screen-tours").json()["screen_tours"]
+            self.assertGreaterEqual(len(tours), 10)
+            self.assertTrue(all(len(v) >= 3 for v in tours.values()))
 
             prev_preview = os.environ.get("PLANTMATICS_PREVIEW_DOWNLOADS")
             os.environ["PLANTMATICS_PREVIEW_DOWNLOADS"] = "1"

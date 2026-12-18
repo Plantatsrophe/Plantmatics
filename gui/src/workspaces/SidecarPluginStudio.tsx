@@ -7,6 +7,7 @@ import { VisionTrainingTutorialModal } from "../components/VisionTrainingTutoria
 import { VisionTrainingWizard } from "../components/VisionTrainingWizard";
 import { tr } from "../i18n/translations";
 import { resolveMediaUrl } from "../utils/mediaUrl";
+import { useTutorialUiAction } from "../utils/tutorialEvents";
 import type {
   CommunityPlugin,
   CuratorProfile,
@@ -65,6 +66,7 @@ export function SidecarPluginStudio(props: SidecarPluginStudioProps) {
   useEffect(() => {
     void visionTrainingApi.getTemplates(props.activeBauplanId).then((r) => setTutorialSteps(r.tutorial_steps)).catch(() => null);
   }, [props.activeBauplanId]);
+  useTutorialUiAction("sidecar_studio", (a) => { if (a.tab === "auditor_hub" || a.tab === "training_wizard") setStudioMode(a.tab); });
 
   useEffect(() => {
     setBoxes(

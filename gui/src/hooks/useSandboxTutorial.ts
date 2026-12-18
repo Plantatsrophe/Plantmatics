@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { apiClient } from "../api/client";
+import { fetchWorkspaceScreenTours, getScreenTourTitle } from "../api/tutorialApi";
 import type { ToastKind } from "../components/ActionFeedbackPopup";
 import { applyStudyToSession, type PersistedSession, type StudySummary } from "./useSessionPersistence";
 import type { SandboxVoucher, TutorialCohort, WorkspaceId } from "../types/plantmatics";
@@ -112,23 +113,71 @@ export function useSandboxTutorial(args: UseSandboxTutorialArgs) {
   const navigateCoach = useCallback(
     (nextIdx: number) => {
       if (!activeTutorial) return;
-      const curStep = activeTutorial.coach_marks[coachIdx];
-      if (nextIdx > coachIdx && curStep?.requires_run_complete && !hasCompletedRun) {
-        args.showToast("Run the Live Mini-Run in Analysis Composer first so Steps 02-07 generate real masks and plots.", "info");
+      const steps = activeTutorial.coach_marks || [];
+      const gateIdx = activeTutorial.is_screen_tour ? -1 : steps.findIndex((s) => Boolean(s.requires_run_complete));
+      if (gateIdx >= 0 && nextIdx > gateIdx && !hasCompletedRun) {
+        args.showToast("Run the Live Mini-Run in Pipeline first so Steps 02-07 generate real masks and plots.", "info");
+        setCoachIdx(gateIdx);
         args.setWorkspace("composer");
         return;
       }
-      const clamped = Math.max(0, Math.min(activeTutorial.coach_marks.length - 1, nextIdx));
+      const clamped = Math.max(0, Math.min(steps.length - 1, nextIdx));
       setCoachIdx(clamped);
-      const step = activeTutorial.coach_marks[clamped];
-      if (step) args.setWorkspace(step.workspace);
+      const step = steps[clamped];
+      if (step && !activeTutorial.is_screen_tour) args.setWorkspace(step.workspace);
     },
-    [activeTutorial, coachIdx, hasCompletedRun, args],
+    [activeTutorial, hasCompletedRun, args],
+  );
+
+  const startScreenTour = useCallback(
+    async (workspace: WorkspaceId) => {
+      try {
+        const tours = await fetchWorkspaceScreenTours();
+        const wsSteps = tours[workspace] || [];
+        if (wsSteps.length === 0) {
+          args.showToast("No screen tour components registered for this workspace yet.", "info");
+          return;
+        }
+        const tourTitle = getScreenTourTitle(workspace);
+        const cohort: TutorialCohort = {
+          tutorial_id: `screen_tour_${workspace}`,
+          title: tourTitle,
+          subtitle: "Interactive component-by-component guide for the current workspace",
+          target_genus: "",
+          bauplan_id: "",
+          evolutionary_mode: "",
+          estimated_minutes: 2,
+          cover_image_uri: "",
+          n_vouchers: 0,
+          n_steps: wsSteps.length,
+          n_chapters: 1,
+          vouchers: [],
+          coach_marks: wsSteps,
+          chapters: [
+            {
+              chapter_id: wsSteps[0]?.chapter_id || workspace,
+              chapter_num: 1,
+              chapter_title: tourTitle,
+              workspace,
+              start_step_index: 0,
+              step_count: wsSteps.length,
+            },
+          ],
+          is_screen_tour: true,
+        };
+        setActiveTutorial(cohort);
+        setCoachIdx(0);
+        setTutorialCompleted(false);
+      } catch (err) {
+        args.showToast(`Failed to open Screen Tour: ${err instanceof Error ? err.message : String(err)}`, "error");
+      }
+    },
+    [args],
   );
 
   const markRunCompleted = useCallback(() => {
     setHasCompletedRun(true);
-    if (!activeTutorial) return;
+    if (!activeTutorial || activeTutorial.is_screen_tour) return;
     const cur = activeTutorial.coach_marks[coachIdx];
     if (cur?.requires_run_complete && coachIdx + 1 < activeTutorial.coach_marks.length) {
       const nextStep = activeTutorial.coach_marks[coachIdx + 1];
@@ -148,6 +197,7 @@ export function useSandboxTutorial(args: UseSandboxTutorialArgs) {
     hasCompletedRun,
     setHasCompletedRun,
     startTutorial,
+    startScreenTour,
     resetSandboxTutorial,
     exitSandboxTutorial,
     navigateCoach,

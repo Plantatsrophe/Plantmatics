@@ -6,6 +6,7 @@ import { GenomicsSampleMapTable } from "../components/GenomicsSampleMapTable";
 import { tr } from "../i18n/translations";
 import type { GeneticSampleRecord, GenomicsCatalogResponse, GenomicsSessionResponse, LocaleCode, WorkspaceId } from "../types/plantmatics";
 import { openNativePathDialog, streamBrowserFilesToPaths } from "../utils/nativeFiles";
+import { useTutorialUiAction } from "../utils/tutorialEvents";
 
 interface GenomicsStudioWorkspaceProps {
   locale?: LocaleCode;
@@ -202,6 +203,14 @@ export function GenomicsStudioWorkspace(props: GenomicsStudioWorkspaceProps) {
       setBusy(false);
     }
   }
+
+  useTutorialUiAction("genomics_studio", (a) => {
+    if (a.ensure_sync && !session && !busy) {
+      void handleSyncActiveStudy().then(() => { if (a.tab === "intake" || a.tab === "samples" || a.tab === "analyses") setTab(a.tab); });
+      return;
+    }
+    if (a.tab === "intake" || ((a.tab === "samples" || a.tab === "analyses") && session)) setTab(a.tab);
+  });
 
   const prof = session?.profile;
   const loc: LocaleCode = props.locale || "en";

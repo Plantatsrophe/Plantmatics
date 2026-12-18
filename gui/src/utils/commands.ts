@@ -18,6 +18,7 @@ interface CommandBuilderArgs {
   toggleSidebar: () => void;
   undoLast: () => void;
   startTutorial: (id: string) => Promise<void>;
+  startScreenTour?: () => void;
 }
 
 export function applyLocalVoucherMutation(
@@ -98,6 +99,9 @@ export function buildStudioPaletteCommands(args: CommandBuilderArgs): PaletteCom
     { id: "open-updates", group: "Preferences", label: "Check for Updates", run: () => args.openSettingsAt("updates") },
     { id: "open-downloads", group: "Activity", label: "Open Downloads", run: args.openDownloads },
     { id: "open-install-wizard", group: "Activity", label: "Open Model Installer", run: args.openInstallWizard },
+    ...(args.startScreenTour
+      ? [{ id: "tour-current-screen", group: "Tutorial", label: "Tour This Screen (Component Pop-Up Guide)", run: args.startScreenTour }]
+      : []),
     { id: "tut-packera", group: "Tutorial", label: "Start Packera Tutorial", run: () => void args.startTutorial("packera_flatrock") },
     { id: "tut-quercus", group: "Tutorial", label: "Start Quercus Tutorial", run: () => void args.startTutorial("quercus_syngameon") },
     { id: "tut-asplenium", group: "Tutorial", label: "Start Asplenium Tutorial", run: () => void args.startTutorial("asplenium_polyploid") },

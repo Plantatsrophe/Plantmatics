@@ -369,33 +369,6 @@ export interface SandboxVoucher {
   pill_states: Record<string, string>;
 }
 
-export interface CoachMarkStep {
-  step: number;
-  workspace: WorkspaceId;
-  target: string;
-  title: string;
-  body: string;
-  requires_run_complete?: boolean;
-}
-
-export interface TutorialSummary {
-  tutorial_id: string;
-  title: string;
-  subtitle: string;
-  target_genus: string;
-  bauplan_id: string;
-  evolutionary_mode: string;
-  estimated_minutes: number;
-  cover_image_uri: string;
-  n_vouchers: number;
-  n_steps: number;
-}
-
-export interface TutorialCohort extends TutorialSummary {
-  vouchers: SandboxVoucher[];
-  coach_marks: CoachMarkStep[];
-}
-
 export interface FourGateItem {
   gate: string;
   metric: string;
@@ -469,5 +442,6 @@ export * from "./ecology";
 export * from "./genomics";
 export * from "./harvester";
 export * from "./morphometrics";
+export * from "./tutorials";
 export * from "./typeDesignation";
 export * from "./updates";

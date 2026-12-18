@@ -220,7 +220,7 @@ export function WelcomeHub(props: WelcomeHubProps) {
                       {tut.target_genus}
                     </span>
                     <span className="chip" style={{ background: "rgba(17,20,24,0.82)", color: "#E6EDF5", borderColor: "rgba(255,255,255,0.16)" }}>
-                      {tut.estimated_minutes} min • {tut.n_vouchers} real sheets
+                      {tut.n_chapters ? `${tut.n_chapters} ch • ${tut.n_steps} steps • ` : ""}{tut.n_vouchers} real sheets
                     </span>
                   </div>
                 </div>

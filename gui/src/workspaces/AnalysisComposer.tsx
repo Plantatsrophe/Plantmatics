@@ -15,6 +15,7 @@ import type {
 } from "../types/plantmatics";
 import { formatBauplanLabel, formatEvoModeLabel } from "../utils/formatters";
 import { formatGeographicScopeBadge, formatTaxonScopeBadge } from "../utils/projectScope";
+import { useTutorialUiAction } from "../utils/tutorialEvents";
 
 interface AnalysisComposerProps {
   locale: LocaleCode;
@@ -92,6 +93,11 @@ export function AnalysisComposer(props: AnalysisComposerProps) {
   useEffect(() => {
     apiClient.prewarmCompute("step03").catch(() => undefined);
   }, []);
+
+  useTutorialUiAction("composer", (a) => {
+    if (a.open_stage_gear !== undefined) setOpenStageId(a.open_stage_gear);
+    if (a.execution_mode === "live" || a.execution_mode === "dry_run") setExecutionMode(a.execution_mode);
+  });
 
   useEffect(() => {
     let active = true;

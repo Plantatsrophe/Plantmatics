@@ -24,6 +24,7 @@ _PUBLIC_EXACT = frozenset({
     "/api/v2/ui/recipes",
     "/api/v2/bauplans",
     "/api/v2/tutorials",
+    "/api/v2/tutorials/screen-tours",
     "/api/v2/plugins/hub",
 })
 _PUBLIC_PREFIXES = ("/api/v2/auth/", "/tutorial_assets/")

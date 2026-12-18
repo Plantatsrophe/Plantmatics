@@ -28,7 +28,7 @@ from plantmatics.gui_backend.sandbox_study_launcher import (
     VisionModelsRequiredError,
     execute_sandbox_launch_for_request,
 )
-from plantmatics.gui_backend.sandbox_tutorials import get_sandbox_tutorial, list_sandbox_tutorials
+from plantmatics.gui_backend.sandbox_tutorials import get_sandbox_tutorial, get_workspace_screen_tours, list_sandbox_tutorials
 from plantmatics.gui_backend.sidecar_plugin_service import (
     build_pmplugin_bundle,
     evaluate_real_study_organ_crops,
@@ -154,6 +154,9 @@ def api_pause_download(asset_id: str) -> Dict[str, Any]:
 def api_list_tutorials() -> Dict[str, Any]:
     return {"tutorials": list_sandbox_tutorials()}
 
+@router.get("/tutorials/screen-tours")
+def api_screen_tours() -> Dict[str, Any]:
+    return {"screen_tours": get_workspace_screen_tours()}
 
 @router.get("/tutorials/{tutorial_id}")
 def api_get_tutorial(tutorial_id: str) -> Dict[str, Any]:

@@ -6,6 +6,7 @@ import { MorphBauplanConfigPanel } from "../components/MorphBauplanConfigPanel";
 import { tr } from "../i18n/translations";
 import type { LocaleCode, MorphCatalogResponse, MorphSessionResponse, WorkspaceId } from "../types/plantmatics";
 import { openNativePathDialog, streamBrowserFilesToPaths } from "../utils/nativeFiles";
+import { useTutorialUiAction } from "../utils/tutorialEvents";
 
 interface MorphometricsStudioWorkspaceProps {
   locale?: LocaleCode;
@@ -180,6 +181,14 @@ export function MorphometricsStudioWorkspace(props: MorphometricsStudioWorkspace
       setBusy(false);
     }
   }
+
+  useTutorialUiAction("morphometrics_studio", (a) => {
+    if (a.ensure_sync && !session && !busy) {
+      void handleSyncActiveStudy().then(() => { if (a.tab === "intake" || a.tab === "bauplan" || a.tab === "analyses") setTab(a.tab); });
+      return;
+    }
+    if (a.tab === "intake" || ((a.tab === "bauplan" || a.tab === "analyses") && session)) setTab(a.tab);
+  });
 
   const prof = session?.profile;
   const loc: LocaleCode = props.locale || "en";

@@ -7,6 +7,7 @@ import { EcologyRasterMapPanel } from "../components/EcologyRasterMapPanel";
 import { tr } from "../i18n/translations";
 import type { EcologyCatalogResponse, EcologySessionResponse, LocaleCode, WorkspaceId } from "../types/plantmatics";
 import { openNativePathDialog, streamBrowserFilesToPaths } from "../utils/nativeFiles";
+import { useTutorialUiAction } from "../utils/tutorialEvents";
 
 interface EcologyStudioWorkspaceProps {
   locale?: LocaleCode;
@@ -205,6 +206,14 @@ export function EcologyStudioWorkspace(props: EcologyStudioWorkspaceProps) {
       setBusy(false);
     }
   }
+
+  useTutorialUiAction("ecology_studio", (a) => {
+    if (a.ensure_sync && !session && !busy) {
+      void handleSyncActiveStudy().then(() => { if (a.tab === "layers" || a.tab === "hygiene" || a.tab === "analyses") setTab(a.tab); });
+      return;
+    }
+    if (a.tab === "layers" || ((a.tab === "hygiene" || a.tab === "analyses") && session)) setTab(a.tab);
+  });
 
   const prof = session?.profile;
   const loc: LocaleCode = props.locale || "en";

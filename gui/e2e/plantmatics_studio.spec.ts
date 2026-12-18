@@ -24,16 +24,20 @@ test.describe.serial("Plantmatics App-Store Studio E2E", () => {
         .toBeGreaterThan(400);
     }
 
-    // Launch each Sandbox Mini-Run and verify isolated study badge, 7-step CoachMark, and Run Live Mini-Run gate at Step 3
+    // Launch each Sandbox Mini-Run and verify isolated study badge, 11-chapter interactive Pop-Up, and Run Live Mini-Run gate at Ch.7
     for (const tutId of ["packera_flatrock", "quercus_syngameon", "asplenium_polyploid"]) {
       await page.getByTestId("nav-welcome_hub").click();
       await page.getByTestId(`launch-tutorial-${tutId}`).click();
       await expect(page.getByTestId("study-mode-pill")).toContainText("Sandbox Mini-Run", { timeout: 10_000 });
       await expect(page.getByTestId("coach-mark-bar")).toBeVisible();
       await expect(page.getByTestId("coach-stepper-dots")).toBeVisible();
-      // Step 1 -> Step 2 -> Step 3 (Run Live Mini-Run gate locks Next until run completes)
-      await page.getByTestId("coach-next-btn").click();
-      await page.getByTestId("coach-next-btn").click();
+      await expect(page.getByTestId("tutorial-controls-list")).toBeVisible();
+      await expect(page.getByTestId("tutorial-cohort-note")).toBeVisible();
+      // Open 11-chapter Syllabus and jump to Ch.7 Run Live Mini-Run step (strictly locked until run completes)
+      await page.getByTestId("tutorial-syllabus-toggle").click();
+      await expect(page.getByTestId("tutorial-syllabus-popover")).toBeVisible();
+      await page.getByTestId("syllabus-chapter-pipeline").click();
+      await page.getByTestId("syllabus-step-pipe_execute_minirun").click();
       await expect(page.getByTestId("coach-next-btn")).toBeDisabled();
       await expect(page.getByTestId("coach-next-btn")).toContainText("Run Live Mini-Run First");
       await page.getByTestId("coach-close-btn").click();

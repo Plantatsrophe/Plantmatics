@@ -1,87 +1,193 @@
-import { useEffect, useState } from "react";
-import { CheckCircle2, ChevronLeft, ChevronRight, GraduationCap, X } from "lucide-react";
-import { tr } from "../i18n/translations";
-import type { CoachMarkStep, LocaleCode, TutorialCohort } from "../types/plantmatics";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTutorialUiOrchestrator, type TutorialLiveSignals } from "../hooks/useTutorialUiOrchestrator";
+import type { CoachMarkStep, LocaleCode, SettingsTabId, TutorialCohort } from "../types/plantmatics";
+import { findStepElement, measureElementRect, type MeasuredRect } from "../utils/tutorialEvents";
+import { TutorialPopoverCard } from "./TutorialPopoverCard";
+import { TutorialSpotlightSvg, type ScreenGroupPin } from "./TutorialSpotlightSvg";
 
-interface CoachMarkOverlayProps {
+const EMPTY_STEPS: CoachMarkStep[] = [];
+
+export interface CoachMarkOverlayProps {
   tutorial: TutorialCohort | null;
   stepIndex: number;
   completed: boolean;
   hasCompletedRun?: boolean;
+  liveSignals?: Partial<TutorialLiveSignals>;
   locale: LocaleCode;
   onPrev: () => void;
   onNext: () => void;
+  onJumpToStep?: (idx: number) => void;
+  onOpenSettingsTab?: (tab: SettingsTabId) => void;
+  onCloseModals?: () => void;
   onFinish: () => void;
   onDismiss: () => void;
 }
 
-const TARGET_FALLBACKS: Record<string, string[]> = {
-  harvester_sync: ["harvester-sync-study-btn", "voucher-harvester-workspace"],
-  ecology_studio: ["ecology-raster-map-panel", "ecology-studio-workspace"],
-  composer_flow: ["launch-dag-job-btn", "composer-flow", "composer-parallel-lane"],
-  voucher_filmstrip: ["voucher-filmstrip"],
-  caliper_tool: ["caliper-tool-btn"],
-  evidence_pills: ["evidence-pills"],
-  brushing_plot: ["brushing-plot"],
-  sidecar_audit: ["sidecar-audit-clean-btn", "open-training-wizard-tab-btn"],
-  export_monograph: ["export-monograph-btn", "hybrid-reading-sheet"],
-};
+function sameRect(a: MeasuredRect | null, b: MeasuredRect | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    Math.abs(a.top - b.top) < 1 &&
+    Math.abs(a.left - b.left) < 1 &&
+    Math.abs(a.width - b.width) < 1 &&
+    Math.abs(a.height - b.height) < 1
+  );
+}
+
+function samePins(a: ScreenGroupPin[], b: ScreenGroupPin[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const x = a[i];
+    const y = b[i];
+    if (
+      x.stepIndex !== y.stepIndex ||
+      x.isCurrent !== y.isCurrent ||
+      x.isVisited !== y.isVisited ||
+      x.locked !== y.locked ||
+      Math.abs(x.left - y.left) >= 1 ||
+      Math.abs(x.top - y.top) >= 1
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 export function CoachMarkOverlay(props: CoachMarkOverlayProps) {
-  const [spotRect, setSpotRect] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
-  const steps: CoachMarkStep[] = props.tutorial?.coach_marks || [];
+  if (!props.tutorial) return null;
+  return <CoachMarkOverlayActive {...props} tutorial={props.tutorial} />;
+}
+
+function CoachMarkOverlayActive(props: CoachMarkOverlayProps & { tutorial: TutorialCohort }) {
+  const [spotRect, setSpotRect] = useState<MeasuredRect | null>(null);
+  const [pins, setPins] = useState<ScreenGroupPin[]>([]);
+  const [minimized, setMinimized] = useState(false);
+
+  const steps: CoachMarkStep[] = props.tutorial.coach_marks || EMPTY_STEPS;
   const cur = steps[Math.min(props.stepIndex, Math.max(0, steps.length - 1))];
   const isLast = props.stepIndex >= steps.length - 1;
-  const runGateLocked = Boolean(cur?.requires_run_complete && !props.hasCompletedRun);
+
+  const harv = Boolean(props.liveSignals?.harvesterSession);
+  const morph = Boolean(props.liveSignals?.morphSession);
+  const eco = Boolean(props.liveSignals?.ecologySession);
+  const geno = Boolean(props.liveSignals?.genomicsSession);
+  const runDone = Boolean(props.hasCompletedRun || props.liveSignals?.hasCompletedRun);
+  const calDone = Boolean(props.liveSignals?.hasCalibratedVoucher);
+  const verDone = Boolean(props.liveSignals?.hasVerifiedVoucher);
+
+  const signals = useMemo<TutorialLiveSignals>(
+    () => ({
+      harvesterSession: harv,
+      morphSession: morph,
+      ecologySession: eco,
+      genomicsSession: geno,
+      hasCompletedRun: runDone,
+      hasCalibratedVoucher: calDone,
+      hasVerifiedVoucher: verDone,
+    }),
+    [harv, morph, eco, geno, runDone, calDone, verDone],
+  );
+
+  const orch = useTutorialUiOrchestrator({
+    tutorial: props.tutorial,
+    stepIndex: props.stepIndex,
+    completed: props.completed,
+    liveSignals: signals,
+    onOpenSettingsTab: props.onOpenSettingsTab,
+    onCloseModals: props.onCloseModals,
+  });
 
   useEffect(() => {
-    if (!props.tutorial || props.completed || !cur) {
-      setSpotRect(null);
-      return;
-    }
-    const candidates = [cur.target, ...(TARGET_FALLBACKS[cur.target] || [])];
-    const findTarget = (): HTMLElement | null => {
-      for (const tid of candidates) {
-        const el = document.querySelector<HTMLElement>(`[data-testid="${tid}"]`);
-        if (el) return el;
+    setMinimized(false);
+  }, [props.tutorial.tutorial_id, props.stepIndex]);
+
+  const recomputeGeometry = useCallback(
+    (scrollIntoView: boolean) => {
+      if (props.completed || !cur) {
+        setSpotRect((prev) => (prev === null ? prev : null));
+        setPins((prev) => (prev.length === 0 ? prev : []));
+        return;
       }
-      return null;
-    };
-    const measure = () => {
-      const el = findTarget();
-      if (el) {
+      const el = findStepElement(cur);
+      if (el && scrollIntoView) {
         const r = el.getBoundingClientRect();
-        if (r.width > 12 && r.height > 12) {
-          setSpotRect({ top: r.top - 4, left: r.left - 4, width: r.width + 8, height: r.height + 8 });
-          return;
-        }
-      }
-      setSpotRect(null);
-    };
-    const scrollAndMeasure = () => {
-      const el = findTarget();
-      if (el) {
-        const r = el.getBoundingClientRect();
-        if (r.top < 0 || r.bottom > window.innerHeight || r.left < 0 || r.right > window.innerWidth) {
+        if (r.top < 16 || r.bottom > window.innerHeight - 16 || r.left < 8 || r.right > window.innerWidth - 8) {
           el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
         }
       }
-      measure();
-    };
-    const tid = window.setTimeout(scrollAndMeasure, 80);
-    const tid2 = window.setTimeout(measure, 360);
-    window.addEventListener("resize", measure);
-    window.addEventListener("scroll", measure, { capture: true, passive: true });
-    return () => {
-      window.clearTimeout(tid);
-      window.clearTimeout(tid2);
-      window.removeEventListener("resize", measure);
-      window.removeEventListener("scroll", measure, true);
-    };
-  }, [props.tutorial, props.stepIndex, props.completed, cur]);
+      const nextSpot = measureElementRect(el, 5);
+      setSpotRect((prev) => (sameRect(prev, nextSpot) ? prev : nextSpot));
+
+      const groupKey = cur.screen_group;
+      if (!groupKey) {
+        setPins((prev) => (prev.length === 0 ? prev : []));
+        return;
+      }
+      const placed: ScreenGroupPin[] = [];
+      steps.forEach((st, idx) => {
+        if (st.screen_group !== groupKey || st.workspace !== cur.workspace) return;
+        const targetEl = findStepElement(st);
+        const rect = measureElementRect(targetEl, 2);
+        if (!rect) return;
+        let pinLeft = Math.max(8, Math.min(window.innerWidth - 32, rect.left - 10));
+        let pinTop = Math.max(8, Math.min(window.innerHeight - 32, rect.top - 10));
+        for (const prev of placed) {
+          if (Math.abs(prev.left - pinLeft) < 26 && Math.abs(prev.top - pinTop) < 26) {
+            pinLeft = Math.min(window.innerWidth - 32, prev.left + 28);
+          }
+        }
+        placed.push({
+          stepIndex: idx,
+          step: st,
+          pinNum: st.pin_num || idx + 1,
+          left: pinLeft,
+          top: pinTop,
+          isCurrent: idx === props.stepIndex,
+          isVisited: orch.visitedIndices.includes(idx),
+          locked: !orch.canJumpToIndex(idx),
+        });
+      });
+      setPins((prev) => (samePins(prev, placed) ? prev : placed));
+    },
+    [props.completed, cur, steps, props.stepIndex, orch.visitedIndices, orch.canJumpToIndex],
+  );
 
   useEffect(() => {
-    if (!props.tutorial || props.completed) return;
+    if (props.completed || !cur) {
+      setSpotRect((prev) => (prev === null ? prev : null));
+      setPins((prev) => (prev.length === 0 ? prev : []));
+      return;
+    }
+    let rafId = 0;
+    const onRefresh = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        recomputeGeometry(false);
+      });
+    };
+    const t1 = window.setTimeout(() => recomputeGeometry(true), 90);
+    const t2 = window.setTimeout(() => recomputeGeometry(false), 340);
+    const t3 = window.setTimeout(() => recomputeGeometry(false), 720);
+    window.addEventListener("resize", onRefresh);
+    window.addEventListener("scroll", onRefresh, { capture: true, passive: true });
+    const obs = new MutationObserver(onRefresh);
+    obs.observe(document.body, { childList: true, subtree: true, attributes: false });
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+      window.removeEventListener("resize", onRefresh);
+      window.removeEventListener("scroll", onRefresh, true);
+      obs.disconnect();
+    };
+  }, [props.completed, cur, recomputeGeometry]);
+
+  useEffect(() => {
+    if (props.completed) return;
+    const handsOnBlocksKey =
+      Boolean(cur?.hands_on) && !orch.curHandsOnDone && !orch.curHandsOnSkipped && !props.tutorial.is_screen_tour;
     function onKey(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
@@ -90,11 +196,11 @@ export function CoachMarkOverlay(props: CoachMarkOverlayProps) {
         props.onDismiss();
         return;
       }
-      const inCoach = Boolean(target?.closest?.(".coach-bar"));
+      const inPopover = Boolean(target?.closest?.(".tutorial-popover-card, .tutorial-syllabus-popover"));
       const onNeutralBody = !target || target === document.body;
-      const allowArrows = e.altKey || inCoach || onNeutralBody;
-      if (!allowArrows) return;
+      if (!e.altKey && !inPopover && !onNeutralBody) return;
       if (e.key === "ArrowRight") {
+        if (orch.runGateLocked || handsOnBlocksKey) return;
         e.preventDefault();
         if (isLast) props.onFinish();
         else props.onNext();
@@ -105,104 +211,59 @@ export function CoachMarkOverlay(props: CoachMarkOverlayProps) {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [props.tutorial, props.completed, props.stepIndex, isLast, props.onNext, props.onPrev, props.onFinish, props.onDismiss]);
+  }, [
+    props.tutorial,
+    props.completed,
+    props.stepIndex,
+    isLast,
+    cur,
+    orch.runGateLocked,
+    orch.curHandsOnDone,
+    orch.curHandsOnSkipped,
+    props.onNext,
+    props.onPrev,
+    props.onFinish,
+    props.onDismiss,
+  ]);
 
-  if (!props.tutorial) return null;
+  const handleJump = (idx: number) => {
+    if (props.onJumpToStep) props.onJumpToStep(idx);
+    else if (idx > props.stepIndex) props.onNext();
+    else if (idx < props.stepIndex) props.onPrev();
+  };
 
   return (
     <>
-      {spotRect && !props.completed && (
-        <div
-          className="tutorial-spotlight-ring"
-          data-testid="tutorial-spotlight-ring"
-          style={{ top: spotRect.top, left: spotRect.left, width: spotRect.width, height: spotRect.height }}
-        />
+      {!props.completed && (
+        <TutorialSpotlightSvg spotRect={spotRect} pins={pins} minimized={minimized} onJumpToStep={handleJump} />
       )}
-      <section
-        className="coach-bar"
-        aria-label="Interactive Sandbox Tutorial Guide"
-        data-testid="coach-mark-bar"
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          {props.completed ? (
-            <CheckCircle2 size={20} color="var(--stream-pass)" aria-hidden="true" />
-          ) : (
-            <GraduationCap size={20} color="var(--stream-info)" aria-hidden="true" />
-          )}
-          <div>
-            <div className="stepper-dots" data-testid="coach-stepper-dots" aria-label={`Step ${props.stepIndex + 1} of ${steps.length}`}>
-              {steps.map((s, i) => (
-                <span
-                  key={s.step}
-                  className={`stepper-dot ${props.completed || i < props.stepIndex ? "done" : i === props.stepIndex ? "current" : ""}`}
-                />
-              ))}
-            </div>
-            <div style={{ fontWeight: 650, fontSize: 13.5 }}>
-              {props.completed ? (
-                <span data-testid="tutorial-completed-banner">
-                  {tr(props.locale, "tutorialComplete")}: {props.tutorial.title}
-                </span>
-              ) : (
-                <span data-testid="coach-step-title">
-                  {props.stepIndex + 1}. {cur?.title}
-                </span>
-              )}
-            </div>
-            {!props.completed && cur && (
-              <div className="muted" style={{ fontSize: 12 }}>
-                {cur.body}
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-          {!props.completed && (
-            <>
-              <button
-                type="button"
-                className="btn btn-ghost"
-                data-testid="coach-prev-btn"
-                disabled={props.stepIndex <= 0}
-                onClick={props.onPrev}
-              >
-                <ChevronLeft size={14} /> Back
-              </button>
-              {isLast ? (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  data-testid="coach-finish-btn"
-                  onClick={props.onFinish}
-                >
-                  Finish Tour
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  data-testid="coach-next-btn"
-                  disabled={runGateLocked}
-                  title={runGateLocked ? "Complete the Live Mini-Run in Analysis Composer first" : undefined}
-                  onClick={props.onNext}
-                >
-                  {runGateLocked ? "Run Live Mini-Run First" : <>Next Step <ChevronRight size={14} /></>}
-                </button>
-              )}
-            </>
-          )}
-          <button
-            type="button"
-            className="icon-btn"
-            data-testid="coach-close-btn"
-            aria-label="Dismiss tutorial guide"
-            onClick={props.onDismiss}
-          >
-            <X size={14} />
-          </button>
-        </div>
-      </section>
+      <TutorialPopoverCard
+        tutorial={props.tutorial}
+        stepIndex={props.stepIndex}
+        completed={props.completed}
+        locale={props.locale}
+        spotRect={spotRect}
+        minimized={minimized}
+        visitedIndices={orch.visitedIndices}
+        curHandsOnDone={orch.curHandsOnDone}
+        curHandsOnSkipped={orch.curHandsOnSkipped}
+        isRunGateStep={orch.isRunGateStep}
+        runGateLocked={orch.runGateLocked}
+        canJumpToIndex={orch.canJumpToIndex}
+        onToggleMinimize={() => setMinimized((m) => !m)}
+        onPrev={props.onPrev}
+        onNext={props.onNext}
+        onSkipHandsOnAndNext={() => {
+          orch.skipCurrentHandsOn();
+          props.onNext();
+        }}
+        onJumpToStep={handleJump}
+        onFinish={props.onFinish}
+        onDismiss={() => {
+          props.onCloseModals?.();
+          props.onDismiss();
+        }}
+      />
     </>
   );
 }
