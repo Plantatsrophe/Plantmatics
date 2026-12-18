@@ -4,6 +4,17 @@ All notable changes to **Plantmatics** follow [Keep a Changelog](https://keepach
 
 ---
 
+## [1.4.0] (2026-12-18)
+
+**Plantmatics 1.4.0 (Pre-release)** adds 100% offline password-protected researcher profiles with strict per-user workspace isolation for shared workstations, plus ready-to-run full project state saving (`project_state.json`) and portable, SHA-256 verified `.pmproj` project image files so researchers can switch between projects or move studies across machines with zero manual reconfiguration.
+
+### Added
+
+* **Offline Password-Protected Researcher Profiles & Shared-Workstation Isolation (`plantmatics/core/security/user_profiles.py`, `plantmatics/gui_backend/user_workspace_context.py`, `plantmatics/gui_backend/routes_auth.py`, `gui/src/components/ResearcherAuthGate.tsx`, `gui/src/components/UserProfileMenuPopover.tsx`, `gui/src/hooks/useUserAuth.ts`):** Added local peer-equal researcher accounts hashed offline with `scrypt` (no external auth server and no admin role), fail-closed `401 PM-AUTH-402` API and WebSocket session enforcement once profiles exist, per-user isolated `users/<user_id>/{studies,vault,inbox,profile.json}` workspaces and job lists while keeping heavy ONNX models and environmental data packs shared read-only across the workstation, first-user legacy `studies/` auto-migration, an opt-in "Stay signed in" toggle for personal laptops, 1-click **Lock / Switch Researcher** in the top bar, and self-service password change and local profile deletion in Settings -> Curator.
+* **Ready-to-Run Project State (`project_state.json`) & Portable `.pmproj` Project Images (`plantmatics/gui_backend/project_state_service.py`, `plantmatics/core/runtime/pmproj_packager.py`, `plantmatics/gui_backend/routes_pmproj.py`, `gui/src/hooks/useProjectImageState.ts`):** Added debounced auto-save plus explicit `Ctrl+S` / Save button persistence of every project's Pipeline stage toggles, custom alpha/overrides, bench traits CSV, compiled Harvester/Morphometrics/Ecology/Genomics Lab sessions (`plans/*_plan.json`), study-staged `inputs/<modality>/` files, taxon color overrides, synced figure captions, and active workspace so reopening any study is immediately ready to run. Added **Save Project File (.pmproj)** and **Open Project File (.pmproj)** bundling transactionally consistent `sqlite3.Connection.backup()` database snapshots, study-relative paths, and SHA-256 verified manifests (strictly excluding private API key vaults, passwords, and caches) alongside separate IUCN-redacted `.plantmatics` RO-Crate archives.
+
+---
+
 ## [1.3.1] (2026-12-17)
 
 **Plantmatics 1.3.1 (Pre-release)** fixes cold-boot Tutorial and Workflows hydration on desktop launch, restores Settings category names in compact and collapsed-sidebar layouts, simplifies UI feature naming across workspaces and modals, and introduces smart shell-version update checks (`min_shell_version`) so app-only updates stay fast and single-step.

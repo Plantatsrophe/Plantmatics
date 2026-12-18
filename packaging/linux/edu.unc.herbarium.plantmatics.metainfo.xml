@@ -29,6 +29,11 @@
   </categories>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.4.0" date="2026-12-18">
+      <description>
+        <p>Offline researcher profiles and portable .pmproj project images: add local scrypt password-protected researcher profiles with isolated per-user studies, API key vaults, and pipeline jobs for shared lab workstations alongside 1-click Lock / Switch Researcher and first-user legacy study migration; add full ready-to-run project state auto-save and Save/Open .pmproj project image files bundling SQLite snapshots, staged modality inputs, lab plans, and workflow settings with SHA-256 verification so projects reopen ready to run with zero manual adjustments.</p>
+      </description>
+    </release>
     <release version="1.3.1" date="2026-12-17">
       <description>
         <p>Desktop UX and smart-updater hotfix release: fix cold-boot race that left Home Tutorial and Workflows cards empty on desktop launch, restore Settings category names when the window is compact or the sidebar is collapsed, simplify feature naming across all workspaces, modals, and tabs, and add smart min_shell_version checks so app-only updates stay fast and single-step while shell/runtime updates install in one click.</p>
