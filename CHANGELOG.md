@@ -4,6 +4,22 @@ All notable changes to **Plantmatics** follow [Keep a Changelog](https://keepach
 
 ---
 
+## [1.3.1] (2026-12-17)
+
+**Plantmatics 1.3.1 (Pre-release)** fixes cold-boot Tutorial and Workflows hydration on desktop launch, restores Settings category names in compact and collapsed-sidebar layouts, simplifies UI feature naming across workspaces and modals, and introduces smart shell-version update checks (`min_shell_version`) so app-only updates stay fast and single-step.
+
+### Fixed
+
+* **Cold-Boot Tutorial & Workflows Hydration (`gui/src/App.tsx`, `gui/src/workspaces/WelcomeHub.tsx`, `plantmatics/gui_backend/sandbox_tutorials.py`):** Fixed a startup race where flipping `backendHealthy` to `true` canceled the retry effect before `listTutorials()` and `listRecipes()` resolved, leaving the Tutorial and Workflows cards empty after cold desktop launches. Hydration now tracks component mount cleanly via `mountedRef`, loads lists with `Promise.allSettled` before marking the backend ready, and adds bundled manifest fallbacks.
+* **Settings Category Labels in Compact / Collapsed Sidebar Mode (`gui/src/styles/responsive.css`, `gui/src/styles/overlays.css`):** Scoped compact-viewport and collapsed-sidebar `.sidebar-item` rules strictly to `.app-sidebar` so Settings modal category labels always remain visible alongside their icons.
+
+### Changed
+
+* **Smart Shell-Version Update Flow (`plantmatics/core/config/version.py`, `plantmatics/gui_backend/native_shell_updater.py`, `plantmatics/gui_backend/update_manager.py`, `plantmatics/packaging_tools/release_publisher.py`, `gui/src/components/SettingsUpdatesTab.tsx`, `gui/src/components/NativeShellUpdateCard.tsx`):** Added `MIN_SHELL_VERSION` and `min_shell_version` feed metadata so app-only releases use the fast passwordless app update without triggering a separate Desktop Shell update prompt, while releases that bump `min_shell_version` route the single primary update button directly to the one-click `.deb`/`.rpm` shell+app installer.
+* **Simplified UI Feature Naming (`gui/src/i18n/`, `gui/src/utils/commands.ts`, workspaces & modals):** Simplified verbose headings and navigation labels across the app (including **Tutorial**, **Workflows**, **Home**, **Harvester**, **Pipeline**, **Morphometrics**, **Ecology**, **Genomics**, **Publication**, **Custom Models**, **Models**, **Downloads**, **Help**, and concise Settings tabs).
+
+---
+
 ## [1.3.0] (2026-12-17)
 
 **Plantmatics 1.3.0 (Pre-release)** replaces every spoofed polygon, synthetic demo generator, classical Otsu fallback, Gaussian SDM blob, and placeholder plate across all Sandbox Tutorial Mode steps and connected workspaces with authentic, zero-prebaked live mini-runs over real museum herbarium scans, real environmental GeoTIFF rasters, and real public molecular and cytology datasets.

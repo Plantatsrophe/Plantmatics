@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import List, Tuple, Union
 
-PLANTMATICS_VERSION = "1.3.0"
+PLANTMATICS_VERSION = "1.3.1"
 # Minimum desktop shell / embedded runtime version required by this app release.
 # Bump only when gui/src-tauri/ or embedded Python/R runtime dependencies change.
 MIN_SHELL_VERSION = "1.2.2"
