@@ -29,7 +29,7 @@
 /* Option B: Numbered 1..N Anatomy Callout Pins */
 .tutorial-pin-badge {
   position: fixed;
-  z-index: 72;
+  z-index: 75;
   width: 24px;
   height: 24px;
   border-radius: 999px;

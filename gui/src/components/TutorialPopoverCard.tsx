@@ -77,14 +77,24 @@ function computeAnchoredPosition(
 
   const spotMidY = spot.top + spot.height / 2;
   const spotMidX = spot.left + spot.width / 2;
+  const isTopBarTarget = spot.top < 58 && spot.height < 64;
+  const sideMinTop = spot.top >= 56 ? 68 : margin;
+
+  // For top-bar controls, always prefer dropping directly below the top bar so neighboring
+  // top-bar buttons and Option B anatomy callout pins stay 100% unobstructed.
+  if (isTopBarTarget && spaceBottom >= cardH + gap) {
+    const left = clamp(spotMidX - cardW / 2, margin, vw - cardW - margin);
+    const top = spot.top + spot.height + gap;
+    return { top, left, side: "bottom", caretOffset: clamp(spotMidX - left, 28, cardW - 28) };
+  }
 
   if (spaceRight >= cardW + gap) {
-    const top = clamp(spotMidY - cardH / 2, margin, vh - cardH - margin);
+    const top = clamp(spotMidY - cardH / 2, sideMinTop, vh - cardH - margin);
     const left = spot.left + spot.width + gap;
     return { top, left, side: "right", caretOffset: clamp(spotMidY - top, 28, cardH - 28) };
   }
   if (spaceLeft >= cardW + gap) {
-    const top = clamp(spotMidY - cardH / 2, margin, vh - cardH - margin);
+    const top = clamp(spotMidY - cardH / 2, sideMinTop, vh - cardH - margin);
     const left = spot.left - cardW - gap;
     return { top, left, side: "left", caretOffset: clamp(spotMidY - top, 28, cardH - 28) };
   }
