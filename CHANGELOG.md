@@ -4,6 +4,17 @@ All notable changes to **Plantmatics** follow [Keep a Changelog](https://keepach
 
 ---
 
+## [1.4.1] (2026-12-18)
+
+**Plantmatics 1.4.1 (Pre-release)** replaces the compact 7-step top-banner tutorial with a thorough, hands-on **11-Chapter, 54-Component Interactive Tutorial & On-Demand Screen Tour Engine** featuring dimmed SVG spotlight cutouts, clickable `1..N` anatomy callout pins, collision-aware floating pop-up boxes with directional carets, automatic sub-tab/popover/Settings modal orchestration, live hands-on checkpoints, and on-demand **Tour Screen** guides inside any Live Study.
+
+### Added
+
+* **11-Chapter / 54-Component Interactive Tutorial Curriculum (`plantmatics/gui_backend/tutorial_curriculum_early.py`, `plantmatics/gui_backend/tutorial_curriculum_late.py`, `plantmatics/gui_backend/tutorial_curriculum_cohorts.py`, `plantmatics/gui_backend/sandbox_tutorials.py`, `GET /api/v2/tutorials/screen-tours`):** Documented every workspace, sub-tab, toolbar control, popover, and scientific guardrail across all three real-data Sandbox cohorts (*Packera* granite flatrock, *Quercus* woody syngameon, *Asplenium* allopolyploid fern complex) with structured 4-part cards (`What This Component Is`, `Every Control Explained`, `Why It Matters Scientifically`, `In This Cohort`) plus standalone per-workspace screen tours covering all 10 workspaces.
+* **Option A+B Spotlight Cutout, Multi-Pin Anatomy Callouts, Floating Pop-Up Box & Hands-On Checkpoints (`gui/src/components/TutorialSpotlightSvg.tsx`, `gui/src/components/TutorialPopoverCard.tsx`, `gui/src/components/TutorialSyllabusPopover.tsx`, `gui/src/hooks/useTutorialUiOrchestrator.ts`, `gui/src/components/CoachMarkOverlay.tsx`, `gui/src/styles/tutorial.css`):** Replaced the flat top banner with an interactive SVG spotlight cutout (`pointer-events: none` inside the hole), clickable numbered `1..N` component pins across each screen group, a collision-aware floating pop-up box with directional arrow, minimize/expand pill, expandable 11-chapter progress syllabus, automatic hidden sub-tab/Stage Gear popover/Settings dialog switching, live hands-on target/state completion detection (with 1-click skip on non-pipeline steps and strict Live Mini-Run gating on Chapter 7), and an on-demand **Tour Screen** button in the Top Bar and `Ctrl+K` Command Palette that works inside any Live Study without resetting or leaving the active study.
+
+---
+
 ## [1.4.0] (2026-12-18)
 
 **Plantmatics 1.4.0 (Pre-release)** adds 100% offline password-protected researcher profiles with strict per-user workspace isolation for shared workstations, plus ready-to-run full project state saving (`project_state.json`) and portable, SHA-256 verified `.pmproj` project image files so researchers can switch between projects or move studies across machines with zero manual reconfiguration.
