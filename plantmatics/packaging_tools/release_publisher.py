@@ -17,7 +17,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from plantmatics.core.config.version import PLANTMATICS_VERSION, parse_semver
+from plantmatics.core.config.version import MIN_SHELL_VERSION, PLANTMATICS_VERSION, parse_semver
 
 TAURI_PLATFORM_ALIASES: Dict[str, List[str]] = {
     "windows-x86_64": ["windows-x86_64"],
@@ -44,7 +44,12 @@ def _to_conda_version(semver: str) -> str:
     )
 
 
-def bump_all_version_manifests(new_version: str, *, project_root: Path = PROJECT_ROOT) -> List[str]:
+def bump_all_version_manifests(
+    new_version: str,
+    *,
+    project_root: Path = PROJECT_ROOT,
+    bump_shell: bool = False,
+) -> List[str]:
     """Atomically synchronize a new SemVer release string across every Plantmatics package manifest."""
     parse_semver(new_version)
     root = Path(project_root)
@@ -65,6 +70,12 @@ def bump_all_version_manifests(new_version: str, *, project_root: Path = PROJECT
         r'^PLANTMATICS_VERSION\s*=\s*"[^"]+"',
         f'PLANTMATICS_VERSION = "{new_version}"',
     )
+    if bump_shell:
+        _sub_file(
+            "plantmatics/core/config/version.py",
+            r'^MIN_SHELL_VERSION\s*=\s*"[^"]+"',
+            f'MIN_SHELL_VERSION = "{new_version}"',
+        )
     _sub_file(
         "gui/package.json",
         r'^(\s*"version":\s*)"[^"]+"',
@@ -137,12 +148,15 @@ def build_unified_updater_feed(
     version: str,
     notes: str,
     channel: str = "stable",
+    min_shell_version: Optional[str] = None,
     output_path: Optional[Path] = None,
     sig_dir: Optional[Path] = None,
     tauri_output_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Merge per-platform manifests into `latest.json` (tarball + SHA-256) and optional `tauri-latest.json` (Ed25519)."""
     parse_semver(version)
+    eff_min_shell = str(min_shell_version or MIN_SHELL_VERSION).strip()
+    parse_semver(eff_min_shell)
     eff_channel = str(channel or "stable").strip().lower()
     if eff_channel not in {"stable", "beta"}:
         raise ValueError("Update channel must be 'stable' or 'beta'.")
@@ -169,7 +183,8 @@ def build_unified_updater_feed(
     eff_notes = notes.strip() or f"Plantmatics {version} release."
     feed: Dict[str, Any] = {
         "version": version, "channel": eff_channel, "notes": eff_notes,
-        "pub_date": pub_date, "min_schema_version": 20270101, "platforms": merged_platforms,
+        "pub_date": pub_date, "min_schema_version": 20270101,
+        "min_shell_version": eff_min_shell, "platforms": merged_platforms,
     }
     if output_path is not None:
         _atomic_write_text(Path(output_path), json.dumps(feed, indent=2) + "\n")
@@ -204,10 +219,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
     p_bump = sub.add_parser("bump", help="Synchronize a new SemVer string across all manifests")
     p_bump.add_argument("--version", required=True)
+    p_bump.add_argument("--bump-shell", action="store_true", help="Also bump MIN_SHELL_VERSION when desktop shell/runtime changed")
 
     p_merge = sub.add_parser("merge-feed", help="Merge per-platform latest-*.json files into unified latest.json")
     p_merge.add_argument("--version", required=True)
     p_merge.add_argument("--channel", choices=["stable", "beta"], default="stable")
+    p_merge.add_argument("--min-shell-version", default=None)
     p_merge.add_argument("--notes", default="")
     p_merge.add_argument("--input-dir", type=Path, required=True)
     p_merge.add_argument("--sig-dir", type=Path, default=None)
@@ -226,13 +243,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_arg_parser().parse_args(argv)
     if args.command == "bump":
-        changed = bump_all_version_manifests(args.version)
+        changed = bump_all_version_manifests(args.version, bump_shell=bool(args.bump_shell))
         print(json.dumps({"version": args.version, "updated_files": changed}, indent=2))
         return 0
     if args.command == "merge-feed":
         files = sorted(Path(args.input_dir).rglob("latest-*.json"))
         feed = build_unified_updater_feed(
             files, version=args.version, notes=args.notes, channel=args.channel,
+            min_shell_version=args.min_shell_version,
             output_path=args.output, sig_dir=args.sig_dir, tauri_output_path=args.tauri_output,
         )
         print(json.dumps(feed, indent=2))

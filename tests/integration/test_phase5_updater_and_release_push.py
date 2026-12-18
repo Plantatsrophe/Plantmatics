@@ -16,7 +16,7 @@ import unittest
 
 from fastapi.testclient import TestClient
 
-from plantmatics.core.config.version import PLANTMATICS_VERSION, compare_semver, is_newer_version
+from plantmatics.core.config.version import MIN_SHELL_VERSION, PLANTMATICS_VERSION, compare_semver, is_newer_version
 from plantmatics.gui_backend.app import create_plantmatics_app
 from plantmatics.gui_backend.update_manager import AppUpdateManager
 from plantmatics.packaging_tools.release_publisher import (
@@ -85,14 +85,16 @@ class TestPhase5UpdaterAndReleasePush(unittest.TestCase):
 
             changed = bump_all_version_manifests("9.9.0", project_root=root)
             self.assertEqual(set(changed), set(rel_files))
-            self.assertIn('PLANTMATICS_VERSION = "9.9.0"', (root / "plantmatics/core/config/version.py").read_text(encoding="utf-8"))
+            ver_txt = (root / "plantmatics/core/config/version.py").read_text(encoding="utf-8")
+            self.assertIn('PLANTMATICS_VERSION = "9.9.0"', ver_txt)
+            self.assertIn(f'MIN_SHELL_VERSION = "{MIN_SHELL_VERSION}"', ver_txt)
             self.assertEqual(json.loads((root / "gui/package.json").read_text(encoding="utf-8"))["version"], "9.9.0")
             self.assertIn('version: "9.9.0"', (root / "packaging/rattler/recipe.yaml").read_text(encoding="utf-8"))
             self.assertIn("PackageVersion: 9.9.0", (root / "packaging/winget/UNC.Plantmatics.yaml").read_text(encoding="utf-8"))
-
+            bump_all_version_manifests("9.9.5", project_root=root, bump_shell=True)
+            self.assertIn('MIN_SHELL_VERSION = "9.9.5"', (root / "plantmatics/core/config/version.py").read_text(encoding="utf-8"))
             dry = prepare_release_tag(new_version="9.9.0", notes="Test release", channel="stable", push=True, dry_run=True)
-            self.assertTrue(dry["dry_run"])
-            self.assertEqual(dry["tag_name"], "v9.9.0")
+            self.assertTrue(dry["dry_run"] and dry["tag_name"] == "v9.9.0")
 
     def test_unified_updater_feed_merge_across_os_aliases(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -114,6 +116,7 @@ class TestPhase5UpdaterAndReleasePush(unittest.TestCase):
             )
             self.assertTrue(out.is_file())
             self.assertEqual(feed["version"], "1.1.0")
+            self.assertEqual(feed["min_shell_version"], MIN_SHELL_VERSION)
             self.assertIn("darwin-aarch64", feed["platforms"])
             self.assertIn("macos-arm64", feed["platforms"])
             self.assertIn("windows-x86_64", feed["platforms"])
@@ -158,6 +161,7 @@ class TestPhase5UpdaterAndReleasePush(unittest.TestCase):
 
                 st0 = client.get("/api/v2/updates/status").json()
                 self.assertEqual(st0["current_version"], PLANTMATICS_VERSION)
+                self.assertEqual(st0["min_shell_version"], MIN_SHELL_VERSION)
                 self.assertEqual(st0["channel"], "stable")
                 self.assertTrue(st0["auto_check"])
                 self.assertIn("native_release_url", st0)

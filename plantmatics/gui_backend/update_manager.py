@@ -11,7 +11,7 @@ from typing import Any, Dict, Optional
 import urllib.error
 import urllib.request
 
-from plantmatics.core.config.version import PLANTMATICS_VERSION, is_newer_version
+from plantmatics.core.config.version import MIN_SHELL_VERSION, PLANTMATICS_VERSION, is_newer_version, parse_semver
 from plantmatics.gui_backend.native_shell_updater import NativeShellUpdater
 from plantmatics.packaging_tools.bundle_packager import detect_host_platform
 from plantmatics.packaging_tools.resumable_downloader import (
@@ -84,10 +84,11 @@ class AppUpdateManager:
         self._lock = threading.RLock()
         self._prefs: Dict[str, Any] = self._load_prefs()
         self._state: Dict[str, Any] = {
-            "state": "idle", "latest_version": self.current_version, "update_available": False,
-            "release_notes": "", "pub_date": "", "download_url": "", "expected_sha256": "",
-            "download_pct": 0.0, "downloaded_mb": 0.0, "total_mb": 0.0, "speed_mbps": 0.0,
-            "sha256_verified": False, "staged_installer_path": "", "pending_restart": False, "error_message": "",
+            "state": "idle", "latest_version": self.current_version, "min_shell_version": MIN_SHELL_VERSION,
+            "update_available": False, "release_notes": "", "pub_date": "", "download_url": "",
+            "expected_sha256": "", "download_pct": 0.0, "downloaded_mb": 0.0, "total_mb": 0.0,
+            "speed_mbps": 0.0, "sha256_verified": False, "staged_installer_path": "",
+            "pending_restart": False, "error_message": "",
         }
 
     def _load_prefs(self) -> Dict[str, Any]:
@@ -129,12 +130,15 @@ class AppUpdateManager:
         with self._lock:
             target_ver = str(self._state.get("latest_version") or self.current_version).strip() or self.current_version
             release_tag_ver = target_ver if is_newer_version(target_ver, self.current_version) else self.current_version
-            shell_info = self.native_shell.get_status(self.current_version, release_tag_ver)
+            req_shell = str(self._state.get("min_shell_version") or MIN_SHELL_VERSION).strip() or MIN_SHELL_VERSION
+            shell_info = self.native_shell.get_status(self.current_version, release_tag_ver, min_shell_version=req_shell)
             return {
                 "current_version": self.current_version,
                 "shell_version": shell_info["shell_version"],
+                "min_shell_version": shell_info["min_shell_version"],
                 "package_format": shell_info["package_format"],
                 "shell_outdated": shell_info["shell_outdated"],
+                "shell_update_required": shell_info["shell_outdated"],
                 "native_shell_supported": shell_info["supported"],
                 "native_shell_update": shell_info["native_shell_update"],
                 "native_release_url": f"https://github.com/Plantatsrophe/Plantmatics/releases/tag/v{release_tag_ver}",
@@ -224,6 +228,15 @@ class AppUpdateManager:
             return self.get_status()
 
         candidate_ver = str(feed.get("version") or self.current_version).strip()
+        raw_min_shell = str(feed.get("min_shell_version") or "").strip()
+        req_shell = MIN_SHELL_VERSION
+        if raw_min_shell:
+            try:
+                parse_semver(raw_min_shell)
+                if is_newer_version(raw_min_shell, req_shell):
+                    req_shell = raw_min_shell
+            except ValueError:
+                pass
         host_plat = detect_host_platform()
         platforms = feed.get("platforms") or {}
         plat_entry: Dict[str, Any] = {}
@@ -242,30 +255,23 @@ class AppUpdateManager:
             if newer and candidate_ver != str(self._prefs.get("skipped_version") or ""):
                 dl_url = str(plat_entry.get("fallback_tarball_url") or plat_entry.get("url") or "")
                 self._state.update({
-                    "state": "update_available",
-                    "latest_version": candidate_ver,
-                    "update_available": True,
+                    "state": "update_available", "latest_version": candidate_ver,
+                    "min_shell_version": req_shell, "update_available": True,
                     "release_notes": str(feed.get("notes") or f"Plantmatics {candidate_ver} update."),
-                    "pub_date": str(feed.get("pub_date") or ""),
-                    "download_url": dl_url,
+                    "pub_date": str(feed.get("pub_date") or ""), "download_url": dl_url,
                     "expected_sha256": str(plat_entry.get("sha256") or ""),
-                    "total_mb": float(plat_entry.get("size_mb") or 0.0),
-                    "download_pct": 0.0,
-                    "downloaded_mb": 0.0,
-                    "sha256_verified": False,
-                    "staged_installer_path": "",
-                    "pending_restart": False,
-                    "error_message": "",
+                    "total_mb": float(plat_entry.get("size_mb") or 0.0), "download_pct": 0.0,
+                    "downloaded_mb": 0.0, "sha256_verified": False, "staged_installer_path": "",
+                    "pending_restart": False, "error_message": "",
                 })
-                trigger_auto_dl = bool(self._prefs.get("auto_download") and dl_url)
+                shell_req = bool(self.native_shell.get_status(self.current_version, candidate_ver, min_shell_version=req_shell)["shell_outdated"])
+                trigger_auto_dl = bool(self._prefs.get("auto_download") and dl_url and not shell_req)
             else:
                 self._state.update({
-                    "state": "up_to_date",
-                    "latest_version": candidate_ver,
-                    "update_available": False,
+                    "state": "up_to_date", "latest_version": candidate_ver,
+                    "min_shell_version": req_shell, "update_available": False,
                     "release_notes": str(feed.get("notes") or "Plantmatics is up to date."),
-                    "pub_date": str(feed.get("pub_date") or ""),
-                    "error_message": "",
+                    "pub_date": str(feed.get("pub_date") or ""), "error_message": "",
                 })
 
         if trigger_auto_dl:

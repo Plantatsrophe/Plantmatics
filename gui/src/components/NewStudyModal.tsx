@@ -151,7 +151,7 @@ export function NewStudyModal(props: NewStudyModalProps) {
               <span key={i} className={`stepper-dot ${i < step ? "done" : i === step ? "current" : ""}`} />
             ))}
           </div>
-          <h2 style={{ margin: "4px 0 0", fontSize: 18, fontWeight: 700 }}>New Vascular Plant Study</h2>
+          <h2 style={{ margin: "4px 0 0", fontSize: 18, fontWeight: 700 }}>New Study</h2>
           <div className="muted" style={{ fontSize: 12 }}>
             Step {step + 1} of 3 • Configure taxonomic and geographic scope, specimen intake, and isolated study workspace
           </div>

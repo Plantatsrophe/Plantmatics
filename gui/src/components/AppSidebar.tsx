@@ -200,7 +200,7 @@ export function AppSidebar(props: AppSidebarProps) {
           type="button"
           className="sidebar-item"
           data-testid="sidebar-shortcuts-btn"
-          title="Help, Error Codes & Bug Report (?)"
+          title="Help (?)"
           onClick={props.onOpenShortcuts}
         >
           <Keyboard size={16} aria-hidden="true" />

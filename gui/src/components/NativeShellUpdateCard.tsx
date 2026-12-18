@@ -13,7 +13,9 @@ export function NativeShellUpdateCard({ status: st, onStatusChange, onToast }: N
   const nsu = st.native_shell_update;
   const activeStates = new Set(["downloading", "verifying", "installing", "relaunching"]);
   const isWorking = Boolean(nsu && activeStates.has(nsu.state));
-  const shouldShow = Boolean(st.shell_outdated || isWorking || (isTauriDesktop() && !st.shell_version));
+  const hasFeedback = Boolean(nsu && (nsu.state === "error" || nsu.state === "cancelled" || nsu.state === "installed"));
+  const handledByPrimaryUpdate = Boolean(st.update_available && st.native_shell_supported && !st.airgapped_mode && !isWorking && !hasFeedback);
+  const shouldShow = Boolean(!handledByPrimaryUpdate && (st.shell_outdated || isWorking || hasFeedback || (isTauriDesktop() && !st.shell_version)));
   if (!shouldShow) return null;
 
   const targetVer = nsu?.target_version || st.current_version;
@@ -51,12 +53,12 @@ export function NativeShellUpdateCard({ status: st, onStatusChange, onToast }: N
     >
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
         <div style={{ fontSize: 12, lineHeight: 1.48, flex: "1 1 260px" }}>
-          <strong>Desktop Shell Update Available (v{targetVer})</strong>{" "}
+          <strong>Desktop Shell Update (v{targetVer})</strong>{" "}
           <span className="muted">
             {st.shell_version
-              ? `Your installed desktop shell is v${st.shell_version} while the active app runtime is v${st.current_version}.`
-              : `Your installed desktop binary is older than v${st.current_version}.`}{" "}
-            Upgrading updates native Ubuntu/OS window maximize, drag-snap, and auto-restart support.
+              ? `Installed desktop shell is v${st.shell_version} (this release requires v${st.min_shell_version || st.current_version}+).`
+              : `Your installed desktop binary is older than v${st.min_shell_version || st.current_version}.`}{" "}
+            Upgrading updates native desktop shell and runtime support in one step.
           </span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>

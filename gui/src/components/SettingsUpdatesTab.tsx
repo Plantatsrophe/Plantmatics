@@ -121,9 +121,19 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
           return;
         }
       }
+      if (props.status?.shell_outdated && props.status?.native_shell_supported && !props.status?.airgapped_mode) {
+        const targetVer = props.status.latest_version || props.status.current_version;
+        const next = await apiClient.installNativeShellUpdate(targetVer);
+        props.onStatusChange(next);
+        props.onToast(
+          `Downloading full update v${targetVer} (shell + app). Linux will prompt for your password when ready to install.`,
+          "info",
+        );
+        return;
+      }
       const next = await apiClient.downloadAppUpdate();
       props.onStatusChange(next);
-      props.onToast(`Downloading Plantmatics v${next.latest_version} (UI + Backend)...`, "info");
+      props.onToast(`Downloading Plantmatics v${next.latest_version} (app update)...`, "info");
     } catch (err) {
       const em = err instanceof Error ? err.message : String(err);
       setFeedErr(em);
@@ -181,6 +191,8 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
   if (!st) {
     return <div className="muted">Loading application update status...</div>;
   }
+
+  const needsFullShellInstall = Boolean(st.shell_outdated && st.native_shell_supported && !st.airgapped_mode);
 
   const badgeTone =
     st.state === "ready_to_restart" || st.state === "up_to_date"
@@ -281,6 +293,12 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
             </div>
           )}
 
+          {needsFullShellInstall && (
+            <div className="muted" style={{ fontSize: 12 }} data-testid="updates-shell-required-note">
+              Includes desktop shell update (requires v{st.min_shell_version || st.latest_version}+). Installs shell and app together in one step.
+            </div>
+          )}
+
           {(nativeDownloading || st.state === "downloading" || st.state === "ready_to_restart") && (() => {
             const useNative = nativeDownloading && st.state !== "downloading" && st.state !== "ready_to_restart";
             const dlMb = useNative ? (nativeProg?.downloaded || 0) / (1024 * 1024) : st.downloaded_mb;
@@ -321,7 +339,14 @@ export function SettingsUpdatesTab(props: SettingsUpdatesTabProps) {
                   disabled={nativeDownloading || isDownloading}
                   onClick={() => void handleDownload()}
                 >
-                  <ArrowDownCircle size={14} /> {nativeDownloading ? "Downloading Update..." : "Download Update"}
+                  <ArrowDownCircle size={14} />{" "}
+                  {isShellInstalling
+                    ? "Installing Full Update..."
+                    : nativeDownloading
+                      ? "Downloading Update..."
+                      : needsFullShellInstall
+                        ? "Install Full Update"
+                        : "Download Update"}
                 </button>
                 <button
                   type="button"

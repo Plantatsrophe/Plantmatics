@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -15,6 +16,7 @@ import unittest
 
 from fastapi.testclient import TestClient
 
+from plantmatics.core.config.version import MIN_SHELL_VERSION
 from plantmatics.gui_backend.app import create_plantmatics_app
 from plantmatics.gui_backend.native_shell_updater import NativeShellUpdater, parse_sha256sums_for_asset
 from plantmatics.packaging_tools.resumable_downloader import AirGappedNetworkError, ChecksumMismatchError
@@ -164,6 +166,45 @@ class TestNativeShellUpdater(unittest.TestCase):
                     self.assertEqual(ag_res.status_code, 503)
                 finally:
                     os.environ.pop("PLANTMATICS_AIRGAPPED", None)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_smart_min_shell_version_skips_nag_on_app_only_and_flags_shell_bump(self) -> None:
+        plat_entry = {"url": "http://127.0.0.1:9/app.tar.gz", "sha256": "a" * 64, "size_mb": 26.0}
+        platforms = {k: dict(plat_entry) for k in ("linux-x86_64", "linux-aarch64", "darwin-aarch64", "darwin-x86_64", "windows-x86_64")}
+        routes = {
+            "app_only.json": json.dumps({
+                "version": "9.9.0", "channel": "stable", "min_shell_version": MIN_SHELL_VERSION,
+                "notes": "App-only update.", "platforms": platforms,
+            }).encode("utf-8"),
+            "shell_bump.json": json.dumps({
+                "version": "9.9.5", "channel": "stable", "min_shell_version": "9.9.5",
+                "notes": "Shell runtime bump.", "platforms": platforms,
+            }).encode("utf-8"),
+        }
+        server, base_url = _start_release_server(routes)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_p = Path(tmp)
+                db_p = tmp_p / "smart_shell.sqlite"
+                open_cloned_test_db(db_p)
+                client = TestClient(create_plantmatics_app(workspace_root=tmp_p, db_path=db_p))
+                os.environ["PLANTMATICS_SHELL_VERSION"] = MIN_SHELL_VERSION
+                try:
+                    st_app = client.post("/api/v2/updates/check", json={"feed_url": f"{base_url}/app_only.json"}).json()
+                    self.assertTrue(st_app["update_available"])
+                    self.assertEqual(st_app["min_shell_version"], MIN_SHELL_VERSION)
+                    self.assertFalse(st_app["shell_outdated"])
+                    self.assertFalse(st_app["shell_update_required"])
+
+                    st_shell = client.post("/api/v2/updates/check", json={"feed_url": f"{base_url}/shell_bump.json"}).json()
+                    self.assertTrue(st_shell["update_available"])
+                    self.assertEqual(st_shell["min_shell_version"], "9.9.5")
+                    self.assertTrue(st_shell["shell_outdated"])
+                    self.assertTrue(st_shell["shell_update_required"])
+                finally:
+                    os.environ.pop("PLANTMATICS_SHELL_VERSION", None)
         finally:
             server.shutdown()
             server.server_close()

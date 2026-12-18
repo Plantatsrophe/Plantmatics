@@ -62,12 +62,12 @@ interface StageSpec {
 }
 
 const STAGE_MAP: Record<string, StageSpec> = {
-  harvest: { id: "harvest", step: "01", title: "Global Voucher Harvest", desc: "GBIF, iDigBio, AVH, Symbiota, Naturalis, DiSSCo, JACQ & local sheets" },
-  vision: { id: "vision", step: "02", title: "Sheet & Micro Vision", desc: "LeafMachine3 ONNX + dissecting-scope micro organs" },
-  morphometrics: { id: "morphometrics", step: "03-04", title: "Morphometrics & MFA", desc: "EFA + ECT + Bench MFA + OOF CDA" },
-  ecology: { id: "ecology", step: "05", title: "Rhizosphere & Phenology", desc: "Global COGs, 0 to 200 cm soils, & circular phenology" },
-  genomics: { id: "genomics", step: "06", title: "Phylogenomics & Ploidy", desc: "Angiosperms353 / GoFlag 451 / RAD + 4 evo models" },
-  synthesis: { id: "synthesis", step: "07", title: "Integrative Synthesis", desc: "Dynamic triage, multi-style keys, IUCN, & RO-Crate" },
+  harvest: { id: "harvest", step: "01", title: "Harvester", desc: "GBIF, iDigBio, AVH, Symbiota, Naturalis, DiSSCo, JACQ & local sheets" },
+  vision: { id: "vision", step: "02", title: "Vision", desc: "LeafMachine3 ONNX + dissecting-scope micro organs" },
+  morphometrics: { id: "morphometrics", step: "03-04", title: "Morphometrics", desc: "EFA + ECT + Bench MFA + OOF CDA" },
+  ecology: { id: "ecology", step: "05", title: "Ecology", desc: "Global COGs, 0 to 200 cm soils, & circular phenology" },
+  genomics: { id: "genomics", step: "06", title: "Genomics", desc: "Angiosperms353 / GoFlag 451 / RAD + 4 evo models" },
+  synthesis: { id: "synthesis", step: "07", title: "Synthesis", desc: "Dynamic triage, multi-style keys, IUCN, & RO-Crate" },
 };
 
 export function AnalysisComposer(props: AnalysisComposerProps) {

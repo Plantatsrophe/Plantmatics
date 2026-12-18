@@ -151,7 +151,7 @@ test.describe.serial("Plantmatics App-Store Studio E2E", () => {
 
     await page.getByTestId("settings-tab-project").click();
     await page.getByTestId("wizard-bootstrap-btn").click();
-    await expect(page.getByTestId("authority-roster-table")).toContainText("Tier_1b_Author_Hypothesis");
+    await expect(page.getByTestId("authority-roster-table")).toContainText("Tier_1b_Author_Hypothesis", { timeout: 15_000 });
 
     await page.getByTestId("settings-tab-appearance").click();
     await page.getByTestId("locale-selector").selectOption("es");

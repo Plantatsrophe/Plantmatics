@@ -14,7 +14,7 @@ import threading
 from typing import Any, Callable, Dict, Optional, Sequence
 import urllib.request
 
-from plantmatics.core.config.version import PLANTMATICS_VERSION, is_newer_version
+from plantmatics.core.config.version import MIN_SHELL_VERSION, PLANTMATICS_VERSION, is_newer_version, parse_semver
 from plantmatics.packaging_tools.resumable_downloader import (
     AirGappedNetworkError,
     ChecksumMismatchError,
@@ -203,14 +203,29 @@ class NativeShellUpdater:
             "sha256_verified": False, "message": "", "error_message": "",
         }
 
-    def get_status(self, current_version: str, latest_version: str) -> Dict[str, Any]:
+    def get_status(
+        self,
+        current_version: str,
+        latest_version: str,
+        *,
+        min_shell_version: Optional[str] = None,
+    ) -> Dict[str, Any]:
         target_ver = latest_version if is_newer_version(latest_version, current_version) else current_version
+        required_shell = MIN_SHELL_VERSION
+        cand_min = str(min_shell_version or "").strip()
+        if cand_min:
+            try:
+                parse_semver(cand_min)
+                if is_newer_version(cand_min, required_shell):
+                    required_shell = cand_min
+            except ValueError:
+                pass
         env_shell = str(os.environ.get("PLANTMATICS_SHELL_VERSION", "")).strip()
         env_fmt = str(os.environ.get("PLANTMATICS_PACKAGE_FORMAT", "")).strip()
         pkg_info = detect_linux_native_pkg_info(target_ver)
         installed_shell = env_shell or (pkg_info["installed_shell_version"] if pkg_info else "")
         pkg_fmt = (pkg_info["format"] if pkg_info else "") or env_fmt
-        shell_outdated = bool(installed_shell and is_newer_version(target_ver, installed_shell))
+        shell_outdated = bool(installed_shell and is_newer_version(required_shell, installed_shell))
         with self._lock:
             st = dict(self._state)
             if not st["target_version"]:
@@ -220,6 +235,7 @@ class NativeShellUpdater:
         return {
             "supported": bool(pkg_info is not None),
             "shell_version": installed_shell,
+            "min_shell_version": required_shell,
             "package_format": pkg_fmt,
             "shell_outdated": shell_outdated,
             "native_shell_update": st,

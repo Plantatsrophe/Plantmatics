@@ -102,11 +102,11 @@ export function ShortcutsModal({
   const emitToast = (msg: string) => onToast?.(msg);
 
   return (
-    <ModalShell open={open} ariaLabel="Help, Error Codes & Bug Report" testId="shortcuts-modal" width="min(760px, 94vw)" onClose={onClose}>
+    <ModalShell open={open} ariaLabel="Help" testId="shortcuts-modal" width="min(760px, 94vw)" onClose={onClose}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <Keyboard size={18} color="var(--accent-botanical)" />
-          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Help, Error Codes &amp; Bug Report</h2>
+          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Help</h2>
         </div>
         <button type="button" className="icon-btn" aria-label="Close Help Dialog" onClick={onClose}>
           <X size={16} />

@@ -13,8 +13,10 @@ export interface NativeShellUpdateStatus {
 export interface AppUpdateStatus {
   current_version: string;
   shell_version?: string;
+  min_shell_version?: string;
   package_format?: string;
   shell_outdated?: boolean;
+  shell_update_required?: boolean;
   native_shell_supported?: boolean;
   native_shell_update?: NativeShellUpdateStatus;
   native_release_url?: string;

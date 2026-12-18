@@ -37,7 +37,7 @@ export function ComposerStagePopover(props: ComposerStagePopoverProps) {
             <input className="input-ctrl" style={{ padding: "4px 8px", fontSize: 11.5 }} data-testid="stage-bench-csv-input" placeholder="Attach optional bench traits CSV..." value={props.benchCsv} onChange={(e) => props.onChangeBenchCsv(e.target.value)} />
           </label>
           <button type="button" className="btn btn-primary" style={{ padding: "4px 8px", fontSize: 11 }} data-testid="composer-open-morph-btn" onClick={() => props.onNavigateWorkspace("morphometrics_studio")}>
-            Open Morphometrics Studio (12 Habits & 22 Analyses)
+            Open Morphometrics
           </button>
         </div>
       )}
@@ -56,7 +56,7 @@ export function ComposerStagePopover(props: ComposerStagePopoverProps) {
             <input className="input-ctrl" style={{ padding: "4px 8px", fontSize: 11.5 }} placeholder="Optional custom raster (.tif)" value={props.customGeoTiff} onChange={(e) => props.onChangeCustomGeoTiff(e.target.value)} />
           </label>
           <button type="button" className="btn btn-primary" style={{ padding: "4px 8px", fontSize: 11 }} data-testid="composer-open-ecology-btn" onClick={() => props.onNavigateWorkspace("ecology_studio")}>
-            Open Ecology Studio (Import Layers & Pick 20 Analyses)
+            Open Ecology
           </button>
         </div>
       )}
@@ -72,14 +72,14 @@ export function ComposerStagePopover(props: ComposerStagePopoverProps) {
             </select>
           </label>
           <button type="button" className="btn btn-primary" style={{ padding: "4px 8px", fontSize: 11 }} data-testid="composer-open-genomics-btn" onClick={() => props.onNavigateWorkspace("genomics_studio")}>
-            Open Genomics Studio (Import & Pick 21 Analyses)
+            Open Genomics
           </button>
         </div>
       )}
 
       {stageId === "harvest" && (
         <button type="button" className="btn btn-primary" style={{ padding: "4px 8px", fontSize: 11 }} data-testid="composer-open-harvester-btn" onClick={() => props.onNavigateWorkspace("voucher_harvester")}>
-          Open Global Voucher Harvester (Portals, IIIF & API Keys)
+          Open Harvester
         </button>
       )}
 
@@ -90,7 +90,7 @@ export function ComposerStagePopover(props: ComposerStagePopoverProps) {
       )}
 
       <button type="button" className="btn btn-ghost" style={{ padding: "4px 8px", fontSize: 11 }} onClick={props.onOpenAnalysisSettings}>
-        <Settings size={11} /> Open Global Analysis Guardrails
+        <Settings size={11} /> Analysis Settings
       </button>
     </div>
   );

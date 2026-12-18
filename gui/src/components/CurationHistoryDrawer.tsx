@@ -82,7 +82,7 @@ export function CurationHistoryDrawer(props: CurationHistoryDrawerProps) {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <History size={17} color="var(--accent-botanical)" />
-            <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>ORCID Curatorial Ledger</h2>
+            <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Curation History</h2>
           </div>
           <button type="button" className="icon-btn" aria-label="Close audit history" onClick={props.onClose}>
             <X size={15} />

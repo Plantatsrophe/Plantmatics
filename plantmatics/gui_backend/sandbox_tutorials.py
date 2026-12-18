@@ -9,6 +9,7 @@ the isolated Sandbox Mini-Run study (`studies/_sandbox_<tutorial_id>/`).
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -18,9 +19,19 @@ RAW_BUNDLES_ROOT = PROJECT_ROOT / "data" / "tutorial_raw_inputs"
 
 
 def _load_real_manifest() -> Dict[str, List[Dict[str, Any]]]:
-    if not REAL_MANIFEST_PATH.is_file():
-        return {"packera_flatrock": [], "quercus_syngameon": [], "asplenium_polyploid": []}
-    return json.loads(REAL_MANIFEST_PATH.read_text(encoding="utf-8"))
+    candidates = [REAL_MANIFEST_PATH]
+    env_dir = str(os.environ.get("PLANTMATICS_TUTORIAL_ASSETS_DIR", "")).strip()
+    if env_dir:
+        candidates.append(Path(env_dir) / "tutorials_real_manifest.json")
+    candidates.extend([
+        PROJECT_ROOT / "gui_dist" / "tutorial_assets" / "tutorials_real_manifest.json",
+        PROJECT_ROOT / "resources" / "tutorial_assets" / "tutorials_real_manifest.json",
+        PROJECT_ROOT.parent / "resources" / "tutorial_assets" / "tutorials_real_manifest.json",
+    ])
+    for cand in candidates:
+        if cand.is_file():
+            return json.loads(cand.read_text(encoding="utf-8"))
+    return {"packera_flatrock": [], "quercus_syngameon": [], "asplenium_polyploid": []}
 
 
 def _build_raw_vouchers(raw_items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

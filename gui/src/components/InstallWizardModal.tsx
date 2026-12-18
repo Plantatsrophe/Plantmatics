@@ -123,7 +123,7 @@ export function InstallWizardModal(props: InstallWizardModalProps) {
                 ))}
               </div>
               <h2 style={{ margin: 0, fontSize: 20, fontWeight: 750, letterSpacing: "-0.02em" }}>
-                Plantmatics Setup & Model Installer
+                Model Installer
               </h2>
               <div className="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
                 Download verified ONNX vision models across all 12 vascular bauplans, sidecars, and global reference packs.

@@ -44,7 +44,7 @@ export function DownloadsCenterModal(props: DownloadsCenterModalProps) {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
           <div>
             <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, letterSpacing: "-0.015em" }}>
-              Downloads & Background Activity
+              Downloads
             </h2>
             <div className="muted" style={{ fontSize: 12 }}>
               Resumable SHA-256 verified ONNX checkpoints, regional data packs, and analysis progress

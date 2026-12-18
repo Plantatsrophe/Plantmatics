@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiClient } from "./api/client";
 import { studyIntakeHpcApi } from "./api/studyIntakeHpcApi";
 import { ActionFeedbackPopup, inferToastKind, type ToastKind, type ToastNotice } from "./components/ActionFeedbackPopup";
@@ -133,20 +133,26 @@ export function App() {
   }, [clearModalitySessions, sandbox.setHasCompletedRun]);
   const studyCrud = useStudyCrud({ activeStudy, curator, setSession, refreshProjects, hydrateLiveStudy, clearModalitySessions, setVouchers, showToast });
 
-  const hydrateFullStudio = useCallback(async (isActive: () => boolean) => {
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  const hydrateFullStudio = useCallback(async () => {
     await apiClient.syncNativeBackendConfig();
     await apiClient.health();
-    if (!isActive()) return;
-    setBackendHealthy(true);
-    const [bp, rc, tu, hb] = await Promise.all([
+    if (!mountedRef.current) return;
+    const [bpRes, rcRes, tuRes, hbRes] = await Promise.allSettled([
       apiClient.listBauplans(), apiClient.listRecipes(), apiClient.listTutorials(), apiClient.listPluginHub(),
       refreshInstallStatus(true), refreshProjects(), refreshHistory(),
     ]);
-    if (!isActive()) return;
-    setBauplans(bp.bauplans);
-    setRecipes(rc.recipes);
-    setTutorials(tu.tutorials);
-    setHubPlugins(hb.plugins);
+    if (!mountedRef.current) return;
+    if (bpRes.status === "fulfilled") setBauplans(bpRes.value.bauplans || []);
+    if (rcRes.status === "fulfilled") setRecipes(rcRes.value.recipes || []);
+    if (tuRes.status === "fulfilled") setTutorials(tuRes.value.tutorials || []);
+    if (hbRes.status === "fulfilled") setHubPlugins(hbRes.value.plugins || []);
+    setBackendHealthy(true);
     if (activeStudy?.study_id && !activeStudy.is_sandbox) {
       try {
         await hydrateLiveStudy(activeStudy.study_id);
@@ -160,29 +166,32 @@ export function App() {
   }, [refreshInstallStatus, refreshProjects, refreshHistory, hydrateLiveStudy]);
 
   useEffect(() => {
-    let mounted = true;
-    void hydrateFullStudio(() => mounted).catch(() => {
-      if (mounted) setBackendHealthy(false);
-    });
-    return () => { mounted = false; };
-  }, [hydrateFullStudio]);
-
-  useEffect(() => {
     if (backendHealthy) return;
     let attempts = 0;
     let timer = 0;
-    let active = true;
+    let cancelled = false;
     const probe = () => {
-      if (!active) return;
-      void hydrateFullStudio(() => active).catch(() => {
-        if (!active) return;
+      if (cancelled || !mountedRef.current) return;
+      void hydrateFullStudio().catch(() => {
+        if (cancelled || !mountedRef.current) return;
         attempts += 1;
         timer = window.setTimeout(probe, attempts < 15 ? 800 : 2500);
       });
     };
-    timer = window.setTimeout(probe, 600);
-    return () => { active = false; window.clearTimeout(timer); };
+    probe();
+    return () => { cancelled = true; window.clearTimeout(timer); };
   }, [backendHealthy, hydrateFullStudio]);
+
+  useEffect(() => {
+    if (!backendHealthy || (tutorials.length > 0 && recipes.length > 0)) return;
+    let cancelled = false;
+    void Promise.allSettled([apiClient.listTutorials(), apiClient.listRecipes()]).then(([tuRes, rcRes]) => {
+      if (cancelled || !mountedRef.current) return;
+      if (tuRes.status === "fulfilled" && tuRes.value.tutorials?.length) setTutorials(tuRes.value.tutorials);
+      if (rcRes.status === "fulfilled" && rcRes.value.recipes?.length) setRecipes(rcRes.value.recipes);
+    });
+    return () => { cancelled = true; };
+  }, [backendHealthy, tutorials.length, recipes.length]);
 
   const openSettingsAt = useCallback((settingsTab: SettingsTabId) => {
     setModals((m) => ({ ...m, settings: true, settingsTab }));
@@ -465,7 +474,7 @@ export function App() {
         onPauseJob={runner.pauseActiveJob} onResumeJob={runner.resumeActiveJob} onComputeSaved={() => { setComputeRev((c) => c + 1); void refreshInstallStatus(false); }}
         onStartInstallBatch={install.startInstallBatch} onPauseAllDownloads={install.pauseAllDownloads} onFinishInstallWizard={install.finishInstallWizard} onToast={showToast}
       />
-      <StartupSplashOverlay backendHealthy={backendHealthy} onRetry={() => void hydrateFullStudio(() => true).catch(() => setBackendHealthy(false))} />
+      <StartupSplashOverlay backendHealthy={backendHealthy} onRetry={() => void hydrateFullStudio().catch(() => setBackendHealthy(false))} />
       <ActionFeedbackPopup toast={toast} canUndo={studio.undoStack.length > 0} onUndo={() => void handleUndoLast()} onReportBug={(err) => openHelpAt("bug", err)} onDismiss={() => setToast(null)} />
     </div>
   );

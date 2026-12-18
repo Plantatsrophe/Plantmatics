@@ -13,7 +13,7 @@
   align-items: center;
 }
 
-.app-frame.sidebar-collapsed .sidebar-item {
+.app-frame.sidebar-collapsed .app-sidebar .sidebar-item {
   justify-content: center;
   padding: 10px 8px;
 }

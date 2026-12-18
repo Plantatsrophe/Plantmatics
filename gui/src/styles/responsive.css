@@ -167,15 +167,15 @@
     padding: 4px;
   }
 
-  .app-frame .sidebar-brand-text,
-  .app-frame .sidebar-section-label,
-  .app-frame .sidebar-item > span,
-  .app-frame .sidebar-item > div,
-  .app-frame .sidebar-collapse-desktop {
+  .app-frame .app-sidebar .sidebar-brand-text,
+  .app-frame .app-sidebar .sidebar-section-label,
+  .app-frame .app-sidebar .sidebar-item > span,
+  .app-frame .app-sidebar .sidebar-item > div,
+  .app-frame .app-sidebar .sidebar-collapse-desktop {
     display: none !important;
   }
 
-  .app-frame .sidebar-item {
+  .app-frame .app-sidebar .sidebar-item {
     justify-content: center;
     padding: 10px 6px;
   }

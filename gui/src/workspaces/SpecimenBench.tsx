@@ -226,22 +226,22 @@ export function SpecimenBench(props: SpecimenBenchProps) {
         <div className="muted" style={{ fontSize: 13 }}>
           {props.isLiveStudy
             ? "This live study database is ready and isolated. Harvest digital vouchers from global portals (GBIF, iDigBio, AVH, Symbiota, Naturalis, DiSSCo, JACQ) or import local herbarium scans to start curating."
-            : "Launch any offline Sandbox Tutorial or create a Live Study on Welcome Hub to inspect real herbarium sheets."}
+            : "Start a tutorial or create a study on Home to inspect real herbarium sheets."}
         </div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 4 }}>
           {props.onOpenHarvester && (
             <button type="button" className="btn btn-primary" data-testid="bench-empty-open-harvester" onClick={props.onOpenHarvester}>
-              <DownloadCloud size={14} /> Open Global Voucher Harvester
+              <DownloadCloud size={14} /> Open Harvester
             </button>
           )}
           {props.onOpenComposer && (
             <button type="button" className="btn" data-testid="bench-empty-open-composer" onClick={props.onOpenComposer}>
-              <Play size={14} /> Configure Analysis Composer
+              <Play size={14} /> Open Pipeline
             </button>
           )}
           {props.onOpenWelcome && (
             <button type="button" className="btn btn-ghost" data-testid="bench-empty-open-welcome" onClick={props.onOpenWelcome}>
-              <FolderOpen size={14} /> Back to Welcome Hub
+              <FolderOpen size={14} /> Back to Home
             </button>
           )}
         </div>

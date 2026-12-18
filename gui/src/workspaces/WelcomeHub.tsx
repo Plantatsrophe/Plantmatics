@@ -64,7 +64,7 @@ export function WelcomeHub(props: WelcomeHubProps) {
         <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", flexWrap: "wrap", gap: 16 }}>
           <div style={{ maxWidth: 700 }}>
             <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--accent-botanical)", marginBottom: 6 }}>
-              Plantmatics • Vascular Plant Studio
+              Plantmatics
             </div>
             <h1 style={{ margin: "0 0 8px", fontSize: 25, fontWeight: 750, letterSpacing: "-0.025em" }} data-testid="welcome-heading">
               {tr(props.locale, "welcomeHero")}
@@ -80,14 +80,14 @@ export function WelcomeHub(props: WelcomeHubProps) {
             <button type="button" className="btn" data-testid="welcome-install-wizard-btn" onClick={props.onOpenInstallWizard}>
               <PackagePlus size={15} />
               {props.installStatus
-                ? `Model Installer (${props.installStatus.installed_count}/${props.installStatus.total_count})`
-                : "Model Installer"}
+                ? `Models (${props.installStatus.installed_count}/${props.installStatus.total_count})`
+                : "Models"}
             </button>
             <button type="button" className="btn" data-testid="welcome-downloads-btn" onClick={props.onOpenDownloads}>
               <DownloadCloud size={15} /> Downloads
             </button>
             <button type="button" className="btn" data-testid="welcome-settings-btn" onClick={props.onOpenSettings}>
-              <Settings size={15} /> Project Setup
+              <Settings size={15} /> Setup
             </button>
           </div>
         </div>
@@ -103,17 +103,17 @@ export function WelcomeHub(props: WelcomeHubProps) {
             {props.onImportRocrate && (
               isTauriDesktop() ? (
                 <button type="button" className="btn btn-ghost" data-testid="welcome-import-rocrate-btn" style={{ padding: "5px 10px", fontSize: 12 }} onClick={() => void props.onImportRocrate?.()}>
-                  <Archive size={13} /> Open .plantmatics Archive
+                  <Archive size={13} /> Open Archive
                 </button>
               ) : (
                 <label className="btn btn-ghost" data-testid="welcome-import-rocrate-btn" style={{ padding: "5px 10px", fontSize: 12, cursor: "pointer" }}>
-                  <Archive size={13} /> Open .plantmatics Archive
+                  <Archive size={13} /> Open Archive
                   <input type="file" accept=".plantmatics,.zip" style={{ display: "none" }} onChange={(e) => { const f = e.target.files?.[0]; if (f) void props.onImportRocrate?.(f); e.target.value = ""; }} />
                 </label>
               )
             )}
             <button type="button" className="btn btn-ghost" style={{ padding: "5px 10px", fontSize: 12 }} onClick={props.onOpenNewStudy}>
-              <FolderPlus size={13} /> New Study Workspace
+              <FolderPlus size={13} /> New Study
             </button>
           </div>
         </h2>
@@ -167,10 +167,15 @@ export function WelcomeHub(props: WelcomeHubProps) {
             {tr(props.locale, "offlineTutorials")}
           </span>
           <span className="muted" style={{ fontSize: 12, fontWeight: 500 }}>
-            Real museum herbarium sheets • Works 100% offline
+            Offline • Real herbarium sheets
           </span>
         </h2>
 
+        {props.tutorials.length === 0 ? (
+          <div className="muted" style={{ fontSize: 12.5, padding: "8px 2px" }} data-testid="tutorials-loading-state">
+            Loading tutorials...
+          </div>
+        ) : (
         <div className="study-card-grid">
           {props.tutorials.map((tut) => {
             const done = props.completedTutorials.includes(tut.tutorial_id);
@@ -221,13 +226,14 @@ export function WelcomeHub(props: WelcomeHubProps) {
                     onClick={() => void launchWithProgress(tut.tutorial_id)}
                   >
                     {done ? <CheckCircle2 size={15} /> : <ArrowRight size={15} />}
-                    {busy ? "Preparing Herbarium Cohort..." : done ? "Replay 3-Min Tour" : tr(props.locale, "launchTutorial")}
+                    {busy ? "Preparing Tutorial..." : done ? "Replay Tutorial" : tr(props.locale, "launchTutorial")}
                   </button>
                 </div>
               </article>
             );
           })}
         </div>
+        )}
       </section>
 
       <section className="panel-card" aria-labelledby="recipes-heading">
@@ -238,6 +244,11 @@ export function WelcomeHub(props: WelcomeHubProps) {
           </span>
         </h2>
 
+        {props.recipes.length === 0 ? (
+          <div className="muted" style={{ fontSize: 12.5, padding: "8px 2px" }} data-testid="recipes-loading-state">
+            Loading workflows...
+          </div>
+        ) : (
         <div className="study-card-grid">
           {props.recipes.map((rec) => (
             <button
@@ -273,6 +284,7 @@ export function WelcomeHub(props: WelcomeHubProps) {
             </button>
           ))}
         </div>
+        )}
       </section>
     </div>
   );
