@@ -86,7 +86,7 @@ jobs:
           - os: windows-latest
             platform: windows-x86_64
             tauri_targets: nsis,msi
-          - os: macos-latest
+          - os: macos-15
             platform: macos-arm64
             tauri_targets: app
           - os: macos-15-intel
