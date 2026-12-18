@@ -18,13 +18,14 @@ import httpx
 from pydantic import BaseModel
 
 from plantmatics.core.security.credential_vault import get_default_vault
+from plantmatics.gui_backend.user_workspace_context import get_user_inbox_dir, get_user_studies_root, get_user_vault
 from plantmatics.packaging_tools.resumable_downloader import is_airgapped_mode
 
 router = APIRouter(prefix="/api/v2", tags=["security-io"])
 
 _IUCN_VAULT_SERVICE = "iucn_locality_vault"
 _MAX_REMOTE_IMAGE_BYTES = 35 * 1024 * 1024
-_ALLOWED_BUCKETS = frozenset({"scans", "morph", "ecology", "genomics", "byo", "rocrate"})
+_ALLOWED_BUCKETS = frozenset({"scans", "morph", "ecology", "genomics", "byo", "rocrate", "pmproj"})
 _SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
@@ -33,7 +34,7 @@ class VaultPassphraseUpdate(BaseModel):
 
 
 def _get_vault(request: Request):
-    return getattr(request.app.state, "credential_vault", None) or get_default_vault()
+    return get_user_vault(request)
 
 
 def resolve_vault_passphrase(request: Request, explicit: Optional[str] = None) -> Optional[str]:
@@ -160,11 +161,11 @@ async def api_upload_stream(
     safe_bucket = bucket if bucket in _ALLOWED_BUCKETS else "scans"
     act = getattr(request.app.state, "active_study", None)
     if study_id:
-        base_root = Path(request.app.state.workspace_root).resolve() / "studies" / re.sub(r"[^a-zA-Z0-9_-]+", "_", study_id) / "inbox" / safe_bucket
-    elif isinstance(act, dict) and act.get("study_dir"):
-        base_root = Path(str(act["study_dir"])) / "inbox" / safe_bucket
+        base_root = get_user_studies_root(request) / re.sub(r"[^a-zA-Z0-9_-]+", "_", study_id) / "inbox" / safe_bucket
+    elif isinstance(act, dict) and act.get("study_dir") and safe_bucket != "pmproj":
+        base_root = Path(str(act["study_dir"])) / "inputs" / safe_bucket
     else:
-        base_root = Path(request.app.state.workspace_root).resolve() / "data" / ".uploads" / safe_bucket
+        base_root = get_user_inbox_dir(request, safe_bucket)
     base_root.mkdir(parents=True, exist_ok=True)
     raw_name = Path(filename or "upload.bin").name
     clean_name = _SAFE_NAME_RE.sub("_", raw_name).strip("._") or "upload.bin"

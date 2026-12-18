@@ -8,9 +8,9 @@ async function runtimeReq<T>(path: string, init?: RequestInit): Promise<T> {
   const conn = apiClient.getConnection();
   const headers: Record<string, string> = {
     ...(init?.body instanceof Blob || init?.body instanceof File ? {} : { "Content-Type": "application/json" }),
+    ...apiClient.getAuthHeaders(),
     ...(init?.headers as Record<string, string> | undefined),
   };
-  if (conn.apiToken) headers.Authorization = `Bearer ${conn.apiToken}`;
   let resp: Response;
   try {
     resp = await fetch(`${conn.baseUrl}${path}`, { ...init, headers });

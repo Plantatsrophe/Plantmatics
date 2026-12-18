@@ -33,6 +33,10 @@ from plantmatics.gui_backend.project_scope_utils import (
     build_study_harvester_plan,
     normalize_study_scope_fields,
 )
+from plantmatics.gui_backend.project_state_service import (
+    hydrate_backend_sessions_from_state,
+    load_project_state,
+)
 from plantmatics.gui_backend.routes_projects_crud import (
     allocate_unique_study_slug,
     reset_study_scoped_app_sessions,
@@ -41,6 +45,12 @@ from plantmatics.gui_backend.study_hydration import (
     load_study_vouchers,
     resolve_safe_study_media_path,
     resolve_study_dir,
+)
+from plantmatics.gui_backend.user_workspace_context import (
+    get_authenticated_user,
+    get_profile_store,
+    get_user_studies_root,
+    get_user_vault,
 )
 
 router = APIRouter(prefix="/api/v2")
@@ -112,13 +122,7 @@ class TableImportRequest(BaseModel):
 
 
 def _studies_root(request: Request) -> Path:
-    env_dir = str(os.environ.get("PLANTMATICS_STUDIES_DIR", "")).strip()
-    if env_dir:
-        root = Path(env_dir).expanduser().resolve()
-    else:
-        root = Path(request.app.state.workspace_root).resolve() / "studies"
-    root.mkdir(parents=True, exist_ok=True)
-    return root
+    return get_user_studies_root(request)
 
 
 def _slugify(text: str) -> str:
@@ -200,8 +204,7 @@ def api_create_project(body: ProjectCreateRequest, request: Request) -> Dict[str
         "updated_at": now_iso,
     }
     _atomic_write_json(study_dir / "study.json", meta)
-    vault = getattr(request.app.state, "credential_vault", None)
-    _atomic_write_json(study_dir / "harvester_plan.json", build_study_harvester_plan(meta, vault=vault))
+    _atomic_write_json(study_dir / "harvester_plan.json", build_study_harvester_plan(meta, vault=get_user_vault(request)))
     return meta
 
 
@@ -239,8 +242,7 @@ def api_update_project_scope(study_id: str, body: ProjectScopeUpdateRequest, req
             meta[fld] = str(updates.get(fld) or "").strip()
     meta["updated_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     _atomic_write_json(meta_p, meta)
-    vault = getattr(request.app.state, "credential_vault", None)
-    _atomic_write_json(study_dir / "harvester_plan.json", build_study_harvester_plan(meta, vault=vault))
+    _atomic_write_json(study_dir / "harvester_plan.json", build_study_harvester_plan(meta, vault=get_user_vault(request)))
     act = getattr(request.app.state, "active_study", None)
     if isinstance(act, dict) and str(act.get("study_id")) == study_id:
         request.app.state.active_study = meta
@@ -292,11 +294,18 @@ def api_activate_project(study_id: str, request: Request) -> Dict[str, Any]:
     hydrated = load_study_vouchers(study_dir, study_id)
     meta = hydrated["study"]
     db_p = Path(meta["db_path"]).resolve()
+    project_state = load_project_state(study_dir, resolve_paths=True)
     request.app.state.active_study = meta
     request.app.state.db_path = db_p
     request.app.state.jobs.db_path = db_p
-    reset_study_scoped_app_sessions(request.app.state)
-    return hydrated
+    hydrate_backend_sessions_from_state(request.app.state, project_state)
+    auth_u = get_authenticated_user(request)
+    if isinstance(auth_u, dict) and auth_u.get("user_id") and not meta.get("is_sandbox"):
+        try:
+            get_profile_store(request).update_profile(str(auth_u["user_id"]), {"last_active_study_id": study_id})
+        except Exception:
+            pass
+    return {**hydrated, "project_state": project_state}
 
 
 @router.post("/projects/deactivate")

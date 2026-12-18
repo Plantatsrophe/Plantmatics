@@ -32,6 +32,8 @@ interface WelcomeHubProps {
   onRenameStudy?: (studyId: string, newName: string) => Promise<void>;
   onDuplicateStudy?: (studyId: string) => Promise<void>;
   onDeleteStudy?: (studyId: string) => Promise<void>;
+  onExportPmproj?: (studyId: string, studyName: string) => Promise<void>;
+  onImportPmproj?: (file?: File) => Promise<unknown>;
   onImportRocrate?: (file?: File) => Promise<void>;
   onStartTutorial: (tutorialId: string) => Promise<void>;
   onSelectRecipe: (recipe: GoalRecipe) => void;
@@ -100,6 +102,18 @@ export function WelcomeHub(props: WelcomeHubProps) {
             {tr(props.locale, "recentStudies")}
           </span>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {props.onImportPmproj && (
+              isTauriDesktop() ? (
+                <button type="button" className="btn btn-ghost" data-testid="welcome-import-pmproj-btn" style={{ padding: "5px 10px", fontSize: 12 }} onClick={() => void props.onImportPmproj?.()}>
+                  <FolderOpen size={13} /> Open Project (.pmproj)
+                </button>
+              ) : (
+                <label className="btn btn-ghost" data-testid="welcome-import-pmproj-btn" style={{ padding: "5px 10px", fontSize: 12, cursor: "pointer" }}>
+                  <FolderOpen size={13} /> Open Project (.pmproj)
+                  <input type="file" accept=".pmproj,.zip" style={{ display: "none" }} onChange={(e) => { const f = e.target.files?.[0]; if (f) void props.onImportPmproj?.(f); e.target.value = ""; }} />
+                </label>
+              )
+            )}
             {props.onImportRocrate && (
               isTauriDesktop() ? (
                 <button type="button" className="btn btn-ghost" data-testid="welcome-import-rocrate-btn" style={{ padding: "5px 10px", fontSize: 12 }} onClick={() => void props.onImportRocrate?.()}>
@@ -153,6 +167,7 @@ export function WelcomeHub(props: WelcomeHubProps) {
                 onReveal={props.onRevealStudyFolder}
                 onRename={props.onRenameStudy}
                 onDuplicate={props.onDuplicateStudy}
+                onExportPmproj={props.onExportPmproj}
                 onDelete={props.onDeleteStudy}
               />
             ))}

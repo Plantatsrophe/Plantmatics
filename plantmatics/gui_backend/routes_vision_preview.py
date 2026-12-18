@@ -38,8 +38,8 @@ class StudyVoucherVisionRequest(BaseModel):
 
 
 def _studies_root(request: Request) -> Path:
-    env_dir = str(os.environ.get("PLANTMATICS_STUDIES_DIR", "")).strip()
-    return Path(env_dir).expanduser().resolve() if env_dir else (Path(request.app.state.workspace_root).resolve() / "studies")
+    from plantmatics.gui_backend.user_workspace_context import get_user_studies_root
+    return get_user_studies_root(request)
 
 
 @router.get("/models-ready")

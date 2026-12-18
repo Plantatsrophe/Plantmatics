@@ -29,8 +29,7 @@ export interface BugReportZipResponse extends BugReportPreviewResponse {
 
 async function diagReq<T>(path: string, init?: RequestInit): Promise<T> {
   const conn = apiClient.getConnection();
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (conn.apiToken) headers.Authorization = `Bearer ${conn.apiToken}`;
+  const headers: Record<string, string> = { "Content-Type": "application/json", ...apiClient.getAuthHeaders() };
   let resp: Response;
   try {
     resp = await fetch(`${conn.baseUrl}${path}`, { ...init, headers });

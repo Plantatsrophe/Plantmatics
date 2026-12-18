@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from plantmatics.core.config.config import PROJECT_ROOT
+from plantmatics.gui_backend.routes_auth import router as auth_router
 from plantmatics.gui_backend.routes_compute import router as compute_router
 from plantmatics.gui_backend.routes_curation_export import router as curation_export_router
 from plantmatics.gui_backend.routes_diagnostics import router as diagnostics_router
@@ -18,6 +19,7 @@ from plantmatics.gui_backend.routes_genomics import router as genomics_router
 from plantmatics.gui_backend.routes_harvester import router as harvester_router
 from plantmatics.gui_backend.routes_maps import router as maps_router
 from plantmatics.gui_backend.routes_morphometrics import router as morphometrics_router
+from plantmatics.gui_backend.routes_pmproj import router as pmproj_router
 from plantmatics.gui_backend.routes_projects import router as projects_router
 from plantmatics.gui_backend.routes_projects_crud import router as projects_crud_router
 from plantmatics.gui_backend.routes_security_io import router as security_io_router
@@ -98,6 +100,7 @@ def resolve_tutorial_assets_dir(
 def register_gui_routers_and_static(app: FastAPI, workspace_root: Path) -> None:
     """Attach all Plantmatics Studio API routers, tutorial assets, and optional updated SPA bundle."""
     for rtr in (
+        auth_router,
         compute_router,
         curation_export_router,
         diagnostics_router,
@@ -106,6 +109,7 @@ def register_gui_routers_and_static(app: FastAPI, workspace_root: Path) -> None:
         harvester_router,
         maps_router,
         morphometrics_router,
+        pmproj_router,
         projects_router,
         projects_crud_router,
         security_io_router,

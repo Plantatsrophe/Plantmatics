@@ -320,9 +320,9 @@ def sync_launched_study_sessions(request: Any, target_genus: str) -> Dict[str, A
 
 def execute_sandbox_launch_for_request(tutorial_id: str, request: Any, *, reset: bool, require_models: bool = False) -> Dict[str, Any]:
     """FastAPI helper that launches/resets a Sandbox Tutorial study and binds modality sessions."""
-    ws_root = Path(request.app.state.workspace_root)
-    env_st = str(os.environ.get("PLANTMATICS_STUDIES_DIR", "")).strip()
-    studies_root = Path(env_st).expanduser().resolve() if env_st else (ws_root / "studies")
+    from plantmatics.gui_backend.user_workspace_context import get_user_studies_root
+
+    studies_root = get_user_studies_root(request)
     res = launch_or_reset_sandbox_study(
         tutorial_id,
         studies_root=studies_root,

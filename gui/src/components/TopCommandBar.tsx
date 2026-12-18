@@ -1,9 +1,11 @@
-import { ArrowDownCircle, Cpu, DownloadCloud, Search, Settings, Zap } from "lucide-react";
+import { ArrowDownCircle, Cpu, DownloadCloud, Save, Search, Settings, Zap } from "lucide-react";
 import type { StudySummary } from "../hooks/useSessionPersistence";
 import { tr } from "../i18n/translations";
+import type { ResearcherProfile } from "../types/authAndProjectState";
 import type { AppUpdateStatus, DownloadAsset, LocaleCode, PipelineProgressState, WorkspaceId } from "../types/plantmatics";
 import { formatShortcut } from "../utils/formatters";
 import { StudySwitcherPopover } from "./StudySwitcherPopover";
+import { UserProfileMenuPopover } from "./UserProfileMenuPopover";
 
 interface TopCommandBarProps {
   workspace: WorkspaceId;
@@ -24,11 +26,21 @@ interface TopCommandBarProps {
   updateStatus?: AppUpdateStatus | null;
   downloads: DownloadAsset[];
   pipelineProgress: PipelineProgressState;
+  activeUser?: ResearcherProfile | null;
+  hasUsers?: boolean;
+  savingProject?: boolean;
+  lastSavedAt?: string;
   onSelectStudy?: (study: StudySummary) => void;
   onResetSandbox?: () => void;
   onExitSandbox?: () => void;
   onOpenNewStudy?: () => void;
+  onSaveProject?: () => Promise<unknown>;
+  onExportPmproj?: () => Promise<void>;
+  onImportPmproj?: (file?: File) => Promise<unknown>;
   onImportRocrate?: (file?: File) => Promise<void>;
+  onOpenAuthGate?: () => void;
+  onLockSwitchUser?: () => Promise<void>;
+  onOpenProfileSettings?: () => void;
   onOpenPalette: () => void;
   onOpenDownloads: () => void;
   onOpenSettings: () => void;
@@ -106,8 +118,24 @@ export function TopCommandBar(props: TopCommandBarProps) {
           onResetSandbox={props.onResetSandbox}
           onExitSandbox={props.onExitSandbox}
           onOpenNewStudy={props.onOpenNewStudy}
+          onSaveProject={props.onSaveProject}
+          onExportPmproj={props.onExportPmproj}
+          onImportPmproj={props.onImportPmproj}
           onImportRocrate={props.onImportRocrate}
         />
+        {props.isLiveStudy && props.onSaveProject && (
+          <button
+            type="button"
+            className="btn"
+            data-testid="topbar-save-project-btn"
+            disabled={props.savingProject}
+            title={props.lastSavedAt ? `Save Project (${formatShortcut("Mod+S")}) • Last saved ${props.lastSavedAt}` : `Save Project (${formatShortcut("Mod+S")})`}
+            style={{ padding: "4px 9px", fontSize: 12 }}
+            onClick={() => void props.onSaveProject?.()}
+          >
+            <Save size={13} /> {props.savingProject ? "Saving..." : "Save"}
+          </button>
+        )}
       </div>
 
       <button
@@ -166,6 +194,20 @@ export function TopCommandBar(props: TopCommandBarProps) {
           )}
         </button>
 
+        {props.onOpenAuthGate && props.onLockSwitchUser && (
+          <UserProfileMenuPopover
+            activeUser={props.activeUser || null}
+            hasUsers={Boolean(props.hasUsers)}
+            isLiveStudy={Boolean(props.isLiveStudy)}
+            savingProject={props.savingProject}
+            lastSavedAt={props.lastSavedAt}
+            onSaveProject={props.onSaveProject}
+            onExportPmproj={props.onExportPmproj}
+            onOpenProfileSettings={props.onOpenProfileSettings || props.onOpenSettings}
+            onOpenAuthGate={props.onOpenAuthGate}
+            onLockSwitchUser={props.onLockSwitchUser}
+          />
+        )}
         <button
           type="button"
           className="icon-btn"

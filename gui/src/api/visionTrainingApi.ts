@@ -116,8 +116,7 @@ export interface TrainingSessionSnapshot {
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const conn = apiClient.getConnection();
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (conn.apiToken) headers.Authorization = `Bearer ${conn.apiToken}`;
+  const headers: Record<string, string> = { "Content-Type": "application/json", ...apiClient.getAuthHeaders() };
   const resp = await fetch(`${conn.baseUrl}${path}`, { ...init, headers });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) throw new Error((data as { detail?: string }).detail || `HTTP ${resp.status}`);

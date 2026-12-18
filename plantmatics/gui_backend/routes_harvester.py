@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from plantmatics.gui_backend.study_hydration import ingest_harvest_records_into_study_db, resolve_study_dir
+from plantmatics.gui_backend.user_workspace_context import get_user_studies_root, get_user_vault
 
 from plantmatics.core.security.credential_vault import (
     CredentialVault,
@@ -42,12 +43,7 @@ router = APIRouter(prefix="/api/v2/harvester", tags=["harvester"])
 
 
 def _get_vault(request: Request) -> CredentialVault:
-    v = getattr(request.app.state, "credential_vault", None)
-    if isinstance(v, CredentialVault):
-        return v
-    v = get_default_vault()
-    request.app.state.credential_vault = v
-    return v
+    return get_user_vault(request)
 
 
 class SmartRouteRequest(BaseModel):
@@ -378,8 +374,7 @@ def api_run_global_harvest(request: Request, body: HarvestRunRequest) -> Dict[st
     summary["sample_records"] = (res.get("records") or ())[:24]
     act_study = getattr(request.app.state, "active_study", None)
     if body.study_id:
-        env_st = str(os.environ.get("PLANTMATICS_STUDIES_DIR", "")).strip()
-        st_root = Path(env_st).expanduser().resolve() if env_st else (Path(request.app.state.workspace_root).resolve() / "studies")
+        st_root = get_user_studies_root(request)
         st_dir_cand = resolve_study_dir(st_root, body.study_id)
         if st_dir_cand and (st_dir_cand / "study.json").is_file():
             act_study = json.loads((st_dir_cand / "study.json").read_text(encoding="utf-8"))

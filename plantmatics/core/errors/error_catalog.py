@@ -76,6 +76,7 @@ _RAW_SPECS: Tuple[ErrorSpec, ...] = (
     # PM-AUTH: Authentication, Credentials & Authority
     ErrorSpec("PM-AUTH-001", "PM-AUTH", "validation", "Invalid Credential or Authority Input", "Check the submitted API key fields or target genus before retrying.", 422),
     ErrorSpec("PM-AUTH-401", "PM-AUTH", "resource", "Unauthorized Bearer Token", "Enter the matching API Bearer token in Settings -> Compute & HPC.", 401),
+    ErrorSpec("PM-AUTH-402", "PM-AUTH", "resource", "Researcher Sign-In Required", "Sign in to your local researcher profile to access studies and tools.", 401),
     ErrorSpec("PM-AUTH-403", "PM-AUTH", "resource", "Access or Path Permission Denied", "Select a path inside your active study or workspace directory with read/write permissions.", 403),
     ErrorSpec("PM-AUTH-404", "PM-AUTH", "resource", "Credential or Authority Entry Not Found", "Refresh the portal credential list and verify the service identifier.", 404),
     # PM-SCOPE: Study Projects & Taxonomic Scope

@@ -1,12 +1,16 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Lock, ShieldAlert, Trash2 } from "lucide-react";
+import { CheckCircle2, KeyRound, Lock, ShieldAlert, Trash2 } from "lucide-react";
+import { authAndPmprojApi } from "../api/authAndPmprojApi";
 import { studioRuntimeApi } from "../api/studioRuntimeApi";
+import type { ResearcherProfile } from "../types/authAndProjectState";
 import type { CuratorProfile } from "../types/plantmatics";
 import { validateOrcid } from "../utils/orcid";
 
 interface SettingsCuratorTabProps {
   curator: CuratorProfile;
+  activeUser?: ResearcherProfile | null;
   onChangeCurator: (next: CuratorProfile) => void;
+  onAccountDeleted?: () => Promise<void>;
   onToast: (msg: string, kind?: "success" | "error" | "info") => void;
 }
 
@@ -14,6 +18,10 @@ export function SettingsCuratorTab(props: SettingsCuratorTabProps) {
   const [vaultDraft, setVaultDraft] = useState("");
   const [vaultStatus, setVaultStatus] = useState<{ configured: boolean; storage_source: string; masked_preview: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [curPw, setCurPw] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [delPw, setDelPw] = useState("");
+  const [confirmDel, setConfirmDel] = useState(false);
 
   const orcidCheck = validateOrcid(props.curator.curatorOrcid);
 
@@ -157,6 +165,98 @@ export function SettingsCuratorTab(props: SettingsCuratorTabProps) {
           )}
         </div>
       </div>
+
+      {props.activeUser && (
+        <div className="panel-card" style={{ background: "var(--bg-canvas)", boxShadow: "none", padding: 12, display: "grid", gap: 10 }} data-testid="settings-account-security-card">
+          <strong style={{ fontSize: 12.5, display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <KeyRound size={13} color="var(--accent-botanical)" /> Researcher Account (@{props.activeUser.username})
+          </strong>
+          <div className="form-grid-auto">
+            <input
+              type="password"
+              className="input-ctrl"
+              data-testid="account-current-pw-input"
+              placeholder="Current password"
+              value={curPw}
+              onChange={(e) => setCurPw(e.target.value)}
+            />
+            <input
+              type="password"
+              className="input-ctrl"
+              data-testid="account-new-pw-input"
+              placeholder="New password (min. 4 chars)"
+              value={newPw}
+              onChange={(e) => setNewPw(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn-primary"
+              data-testid="account-change-pw-btn"
+              disabled={busy || !curPw || newPw.length < 4}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  await authAndPmprojApi.changePassword({ current_password: curPw, new_password: newPw });
+                  setCurPw("");
+                  setNewPw("");
+                  props.onToast("Updated researcher account password.", "success");
+                } catch (err) {
+                  props.onToast(err instanceof Error ? err.message : String(err), "error");
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Change Password
+            </button>
+          </div>
+          {!confirmDel ? (
+            <div>
+              <button type="button" className="btn btn-ghost" style={{ fontSize: 11.5 }} data-testid="account-delete-open-btn" onClick={() => setConfirmDel(true)}>
+                <Trash2 size={12} /> Delete My Local Profile…
+              </button>
+            </div>
+          ) : (
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", padding: "8px 10px", borderRadius: 8, background: "rgba(213,94,0,0.1)", border: "1px solid rgba(213,94,0,0.35)" }}>
+              <input
+                type="password"
+                className="input-ctrl"
+                style={{ flex: "1 1 160px" }}
+                data-testid="account-delete-pw-input"
+                placeholder="Confirm password to delete profile & studies"
+                value={delPw}
+                onChange={(e) => setDelPw(e.target.value)}
+              />
+              <button type="button" className="btn btn-ghost" style={{ fontSize: 11.5 }} onClick={() => { setConfirmDel(false); setDelPw(""); }}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-warn"
+                style={{ fontSize: 11.5 }}
+                data-testid="account-delete-confirm-btn"
+                disabled={busy || !delPw}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await authAndPmprojApi.deleteAccount({ current_password: delPw });
+                    setDelPw("");
+                    setConfirmDel(false);
+                    props.onToast("Deleted local researcher profile.", "info");
+                    await props.onAccountDeleted?.();
+                  } catch (err) {
+                    props.onToast(err instanceof Error ? err.message : String(err), "error");
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Delete Profile
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

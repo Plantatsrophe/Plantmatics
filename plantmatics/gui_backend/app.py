@@ -24,8 +24,15 @@ from plantmatics.core.config.version import PLANTMATICS_VERSION
 from plantmatics.core.errors import PlantmaticsError, classify_exception_to_error_spec
 from plantmatics.core.runtime.warm_r_app_pool import AppWarmRManager
 from plantmatics.gui_backend.job_runner import JobManager
+from plantmatics.gui_backend.project_state_service import bind_study_plans_to_job_payload
 from plantmatics.gui_backend.routes_registry import register_gui_routers_and_static
 from plantmatics.gui_backend.update_manager import AppUpdateManager
+from plantmatics.gui_backend.user_workspace_context import (
+    attach_user_auth_middleware,
+    extract_user_token,
+    get_profile_store,
+    get_user_key,
+)
 from plantmatics.gui_backend.ui_contracts import (
     DESIGN_TOKENS_SPEC,
     GOAL_RECIPES,
@@ -111,6 +118,7 @@ def create_plantmatics_app(
     app.state.warm_r_manager = warm_r_mgr
     app.state.jobs = JobManager(eff_ws, db_path=eff_db, executor_fn=job_executor, warm_r_manager=warm_r_mgr)
     app.state.updater = AppUpdateManager(eff_ws, current_version=PLANTMATICS_VERSION)
+    attach_user_auth_middleware(app)
 
     app.add_middleware(GZipMiddleware, minimum_size=1024)
 
@@ -264,7 +272,7 @@ def create_plantmatics_app(
         return build_voucher_evidence_pills(match)
 
     @app.post("/api/v2/jobs")
-    def api_submit_job(body: JobLaunchRequest) -> Dict[str, Any]:
+    def api_submit_job(body: JobLaunchRequest, request: Request) -> Dict[str, Any]:
         try:
             build_dynamic_dag_plan(
                 modalities=body.modalities,
@@ -275,10 +283,12 @@ def create_plantmatics_app(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         payload = body.model_dump()
+        payload["owner_user_id"] = get_user_key(request)
         act_study = getattr(app.state, "active_study", None)
         if isinstance(act_study, dict) and act_study.get("db_path"):
             payload.setdefault("db_path", str(act_study["db_path"]))
-            payload.setdefault("study_dir", str(act_study.get("study_dir") or ""))
+            sdir_str = str(act_study.get("study_dir") or "")
+            payload.setdefault("study_dir", sdir_str)
             if act_study.get("is_sandbox"):
                 payload["is_sandbox"] = True
                 payload["demo"] = False
@@ -293,9 +303,8 @@ def create_plantmatics_app(
             for k in ("countries", "states_provinces", "tdwg_regions", "bbox"):
                 if not payload.get(k) and act_study.get(k):
                     payload[k] = list(act_study[k])
-            h_plan_p = Path(str(act_study.get("study_dir") or "")) / "harvester_plan.json"
-            if h_plan_p.is_file():
-                payload.setdefault("harvester_plan_path", str(h_plan_p))
+            if sdir_str:
+                bind_study_plans_to_job_payload(Path(sdir_str), payload)
         hsess = getattr(app.state, "harvester_session", None)
         if isinstance(hsess, dict) and not payload.get("harvester_config"):
             payload["harvester_config"] = {
@@ -322,13 +331,13 @@ def create_plantmatics_app(
         return app.state.jobs.submit_job(payload)
 
     @app.get("/api/v2/jobs")
-    def api_list_jobs() -> Dict[str, Any]:
-        return {"jobs": app.state.jobs.list_jobs()}
+    def api_list_jobs(request: Request) -> Dict[str, Any]:
+        return {"jobs": app.state.jobs.list_jobs(owner_user_id=get_user_key(request))}
 
     @app.get("/api/v2/jobs/{job_id}")
-    def api_get_job(job_id: str) -> Dict[str, Any]:
+    def api_get_job(job_id: str, request: Request) -> Dict[str, Any]:
         rec = app.state.jobs.get_job(job_id)
-        if rec is None:
+        if rec is None or (rec.get("owner_user_id") not in (None, get_user_key(request))):
             raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
         return rec
 
@@ -338,6 +347,16 @@ def create_plantmatics_app(
             supplied = websocket.query_params.get("token", "")
             if not hmac.compare_digest(supplied, eff_token):
                 await websocket.close(code=4401)
+                return
+        store = get_profile_store(app)
+        ws_user = store.verify_session(extract_user_token(websocket)) if store.has_users() else None
+        if store.has_users() and ws_user is None:
+            await websocket.close(code=4401)
+            return
+        if isinstance(ws_user, dict) and ws_user.get("user_id"):
+            rec = app.state.jobs.get_job(job_id)
+            if rec is not None and rec.get("owner_user_id") not in (None, str(ws_user["user_id"])):
+                await websocket.close(code=4403)
                 return
         await websocket.accept()
         loop = asyncio.get_running_loop()

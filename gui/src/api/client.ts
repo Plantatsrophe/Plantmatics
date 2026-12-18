@@ -13,6 +13,7 @@ import type {
 export interface BackendConnection {
   baseUrl: string;
   apiToken?: string;
+  userToken?: string;
 }
 
 function defaultDesktopBaseUrl(): string {
@@ -44,7 +45,7 @@ export class PlantmaticsApiClient {
     try {
       const cfg = await tauri.invoke("get_backend_config");
       if (cfg?.base_url) {
-        this.setConnection({ baseUrl: cfg.base_url, apiToken: cfg.api_token || undefined });
+        this.setConnection({ ...this.conn, baseUrl: cfg.base_url, apiToken: cfg.api_token || undefined });
       }
     } catch {
       // keep default localhost backend URL
@@ -55,7 +56,23 @@ export class PlantmaticsApiClient {
     this.conn = {
       baseUrl: conn.baseUrl.replace(/\/$/, ""),
       apiToken: conn.apiToken,
+      userToken: conn.userToken ?? this.conn.userToken,
     };
+  }
+
+  setUserToken(token?: string): void { this.conn = { ...this.conn, userToken: token ? token.trim() : undefined }; }
+  getAuthHeaders(): Record<string, string> {
+    const h: Record<string, string> = {};
+    if (this.conn.apiToken) h.Authorization = `Bearer ${this.conn.apiToken}`;
+    if (this.conn.userToken) h["X-Plantmatics-User-Token"] = this.conn.userToken;
+    return h;
+  }
+  getAuthQueryString(prefix = "?"): string {
+    const p = new URLSearchParams();
+    if (this.conn.apiToken) p.set("token", this.conn.apiToken);
+    if (this.conn.userToken) p.set("user_token", this.conn.userToken);
+    const s = p.toString();
+    return s ? `${prefix}${s}` : "";
   }
 
   getConnection(): BackendConnection {
@@ -65,11 +82,9 @@ export class PlantmaticsApiClient {
   private async req<T>(path: string, init?: RequestInit): Promise<T> {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
+      ...this.getAuthHeaders(),
       ...(init?.headers as Record<string, string> | undefined),
     };
-    if (this.conn.apiToken) {
-      headers.Authorization = `Bearer ${this.conn.apiToken}`;
-    }
     let resp: Response;
     try {
       resp = await fetch(`${this.conn.baseUrl}${path}`, { ...init, headers });
@@ -83,25 +98,11 @@ export class PlantmaticsApiClient {
     return data as T;
   }
 
-  health(): Promise<{ status: string; version: string; auth_required: boolean; remote_ssh_attach_supported: boolean }> {
-    return this.req("/api/v2/health");
-  }
-
-  listBauplans(): Promise<{ bauplans: BauplanProfile[] }> {
-    return this.req("/api/v2/bauplans");
-  }
-
-  listRecipes(): Promise<{ recipes: GoalRecipe[] }> {
-    return this.req("/api/v2/ui/recipes");
-  }
-
-  listTutorials(): Promise<{ tutorials: TutorialSummary[] }> {
-    return this.req("/api/v2/tutorials");
-  }
-
-  getTutorial(id: string): Promise<TutorialCohort> {
-    return this.req(`/api/v2/tutorials/${encodeURIComponent(id)}`);
-  }
+  health(): Promise<{ status: string; version: string; auth_required: boolean; remote_ssh_attach_supported: boolean }> { return this.req("/api/v2/health"); }
+  listBauplans(): Promise<{ bauplans: BauplanProfile[] }> { return this.req("/api/v2/bauplans"); }
+  listRecipes(): Promise<{ recipes: GoalRecipe[] }> { return this.req("/api/v2/ui/recipes"); }
+  listTutorials(): Promise<{ tutorials: TutorialSummary[] }> { return this.req("/api/v2/tutorials"); }
+  getTutorial(id: string): Promise<TutorialCohort> { return this.req(`/api/v2/tutorials/${encodeURIComponent(id)}`); }
 
   launchTutorial(id: string): Promise<{ study: Record<string, unknown>; tutorial: TutorialCohort; vouchers: Array<Record<string, unknown>>; has_completed_run: boolean; vision_models_ready?: boolean }> {
     return this.req(`/api/v2/tutorials/${encodeURIComponent(id)}/launch`, { method: "POST", body: "{}" });
@@ -234,7 +235,7 @@ export class PlantmaticsApiClient {
     return this.req(`/api/v2/projects/${encodeURIComponent(studyId)}/scope`, { method: "PATCH", body: JSON.stringify(payload) });
   }
 
-  activateProject(studyId: string): Promise<{ study: Record<string, unknown>; voucher_count: number; vouchers: Array<Record<string, unknown>>; has_completed_run?: boolean; evidence_manifest?: Record<string, unknown> | null }> {
+  activateProject(studyId: string): Promise<{ study: Record<string, unknown>; voucher_count: number; vouchers: Array<Record<string, unknown>>; has_completed_run?: boolean; evidence_manifest?: Record<string, unknown> | null; project_state?: Record<string, unknown> | null }> {
     return this.req(`/api/v2/projects/${encodeURIComponent(studyId)}/activate`, { method: "POST", body: "{}" });
   }
 
@@ -470,7 +471,7 @@ export class PlantmaticsApiClient {
     const wsBase = this.conn.baseUrl
       ? this.conn.baseUrl.replace(/^http/, "ws")
       : `${loc?.protocol === "https:" ? "wss:" : "ws:"}//${loc?.host || "127.0.0.1:8765"}`;
-    const qs = this.conn.apiToken ? `?token=${encodeURIComponent(this.conn.apiToken)}` : "";
+    const qs = this.getAuthQueryString("?");
     const ws = new WebSocket(`${wsBase}/ws/v2/jobs/${encodeURIComponent(jobId)}${qs}`);
     ws.onmessage = (msg) => {
       try {

@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import { apiClient } from "../api/client";
 import type { PersistedSession, StudySummary } from "../hooks/useSessionPersistence";
+import type { ResearcherProfile } from "../types/authAndProjectState";
 import type {
   AppUpdateStatus,
   BauplanProfile,
@@ -40,6 +41,9 @@ interface StudioModalsProps {
   onInspectVoucher?: (cat: string) => void;
   session: PersistedSession;
   setSession: Dispatch<SetStateAction<PersistedSession>>;
+  activeUser?: ResearcherProfile | null;
+  onUpdateUserProfile?: (patch: { display_name?: string; curator_orcid?: string; herbarium_header?: string; theme?: string; locale?: string }) => Promise<void>;
+  onAccountDeleted?: () => Promise<void>;
   bauplans: BauplanProfile[];
   vouchers?: SandboxVoucher[];
   modalities: string[];
@@ -108,14 +112,19 @@ export function StudioModals(p: StudioModalsProps) {
         activeEvoMode={session.activeEvoMode}
         modalities={p.modalities}
         curator={session.curator}
+        activeUser={p.activeUser}
         customAlpha={p.customAlpha}
         benchCsv={p.benchCsv}
         updateStatus={p.updateStatus}
         onClose={() => p.close("settings")}
-        onChangeTheme={(theme) => setSession((s) => ({ ...s, theme }))}
-        onChangeLocale={(locale) => setSession((s) => ({ ...s, locale }))}
+        onChangeTheme={(theme) => { setSession((s) => ({ ...s, theme })); void p.onUpdateUserProfile?.({ theme }); }}
+        onChangeLocale={(locale) => { setSession((s) => ({ ...s, locale })); void p.onUpdateUserProfile?.({ locale }); }}
         onChangeProjectScope={p.onUpdateProjectScope}
-        onChangeCurator={(curator) => setSession((s) => ({ ...s, curator }))}
+        onChangeCurator={(curator) => {
+          setSession((s) => ({ ...s, curator }));
+          void p.onUpdateUserProfile?.({ display_name: curator.curatorName, curator_orcid: curator.curatorOrcid, herbarium_header: curator.herbariumHeader || "" });
+        }}
+        onAccountDeleted={p.onAccountDeleted}
         onChangeCustomAlpha={p.onChangeCustomAlpha}
         onChangeBenchCsv={p.onChangeBenchCsv}
         onUpdateStatusChange={p.onUpdateStatusChange}

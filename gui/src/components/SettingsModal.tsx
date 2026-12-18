@@ -27,6 +27,7 @@ import { SettingsComputeTab } from "./SettingsComputeTab";
 import { SettingsConnectionsTab } from "./SettingsConnectionsTab";
 import { SettingsCuratorTab } from "./SettingsCuratorTab";
 import { SettingsUpdatesTab } from "./SettingsUpdatesTab";
+import type { ResearcherProfile } from "../types/authAndProjectState";
 import type {
   AppUpdateStatus,
   AuthorityBootstrapResponse,
@@ -52,6 +53,7 @@ interface SettingsModalProps {
   activeEvoMode: string;
   modalities?: string[];
   curator: CuratorProfile;
+  activeUser?: ResearcherProfile | null;
   customAlpha: string;
   benchCsv: string;
   updateStatus: AppUpdateStatus | null;
@@ -60,6 +62,7 @@ interface SettingsModalProps {
   onChangeLocale: (l: LocaleCode) => void;
   onChangeProjectScope: (scope: StudyScopePayload, bauplanId: string, evoMode: string) => Promise<void> | void;
   onChangeCurator: (c: CuratorProfile) => void;
+  onAccountDeleted?: () => Promise<void>;
   onChangeCustomAlpha: (val: string) => void;
   onChangeBenchCsv: (val: string) => void;
   onUpdateStatusChange: (next: AppUpdateStatus) => void;
@@ -425,7 +428,9 @@ export function SettingsModal(props: SettingsModalProps) {
             {tab === "curator" && (
               <SettingsCuratorTab
                 curator={props.curator}
+                activeUser={props.activeUser}
                 onChangeCurator={props.onChangeCurator}
+                onAccountDeleted={props.onAccountDeleted}
                 onToast={props.onToast}
               />
             )}

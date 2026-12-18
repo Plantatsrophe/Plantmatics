@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiClient } from "./api/client";
 import { studyIntakeHpcApi } from "./api/studyIntakeHpcApi";
 import { ActionFeedbackPopup, inferToastKind, type ToastKind, type ToastNotice } from "./components/ActionFeedbackPopup";
@@ -6,11 +6,15 @@ import type { HelpModalTabId } from "./components/ShortcutsModal";
 import { normalizeErrorToStructured, type StructuredErrorInfo } from "./utils/errorCatalog";
 import { AppSidebar } from "./components/AppSidebar";
 import { CoachMarkOverlay } from "./components/CoachMarkOverlay";
+import { ResearcherAuthGate } from "./components/ResearcherAuthGate";
 import { StudioModals } from "./components/StudioModals";
+import { StudioWorkspaceView, syncMorphAfterRun } from "./components/StudioWorkspaceView";
 import { StartupSplashOverlay } from "./components/StartupSplashOverlay";
 import { TopCommandBar } from "./components/TopCommandBar";
 import { useInstallManager } from "./hooks/useInstallManager";
+import { useProjectImageState } from "./hooks/useProjectImageState";
 import { useSandboxTutorial } from "./hooks/useSandboxTutorial";
+import { useUserAuth } from "./hooks/useUserAuth";
 import { type CreateStudyPayload } from "./components/NewStudyModal";
 import { applyScopeToSession, applyStudyToSession, type StudySummary, useSessionPersistence } from "./hooks/useSessionPersistence";
 import { useStudyCrud } from "./hooks/useStudyCrud";
@@ -18,19 +22,9 @@ import { usePipelineRunner, useStudioHotkeys, useStudioUndoAndProjects } from ".
 import { applyLocalVoucherMutation, buildStudioPaletteCommands } from "./utils/commands";
 import { syncTauriActiveWorkGuard, toggleDesktopFullscreen } from "./utils/nativeFiles";
 import type { StudyScopePayload } from "./utils/projectScope";
+import type { ProjectStateSnapshot } from "./types/authAndProjectState";
 import type { BauplanProfile, CommunityPlugin, EcologySessionResponse, GenomicsSessionResponse, GoalRecipe, HarvestSessionSummary, MorphSessionResponse, SandboxVoucher, SettingsTabId, TutorialSummary, TypeModalRequest, WorkspaceId } from "./types/plantmatics";
 import type { CaptionMethodsBundle } from "./types/synthesis";
-import { WelcomeHub } from "./workspaces/WelcomeHub";
-
-const AnalysisComposer = lazy(() => import("./workspaces/AnalysisComposer").then((m) => ({ default: m.AnalysisComposer })));
-const EcologyStudioWorkspace = lazy(() => import("./workspaces/EcologyStudioWorkspace").then((m) => ({ default: m.EcologyStudioWorkspace })));
-const GenomicsStudioWorkspace = lazy(() => import("./workspaces/GenomicsStudioWorkspace").then((m) => ({ default: m.GenomicsStudioWorkspace })));
-const MorphometricsStudioWorkspace = lazy(() => import("./workspaces/MorphometricsStudioWorkspace").then((m) => ({ default: m.MorphometricsStudioWorkspace })));
-const PublicationStudio = lazy(() => import("./workspaces/PublicationStudio").then((m) => ({ default: m.PublicationStudio })));
-const SidecarPluginStudio = lazy(() => import("./workspaces/SidecarPluginStudio").then((m) => ({ default: m.SidecarPluginStudio })));
-const SpecimenBench = lazy(() => import("./workspaces/SpecimenBench").then((m) => ({ default: m.SpecimenBench })));
-const TriageMapsWorkspace = lazy(() => import("./workspaces/TriageMapsWorkspace").then((m) => ({ default: m.TriageMapsWorkspace })));
-const VoucherHarvesterWorkspace = lazy(() => import("./workspaces/VoucherHarvesterWorkspace").then((m) => ({ default: m.VoucherHarvesterWorkspace })));
 
 export function App() {
   const [session, setSession] = useSessionPersistence();
@@ -107,14 +101,6 @@ export function App() {
   const handleToggleFullscreen = useCallback(() => { void toggleDesktopFullscreen(); }, []);
   const handleUndoLast = useCallback(() => popUndo(setVouchers, curator.curatorName, curator.curatorOrcid), [popUndo, curator.curatorName, curator.curatorOrcid]);
 
-  useStudioHotkeys({
-    onTogglePalette: useCallback(() => setModals((m) => ({ ...m, palette: !m.palette })), []),
-    onToggleSidebar: useCallback(() => setSession((p) => ({ ...p, sidebarCollapsed: !p.sidebarCollapsed })), [setSession]),
-    onUndo: useCallback(() => void handleUndoLast(), [handleUndoLast]),
-    onToggleShortcuts: useCallback(() => setModals((m) => ({ ...m, shortcuts: !m.shortcuts })), []),
-    onToggleFullscreen: handleToggleFullscreen,
-  });
-
   const clearModalitySessions = useCallback(() => {
     setHarvesterSession(null); setMorphSession(null); setEcologySession(null); setGenomicsSession(null);
   }, []);
@@ -122,48 +108,80 @@ export function App() {
     clearModalitySessions, setSession, setVouchers, setSelectedCatalog, setWorkspace,
     onOpenInstallWizard: () => install.setWizardOpen(true), showToast,
   });
-  const hydrateLiveStudy = useCallback(async (studyId: string) => {
+  const isSandboxStudy = Boolean(activeStudy?.is_sandbox || sandbox.activeTutorial);
+  const isLiveStudy = Boolean(activeStudy && !isSandboxStudy);
+  const projectImg = useProjectImageState({
+    activeStudy, isLiveStudy, workspace, modalities, customAlpha, benchCsv, selectedCatalog, verifiedCatalogs,
+    taxonColorOverrides, syncedCaptionBundle, harvesterSession, morphSession, ecologySession, genomicsSession,
+    setWorkspace, setModalities, setCustomAlpha, setBenchCsv, setSelectedCatalog, setVerifiedCatalogs,
+    setTaxonColorOverrides, setSyncedCaptionBundle, setHarvesterSession, setMorphSession, setEcologySession,
+    setGenomicsSession, setSession, setVouchers, setHasCompletedRun: sandbox.setHasCompletedRun,
+    clearSandboxTutorial: () => sandbox.setActiveTutorial(null), refreshProjects, showToast,
+  });
+
+  useStudioHotkeys({
+    onTogglePalette: useCallback(() => setModals((m) => ({ ...m, palette: !m.palette })), []),
+    onToggleSidebar: useCallback(() => setSession((p) => ({ ...p, sidebarCollapsed: !p.sidebarCollapsed })), [setSession]),
+    onUndo: useCallback(() => void handleUndoLast(), [handleUndoLast]),
+    onSaveProject: useCallback(() => { void projectImg.saveCurrentProject(false); }, [projectImg.saveCurrentProject]),
+    onToggleShortcuts: useCallback(() => setModals((m) => ({ ...m, shortcuts: !m.shortcuts })), []),
+    onToggleFullscreen: handleToggleFullscreen,
+  });
+
+  const resetWorkspaceForUserSwitch = useCallback(() => {
+    sandbox.setActiveTutorial(null);
+    sandbox.setHasCompletedRun(false);
     clearModalitySessions();
+    projectImg.applySnapshot(null, "");
+    setVouchers([]);
+    studio.setRecentStudies([]);
+    setSession((p) => ({ ...p, activeStudy: null, lastLiveStudy: null }));
+    setWorkspace("welcome_hub");
+  }, [sandbox.setActiveTutorial, sandbox.setHasCompletedRun, clearModalitySessions, projectImg.applySnapshot, studio.setRecentStudies, setSession]);
+
+  const userAuth = useUserAuth({
+    setSession,
+    onResetWorkspaceForSwitch: resetWorkspaceForUserSwitch,
+    onAuthenticatedReady: async () => { await Promise.allSettled([refreshProjects(), refreshHistory(), refreshInstallStatus(false)]); },
+    showToast,
+  });
+
+  const hydrateLiveStudy = useCallback(async (studyId: string) => {
     const res = await apiClient.activateProject(studyId);
     const hydrated = (res.vouchers || []) as unknown as SandboxVoucher[];
     setVouchers(hydrated);
-    setSelectedCatalog(hydrated[0]?.catalogNumber || "");
+    projectImg.applySnapshot((res.project_state as Partial<ProjectStateSnapshot> | null) || null, hydrated[0]?.catalogNumber || "");
     if (typeof res.has_completed_run === "boolean") sandbox.setHasCompletedRun(res.has_completed_run);
     return res;
-  }, [clearModalitySessions, sandbox.setHasCompletedRun]);
+  }, [projectImg.applySnapshot, sandbox.setHasCompletedRun]);
   const studyCrud = useStudyCrud({ activeStudy, curator, setSession, refreshProjects, hydrateLiveStudy, clearModalitySessions, setVouchers, showToast });
 
   const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
 
-  const hydrateFullStudio = useCallback(async () => {
+  const hydrateFullStudio = useCallback(async (isCancelled?: () => boolean) => {
+    const stale = () => Boolean(isCancelled?.()) || !mountedRef.current;
     await apiClient.syncNativeBackendConfig();
     await apiClient.health();
-    if (!mountedRef.current) return;
+    if (stale()) return;
+    const authSt = await userAuth.refreshAuthStatus().catch(() => null);
+    if (stale()) return;
+    const canReadUserScope = !authSt || !authSt.has_users || authSt.authenticated;
     const [bpRes, rcRes, tuRes, hbRes] = await Promise.allSettled([
       apiClient.listBauplans(), apiClient.listRecipes(), apiClient.listTutorials(), apiClient.listPluginHub(),
-      refreshInstallStatus(true), refreshProjects(), refreshHistory(),
+      refreshInstallStatus(true),
+      ...(canReadUserScope ? [refreshProjects(), refreshHistory()] : []),
     ]);
-    if (!mountedRef.current) return;
+    if (stale()) return;
     if (bpRes.status === "fulfilled") setBauplans(bpRes.value.bauplans || []);
     if (rcRes.status === "fulfilled") setRecipes(rcRes.value.recipes || []);
     if (tuRes.status === "fulfilled") setTutorials(tuRes.value.tutorials || []);
     if (hbRes.status === "fulfilled") setHubPlugins(hbRes.value.plugins || []);
     setBackendHealthy(true);
-    if (activeStudy?.study_id && !activeStudy.is_sandbox) {
-      try {
-        await hydrateLiveStudy(activeStudy.study_id);
-        return;
-      } catch {
-        setSession((p) => ({ ...p, activeStudy: null }));
-      }
+    if (canReadUserScope && activeStudy?.study_id && !activeStudy.is_sandbox) {
+      try { await hydrateLiveStudy(activeStudy.study_id); } catch { if (!stale()) setSession((p) => ({ ...p, activeStudy: null })); }
     }
-    setVouchers([]);
-    setSelectedCatalog("");
-  }, [refreshInstallStatus, refreshProjects, refreshHistory, hydrateLiveStudy]);
+  }, [userAuth.refreshAuthStatus, refreshInstallStatus, refreshProjects, refreshHistory, hydrateLiveStudy]);
 
   useEffect(() => {
     if (backendHealthy) return;
@@ -172,7 +190,7 @@ export function App() {
     let cancelled = false;
     const probe = () => {
       if (cancelled || !mountedRef.current) return;
-      void hydrateFullStudio().catch(() => {
+      void hydrateFullStudio(() => cancelled).catch(() => {
         if (cancelled || !mountedRef.current) return;
         attempts += 1;
         timer = window.setTimeout(probe, attempts < 15 ? 800 : 2500);
@@ -243,17 +261,25 @@ export function App() {
 
   const handleSelectStudy = useCallback(
     (study: StudySummary) => {
-      sandbox.setActiveTutorial(null);
-      setSession((p) => applyStudyToSession(p, study));
-      void hydrateLiveStudy(study.study_id).then((res) => {
-        showToast(`Opened live study "${study.name}" (${res.voucher_count} vouchers).`, "success");
-      }).catch((err) => {
-        setVouchers([]);
-        showToast(`Opened study "${study.name}", but failed to load vouchers: ${err instanceof Error ? err.message : String(err)}`, "error");
-      });
-      setWorkspace("composer");
+      void (async () => {
+        if (isLiveStudy && activeStudy?.study_id && activeStudy.study_id !== study.study_id) {
+          await projectImg.saveCurrentProject(true);
+        }
+        sandbox.setActiveTutorial(null);
+        setSession((p) => applyStudyToSession(p, study));
+        try {
+          const res = await hydrateLiveStudy(study.study_id);
+          const savedWs = (res.project_state as Partial<ProjectStateSnapshot> | null)?.active_workspace;
+          setWorkspace(savedWs && savedWs !== "welcome_hub" ? savedWs : "composer");
+          showToast(`Opened "${study.name}" (${res.voucher_count} vouchers — settings & workflow restored).`, "success");
+        } catch (err) {
+          setVouchers([]);
+          setWorkspace("composer");
+          showToast(`Opened study "${study.name}", but failed to load vouchers: ${err instanceof Error ? err.message : String(err)}`, "error");
+        }
+      })();
     },
-    [setSession, hydrateLiveStudy, showToast],
+    [isLiveStudy, activeStudy?.study_id, projectImg.saveCurrentProject, sandbox.setActiveTutorial, setSession, hydrateLiveStudy, showToast],
   );
 
   const handleCuratorialAction = useCallback(
@@ -279,17 +305,19 @@ export function App() {
         openDownloads: () => setModals((m) => ({ ...m, downloads: true })),
         openInstallWizard: () => install.setWizardOpen(true),
         openNewStudy: () => setModals((m) => ({ ...m, newStudy: true })),
+        saveProject: isLiveStudy ? () => { void projectImg.saveCurrentProject(false); } : undefined,
+        exportPmproj: isLiveStudy ? () => { void projectImg.exportPmprojFile(); } : undefined,
+        importPmproj: () => { void projectImg.importPmprojFile(); },
+        lockSwitchUser: () => { void userAuth.lockOrSwitchResearcher(async () => { await projectImg.saveCurrentProject(true); }); },
         openShortcuts: () => setModals((m) => ({ ...m, shortcuts: true })), openLegalNotices: () => openHelpAt("licenses"),
         openHistory: () => setModals((m) => ({ ...m, history: true })),
         toggleSidebar: () => setSession((p) => ({ ...p, sidebarCollapsed: !p.sidebarCollapsed })),
         undoLast: () => void handleUndoLast(),
       }),
-    [openSettingsAt, openHelpAt, startTutorial, install.setWizardOpen, setSession, handleUndoLast],
+    [openSettingsAt, openHelpAt, startTutorial, install.setWizardOpen, setSession, handleUndoLast, isLiveStudy, projectImg.saveCurrentProject, projectImg.exportPmprojFile, projectImg.importPmprojFile, userAuth.lockOrSwitchResearcher],
   );
 
   const misidCount = useMemo(() => vouchers.filter((v) => v.triage_status === "Likely_Misidentification" || v.triage_status === "Suspected_Misidentification").length, [vouchers]);
-  const isSandboxStudy = Boolean(activeStudy?.is_sandbox || sandbox.activeTutorial);
-  const isLiveStudy = Boolean(activeStudy && !isSandboxStudy);
 
   return (
     <div className={`app-frame ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
@@ -310,10 +338,17 @@ export function App() {
           activeStudyId={activeStudy?.study_id} activeStudyName={activeStudy?.name} lastLiveStudy={lastLiveStudy} recentStudies={studio.recentStudies}
           backendHealthy={backendHealthy} acceleratorBadge={install.installStatus?.gpu_runtime?.accelerator_badge} gpuAccelerated={Boolean(install.installStatus?.gpu_runtime?.gpu_enabled)}
           updateAvailable={Boolean(install.updateStatus?.update_available)} updateStatus={install.updateStatus} downloads={install.downloads}
-          pipelineProgress={runner.pipelineProgress} onSelectStudy={handleSelectStudy}
+          pipelineProgress={runner.pipelineProgress} activeUser={userAuth.activeUser} hasUsers={Boolean(userAuth.authStatus?.has_users)}
+          savingProject={projectImg.saving} lastSavedAt={projectImg.lastSavedAt} onSelectStudy={handleSelectStudy}
           onResetSandbox={() => void sandbox.resetSandboxTutorial()} onExitSandbox={() => void sandbox.exitSandboxTutorial()}
           onOpenNewStudy={() => setModals((m) => ({ ...m, newStudy: true }))}
+          onSaveProject={() => projectImg.saveCurrentProject(false)}
+          onExportPmproj={() => projectImg.exportPmprojFile()}
+          onImportPmproj={(f) => projectImg.importPmprojFile(f)}
           onImportRocrate={async (f) => { const st = await studyCrud.importRocrateFile(f); if (st) setWorkspace("specimen_bench_3col"); }}
+          onOpenAuthGate={userAuth.openAuthGate}
+          onLockSwitchUser={() => userAuth.lockOrSwitchResearcher(async () => { await projectImg.saveCurrentProject(true); })}
+          onOpenProfileSettings={() => openSettingsAt("curator")}
           onOpenPalette={() => setModals((m) => ({ ...m, palette: true }))}
           onOpenDownloads={() => setModals((m) => ({ ...m, downloads: true }))} onOpenSettings={() => openSettingsAt("appearance")} onOpenComputeSettings={() => openSettingsAt("compute")} onOpenUpdates={() => openSettingsAt("updates")}
         />
@@ -330,137 +365,62 @@ export function App() {
           onDismiss={() => sandbox.setActiveTutorial(null)}
         />
 
-        <main className="workspace-body" role="main">
-          <Suspense fallback={<div className="panel-card muted" style={{ maxWidth: 420, margin: "40px auto", textAlign: "center", fontSize: 13 }}>Loading workspace...</div>}>
-          {workspace === "welcome_hub" && (
-            <WelcomeHub
-              locale={locale} tutorials={tutorials} recipes={recipes} completedTutorials={sandbox.completedTutorials}
-              recentStudies={studio.recentStudies} activeStudyId={activeStudy?.study_id} installStatus={install.installStatus}
-              onOpenNewStudy={() => setModals((m) => ({ ...m, newStudy: true }))} onSelectStudy={handleSelectStudy}
-              onRevealStudyFolder={(dir) => void studyCrud.revealFolder(dir)} onRenameStudy={studyCrud.renameStudy}
-              onDuplicateStudy={studyCrud.duplicateStudy} onDeleteStudy={studyCrud.deleteStudy}
-              onImportRocrate={async (f) => { const st = await studyCrud.importRocrateFile(f); if (st) setWorkspace("specimen_bench_3col"); }}
-              onStartTutorial={startTutorial}
-              onSelectRecipe={(rec) => {
-                setModalities(rec.modalities);
-                setWorkspace("composer");
-                showToast(isLiveStudy ? `Applied workflow recipe: ${rec.title}` : `Applied recipe "${rec.title}" (Sandbox Mode — create or open a Live Study to run on your vouchers).`, "info");
-              }}
-              onOpenInstallWizard={() => install.setWizardOpen(true)} onOpenDownloads={() => setModals((m) => ({ ...m, downloads: true }))}
-              onOpenSettings={() => openSettingsAt("project")}
-            />
-          )}
-
-          {workspace === "composer" && (
-            <AnalysisComposer
-              locale={locale} recipes={recipes} activeGenus={activeGenus} activeGenera={activeGenera} activeFamily={activeFamily}
-              activeSpecies={activeSpecies} activeGeographicScope={activeGeographicScope} activeCountries={activeCountries}
-              activeStatesProvinces={activeStatesProvinces} activeTdwgRegions={activeTdwgRegions}
-              activeBauplanId={activeBauplanId} activeEvoMode={activeEvoMode} modalities={modalities}
-              customAlpha={customAlpha} benchCsv={benchCsv} voucherCount={vouchers.length} misidCount={misidCount}
-              isLiveStudy={isLiveStudy} isSandboxStudy={isSandboxStudy} computeRevision={computeRev}
-              acceleratorBadge={install.installStatus?.gpu_runtime?.accelerator_badge} gpuAccelerated={Boolean(install.installStatus?.gpu_runtime?.gpu_enabled)}
-              harvesterSummary={harvesterSession ? { portalsCount: harvesterSession.selected_portals.length, uniqueVouchers: harvesterSession.n_unique_vouchers, doi: harvesterSession.gbif_download_doi } : null}
-              morphSummary={morphSession ? { filesCount: morphSession.profile.files.length, selectedCount: morphSession.plan.n_selected, totalCount: morphSession.plan.n_total, tierLabel: morphSession.plan.step07_morph_tier_label } : null}
-              ecologySummary={ecologySession ? { filesCount: ecologySession.profile.files.length, selectedCount: ecologySession.plan.n_selected, totalCount: ecologySession.plan.n_total, tierLabel: ecologySession.plan.step07_eco_tier_label } : null}
-              genomicsSummary={genomicsSession ? { filesCount: genomicsSession.profile.files.length, selectedCount: genomicsSession.plan.n_selected, totalCount: genomicsSession.plan.n_total, tierLabel: genomicsSession.plan.step07_genomic_tier_label } : null}
-              pipelineProgress={runner.pipelineProgress} onChangeModalities={setModalities} onChangeBenchCsv={setBenchCsv}
-              onLaunchJob={(overrides, dryRun) =>
-                runner.launchJob({
-                  modalities, activeGenus, activeFamily, activeSpecies, autoRecruitNeighbors: activeAutoRecruitNeighbors,
-                  geographicScope: activeGeographicScope, countries: activeCountries, statesProvinces: activeStatesProvinces,
-                  tdwgRegions: activeTdwgRegions, bbox: activeBbox, activeBauplanId, activeEvoMode, benchCsv, overrides, dryRun,
-                  studyId: activeStudy?.study_id,
-                  onCompleted: () => {
-                    if (activeStudy?.study_id) {
-                      void hydrateLiveStudy(activeStudy.study_id);
-                      if (!dryRun) {
-                        void apiClient.syncMorphStudy(activeGenus, activeBauplanId).then(setMorphSession).catch(() => undefined);
-                        sandbox.markRunCompleted();
-                      }
-                      void refreshProjects();
-                    }
-                  },
-                })
-              }
-              onCancelJob={runner.cancelActiveJob} onNavigateWorkspace={setWorkspace}
-              onOpenAnalysisSettings={() => openSettingsAt("analysis")} onOpenComputeSettings={() => openSettingsAt("compute")} onToast={showToast}
-            />
-          )}
-
-          {workspace === "voucher_harvester" && (
-            <VoucherHarvesterWorkspace
-              locale={locale} activeStudyId={activeStudy?.study_id} activeTaxonRankMode={activeTaxonRankMode}
-              activeGenus={activeGenus} activeGenera={activeGenera} activeFamily={activeFamily} activeSpecies={activeSpecies}
-              activeGeographicScope={activeGeographicScope} activeCountries={activeCountries} activeStatesProvinces={activeStatesProvinces}
-              activeTdwgRegions={activeTdwgRegions} activeBbox={activeBbox} activeBauplanId={activeBauplanId}
-              onUpdateStudyScope={(sc) => handleUpdateProjectScope(sc)}
-              onSessionChange={(s) => { setHarvesterSession(s); if (isLiveStudy && activeStudy?.study_id && s) { void hydrateLiveStudy(activeStudy.study_id); void refreshProjects(); } }}
-              onNavigateWorkspace={setWorkspace} onOpenPortalSettings={() => openSettingsAt("connections")} onToast={showToast}
-            />
-          )}
-
-          {workspace === "specimen_bench_3col" && (
-            <SpecimenBench vouchers={vouchers} activeGenus={activeGenus} activeBauplanId={activeBauplanId} curator={curator} selectedCatalog={selectedCatalog} verifiedCatalogs={verifiedCatalogs} autoAdvance={autoAdvance} locale={locale} isLiveStudy={isLiveStudy || isSandboxStudy} activeStudyId={activeStudy?.study_id} activeStudyName={activeStudy?.name} onOpenHarvester={() => setWorkspace("voucher_harvester")} onOpenComposer={() => setWorkspace("composer")} onOpenWelcome={() => setWorkspace("welcome_hub")} onOpenInstallWizard={() => install.setWizardOpen(true)} onSelectCatalog={setSelectedCatalog} onToggleAutoAdvance={() => setSession((p) => ({ ...p, autoAdvance: !p.autoAdvance }))} onOpenHistory={() => setModals((m) => ({ ...m, history: true }))} onPrintSlip={studyCrud.printSlip} onCuratorialAction={handleCuratorialAction} onJumpToPlot={() => setWorkspace("triage_maps")} onOpenCuratorSettings={() => openSettingsAt("curator")} onOpenTypeModal={setTypeModalReq} onToast={showToast} />
-          )}
-
-          {workspace === "morphometrics_studio" && (
-            <MorphometricsStudioWorkspace
-              locale={locale} activeGenus={activeGenus} activeBauplanId={activeBauplanId}
-              onSessionChange={setMorphSession}
-              onChangeActiveBauplan={(bid) => setSession((p) => ({ ...p, activeBauplanId: bid }))}
-              onNavigateWorkspace={setWorkspace} onToast={showToast}
-            />
-          )}
-
-          {workspace === "ecology_studio" && (
-            <EcologyStudioWorkspace locale={locale} activeGenus={activeGenus} activeBauplanId={activeBauplanId} onSessionChange={setEcologySession} onNavigateWorkspace={setWorkspace} onToast={showToast} />
-          )}
-
-          {workspace === "genomics_studio" && (
-            <GenomicsStudioWorkspace locale={locale} activeGenus={activeGenus} onSessionChange={setGenomicsSession} onNavigateWorkspace={setWorkspace} onToast={showToast} />
-          )}
-
-          {workspace === "triage_maps" && (
-            <TriageMapsWorkspace
-              vouchers={vouchers} selectedCatalog={selectedCatalog} locale={locale} activeGenus={activeGenus}
-              activeBauplanId={activeBauplanId} activeEvoMode={activeEvoMode} studyExportsDir={activeStudy?.exports_dir}
-              taxonColorOverrides={taxonColorOverrides} onChangeTaxonColorOverrides={setTaxonColorOverrides}
-              onSyncCaptionBundle={setSyncedCaptionBundle} onSelectCatalog={setSelectedCatalog} typeDesigRev={typeDesigRev} onOpenTypeModal={setTypeModalReq}
-              onInspectVoucher={(cat) => { setSelectedCatalog(cat); setWorkspace("specimen_bench_3col"); }} onToast={showToast}
-            />
-          )}
-
-          {workspace === "publication_studio" && (
-            <PublicationStudio
-              vouchers={vouchers} verifiedCatalogs={verifiedCatalogs} curator={curator} activeGenus={activeGenus}
-              activeBauplanId={activeBauplanId} activeEvoMode={activeEvoMode} activeModalities={modalities}
-              studyExportsDir={activeStudy?.exports_dir} syncedCaptionBundle={syncedCaptionBundle} locale={locale} typeDesigRev={typeDesigRev} onOpenTypeModal={setTypeModalReq}
-              onRevealExports={(dir) => void studyCrud.revealFolder(dir)} onOpenVaultSettings={() => openSettingsAt("curator")} onToast={showToast}
-            />
-          )}
-
-          {workspace === "sidecar_studio" && (
-            <SidecarPluginStudio
-              locale={locale} activeBauplanId={activeBauplanId} curator={curator} sampleVoucher={vouchers[0] || null}
-              vouchers={vouchers} hubPlugins={hubPlugins} downloads={install.downloads} studyExportsDir={activeStudy?.exports_dir}
-              onDownloadPluginPack={async (pl) => {
-                await startDownloadAsset({ asset_id: pl.plugin_id, title: pl.name, category: "Community .pmplugin Pack", total_mb: pl.size_mb });
-                if (activeBauplanId === "auto" || !isLiveStudy) {
-                  setSession((p) => ({ ...p, activeBauplanId: pl.bauplan_id }));
-                } else if (pl.bauplan_id !== activeBauplanId) {
-                  showToast(`Installed "${pl.name}". Your active study bauplan (${activeBauplanId}) was preserved.`, "info");
+        <StudioWorkspaceView
+          workspace={workspace} locale={locale} activeStudy={activeStudy} isLiveStudy={isLiveStudy} isSandboxStudy={isSandboxStudy}
+          activeTaxonRankMode={activeTaxonRankMode} activeGenus={activeGenus} activeGenera={activeGenera} activeFamily={activeFamily}
+          activeSpecies={activeSpecies} activeAutoRecruitNeighbors={activeAutoRecruitNeighbors} activeGeographicScope={activeGeographicScope}
+          activeCountries={activeCountries} activeStatesProvinces={activeStatesProvinces} activeTdwgRegions={activeTdwgRegions}
+          activeBbox={activeBbox} activeBauplanId={activeBauplanId} activeEvoMode={activeEvoMode} curator={curator} autoAdvance={autoAdvance}
+          tutorials={tutorials} recipes={recipes} completedTutorials={sandbox.completedTutorials} recentStudies={studio.recentStudies}
+          installStatus={install.installStatus} downloads={install.downloads} hubPlugins={hubPlugins} modalities={modalities}
+          customAlpha={customAlpha} benchCsv={benchCsv} computeRev={computeRev} typeDesigRev={typeDesigRev} vouchers={vouchers}
+          misidCount={misidCount} selectedCatalog={selectedCatalog} verifiedCatalogs={verifiedCatalogs}
+          taxonColorOverrides={taxonColorOverrides} syncedCaptionBundle={syncedCaptionBundle}
+          harvesterSession={harvesterSession} morphSession={morphSession} ecologySession={ecologySession} genomicsSession={genomicsSession}
+          pipelineProgress={runner.pipelineProgress} setWorkspace={setWorkspace} setModalities={setModalities} setBenchCsv={setBenchCsv}
+          setSelectedCatalog={setSelectedCatalog} setTaxonColorOverrides={setTaxonColorOverrides} setSyncedCaptionBundle={setSyncedCaptionBundle}
+          setHarvesterSession={setHarvesterSession} setMorphSession={setMorphSession} setEcologySession={setEcologySession}
+          setGenomicsSession={setGenomicsSession} setTypeModalReq={setTypeModalReq}
+          onChangeActiveBauplan={(bid) => setSession((p) => ({ ...p, activeBauplanId: bid }))}
+          onToggleAutoAdvance={() => setSession((p) => ({ ...p, autoAdvance: !p.autoAdvance }))}
+          onOpenNewStudy={() => setModals((m) => ({ ...m, newStudy: true }))}
+          onOpenInstallWizard={() => install.setWizardOpen(true)}
+          onOpenDownloads={() => setModals((m) => ({ ...m, downloads: true }))}
+          onOpenHistory={() => setModals((m) => ({ ...m, history: true }))}
+          onOpenSettingsAt={openSettingsAt} onSelectStudy={handleSelectStudy}
+          onRevealFolder={(dir) => void studyCrud.revealFolder(dir)} onRenameStudy={studyCrud.renameStudy}
+          onDuplicateStudy={studyCrud.duplicateStudy} onDeleteStudy={studyCrud.deleteStudy}
+          onExportPmproj={(sid, name) => projectImg.exportPmprojFile(sid, name)}
+          onImportPmproj={(f) => projectImg.importPmprojFile(f)}
+          onImportRocrate={async (f) => { const st = await studyCrud.importRocrateFile(f); if (st) setWorkspace("specimen_bench_3col"); }}
+          onStartTutorial={startTutorial} onUpdateProjectScope={handleUpdateProjectScope}
+          onHydrateLiveStudy={hydrateLiveStudy} onRefreshProjects={refreshProjects}
+          onMarkRunCompleted={sandbox.markRunCompleted}
+          onLaunchJob={(overrides, dryRun) =>
+            runner.launchJob({
+              modalities, activeGenus, activeFamily, activeSpecies, autoRecruitNeighbors: activeAutoRecruitNeighbors,
+              geographicScope: activeGeographicScope, countries: activeCountries, statesProvinces: activeStatesProvinces,
+              tdwgRegions: activeTdwgRegions, bbox: activeBbox, activeBauplanId, activeEvoMode, benchCsv, overrides, dryRun,
+              studyId: activeStudy?.study_id,
+              onCompleted: () => {
+                if (activeStudy?.study_id) {
+                  void hydrateLiveStudy(activeStudy.study_id);
+                  if (!dryRun) { syncMorphAfterRun(activeGenus, activeBauplanId, setMorphSession); sandbox.markRunCompleted(); }
+                  void refreshProjects();
                 }
-              }}
-              onToast={showToast}
-            />
-          )}
-          </Suspense>
-        </main>
+              },
+            })
+          }
+          onCancelJob={runner.cancelActiveJob} onPrintSlip={studyCrud.printSlip} onCuratorialAction={handleCuratorialAction}
+          onDownloadAsset={startDownloadAsset} showToast={showToast}
+        />
       </div>
 
       <StudioModals
-        open={{ ...modals, wizard: install.wizardOpen }} session={session} setSession={setSession} bauplans={bauplans} vouchers={vouchers}
+        open={{ ...modals, wizard: install.wizardOpen && !userAuth.showAuthGate }} session={session} setSession={setSession}
+        activeUser={userAuth.activeUser} onUpdateUserProfile={userAuth.updateActiveUserProfile}
+        onAccountDeleted={async () => { setModals((m) => ({ ...m, settings: false })); await userAuth.handleAccountDeleted(); }}
+        bauplans={bauplans} vouchers={vouchers}
         typeModalRequest={typeModalReq} onCloseTypeModal={() => setTypeModalReq(null)} onInspectVoucher={(cat) => { setSelectedCatalog(cat); setWorkspace("specimen_bench_3col"); }}
         onTypeDesignationSaved={() => { setTypeDesigRev((r) => r + 1); if (isLiveStudy && activeStudy?.study_id) void hydrateLiveStudy(activeStudy.study_id); void refreshHistory(); }}
         modalities={modalities} activeWorkspace={workspace} sessionErrors={sessionErrors} bugPrefillError={bugPrefillError}
@@ -473,6 +433,15 @@ export function App() {
         onUndoLast={() => void handleUndoLast()} onStartDownload={startDownloadAsset} onPauseDownload={install.pauseDownloadAsset} onToggleAssetEnabled={install.toggleAssetEnabled}
         onPauseJob={runner.pauseActiveJob} onResumeJob={runner.resumeActiveJob} onComputeSaved={() => { setComputeRev((c) => c + 1); void refreshInstallStatus(false); }}
         onStartInstallBatch={install.startInstallBatch} onPauseAllDownloads={install.pauseAllDownloads} onFinishInstallWizard={install.finishInstallWizard} onToast={showToast}
+      />
+      <ResearcherAuthGate
+        open={backendHealthy && userAuth.showAuthGate}
+        authStatus={userAuth.authStatus}
+        mustAuthenticate={userAuth.mustAuthenticate}
+        onLogin={userAuth.loginResearcher}
+        onRegister={userAuth.registerResearcher}
+        onSkipFirstRun={userAuth.skipFirstRunProfile}
+        onClose={userAuth.closeAuthGate}
       />
       <StartupSplashOverlay backendHealthy={backendHealthy} onRetry={() => void hydrateFullStudio().catch(() => setBackendHealthy(false))} />
       <ActionFeedbackPopup toast={toast} canUndo={studio.undoStack.length > 0} onUndo={() => void handleUndoLast()} onReportBug={(err) => openHelpAt("bug", err)} onDismiss={() => setToast(null)} />

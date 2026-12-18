@@ -78,10 +78,8 @@ class EcologyDemoRequest(BaseModel):
 
 
 def _inbox_root(request: Request) -> Path:
-    ws = Path(request.app.state.workspace_root)
-    out = ws / "data" / ".ecology_inbox"
-    out.mkdir(parents=True, exist_ok=True)
-    return out
+    from plantmatics.gui_backend.user_workspace_context import get_user_inbox_dir
+    return get_user_inbox_dir(request, "ecology")
 
 
 def _stage_uploads(request: Request, uploads: List[UploadedEcologicalFile]) -> List[str]:

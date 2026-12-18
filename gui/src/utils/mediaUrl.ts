@@ -18,8 +18,11 @@ export function resolveMediaUrl(uri?: string | null): string {
     return raw;
   }
   const baseUrl = apiClient.getConnection().baseUrl.replace(/\/$/, "");
-  if (baseUrl && raw.startsWith("/api/")) {
-    return `${baseUrl}${raw}`;
+  const isApi = raw.startsWith("/api/");
+  const full = baseUrl && isApi ? `${baseUrl}${raw}` : raw;
+  if (isApi) {
+    const authQs = apiClient.getAuthQueryString(full.includes("?") ? "&" : "?");
+    return `${full}${authQs}`;
   }
-  return raw;
+  return full;
 }

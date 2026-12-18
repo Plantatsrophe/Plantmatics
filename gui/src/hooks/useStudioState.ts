@@ -295,10 +295,11 @@ export function useStudioHotkeys(opts: {
   onTogglePalette: () => void;
   onToggleSidebar: () => void;
   onUndo: () => void;
+  onSaveProject?: () => void;
   onToggleShortcuts: () => void;
   onToggleFullscreen?: () => void;
 }) {
-  const { onTogglePalette, onToggleSidebar, onUndo, onToggleShortcuts, onToggleFullscreen } = opts;
+  const { onTogglePalette, onToggleSidebar, onUndo, onSaveProject, onToggleShortcuts, onToggleFullscreen } = opts;
   useEffect(() => {
     function onGlobalKey(e: KeyboardEvent) {
       const key = e.key.toLowerCase();
@@ -310,6 +311,9 @@ export function useStudioHotkeys(opts: {
       } else if ((e.ctrlKey || e.metaKey) && key === "b") {
         e.preventDefault();
         onToggleSidebar();
+      } else if ((e.ctrlKey || e.metaKey) && key === "s") {
+        e.preventDefault();
+        onSaveProject?.();
       } else if ((e.ctrlKey || e.metaKey) && key === "z" && !inField) {
         e.preventDefault();
         onUndo();
@@ -325,5 +329,5 @@ export function useStudioHotkeys(opts: {
     }
     window.addEventListener("keydown", onGlobalKey);
     return () => window.removeEventListener("keydown", onGlobalKey);
-  }, [onTogglePalette, onToggleSidebar, onUndo, onToggleShortcuts, onToggleFullscreen]);
+  }, [onTogglePalette, onToggleSidebar, onUndo, onSaveProject, onToggleShortcuts, onToggleFullscreen]);
 }

@@ -8,6 +8,10 @@ interface CommandBuilderArgs {
   openDownloads: () => void;
   openInstallWizard: () => void;
   openNewStudy: () => void;
+  saveProject?: () => void;
+  exportPmproj?: () => void;
+  importPmproj?: () => void;
+  lockSwitchUser?: () => void;
   openShortcuts: () => void;
   openLegalNotices?: () => void;
   openHistory: () => void;
@@ -69,6 +73,10 @@ export function applyLocalVoucherMutation(
 export function buildStudioPaletteCommands(args: CommandBuilderArgs): PaletteCommand[] {
   return [
     { id: "new-study", group: "Studies", label: "New Study", run: args.openNewStudy },
+    ...(args.saveProject ? [{ id: "save-project", group: "Studies", label: "Save Project", shortcut: formatShortcut("Mod+S"), run: args.saveProject }] : []),
+    ...(args.exportPmproj ? [{ id: "export-pmproj", group: "Studies", label: "Save Project File (.pmproj)", run: args.exportPmproj }] : []),
+    ...(args.importPmproj ? [{ id: "import-pmproj", group: "Studies", label: "Open Project File (.pmproj)", run: args.importPmproj }] : []),
+    ...(args.lockSwitchUser ? [{ id: "lock-switch-user", group: "Account", label: "Lock / Switch Researcher", run: args.lockSwitchUser }] : []),
     { id: "ws-welcome", group: "Workspace", label: "Open Home", run: () => args.setWorkspace("welcome_hub") },
     { id: "ws-composer", group: "Workspace", label: "Open Pipeline", run: () => args.setWorkspace("composer") },
     { id: "ws-harvester", group: "Workspace", label: "Open Harvester", run: () => args.setWorkspace("voucher_harvester") },

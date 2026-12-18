@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Archive, ArrowLeftCircle, Check, ChevronDown, FolderPlus, LogOut, RotateCcw } from "lucide-react";
+import { Archive, ArrowLeftCircle, Check, ChevronDown, FolderDown, FolderOpen, FolderPlus, LogOut, RotateCcw, Save } from "lucide-react";
 import type { StudySummary } from "../hooks/useSessionPersistence";
 import { isTauriDesktop } from "../utils/nativeFiles";
 
@@ -16,6 +16,9 @@ interface StudySwitcherPopoverProps {
   onResetSandbox?: () => void;
   onExitSandbox?: () => void;
   onOpenNewStudy?: () => void;
+  onSaveProject?: () => Promise<unknown>;
+  onExportPmproj?: () => Promise<void>;
+  onImportPmproj?: (file?: File) => Promise<unknown>;
   onImportRocrate?: (file?: File) => Promise<void>;
 }
 
@@ -190,8 +193,61 @@ export function StudySwitcherPopover(props: StudySwitcherPopoverProps) {
                   setOpen(false);
                 }}
               >
-                <FolderPlus size={13} /> New Vascular Plant Study...
+                <FolderPlus size={13} /> New Study...
               </button>
+            )}
+            {props.isLiveStudy && props.onSaveProject && (
+              <button
+                type="button"
+                role="menuitem"
+                className="btn btn-ghost"
+                data-testid="switcher-save-project-btn"
+                style={{ justifyContent: "flex-start", padding: "6px 9px", fontSize: 12 }}
+                onClick={() => { void props.onSaveProject?.(); setOpen(false); }}
+              >
+                <Save size={13} /> Save Project (Ctrl+S)
+              </button>
+            )}
+            {props.isLiveStudy && props.onExportPmproj && (
+              <button
+                type="button"
+                role="menuitem"
+                className="btn btn-ghost"
+                data-testid="switcher-export-pmproj-btn"
+                style={{ justifyContent: "flex-start", padding: "6px 9px", fontSize: 12 }}
+                onClick={() => { void props.onExportPmproj?.(); setOpen(false); }}
+              >
+                <FolderDown size={13} /> Save Project File (.pmproj)...
+              </button>
+            )}
+            {props.onImportPmproj && (
+              isTauriDesktop() ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="btn btn-ghost"
+                  data-testid="switcher-import-pmproj-btn"
+                  style={{ justifyContent: "flex-start", padding: "6px 9px", fontSize: 12 }}
+                  onClick={() => { void props.onImportPmproj?.(); setOpen(false); }}
+                >
+                  <FolderOpen size={13} /> Open Project File (.pmproj)...
+                </button>
+              ) : (
+                <label className="btn btn-ghost" data-testid="switcher-import-pmproj-btn" style={{ justifyContent: "flex-start", padding: "6px 9px", fontSize: 12, cursor: "pointer" }}>
+                  <FolderOpen size={13} /> Open Project File (.pmproj)...
+                  <input
+                    type="file"
+                    accept=".pmproj,.zip"
+                    style={{ display: "none" }}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void props.onImportPmproj?.(f);
+                      e.target.value = "";
+                      setOpen(false);
+                    }}
+                  />
+                </label>
+              )
             )}
             {props.onImportRocrate && (
               isTauriDesktop() ? (

@@ -25,6 +25,7 @@ from plantmatics.gui_backend.study_hydration import (
     load_study_vouchers,
     resolve_study_dir,
 )
+from plantmatics.gui_backend.user_workspace_context import get_user_studies_root, get_user_vault
 
 router = APIRouter(prefix="/api/v2")
 
@@ -47,10 +48,7 @@ class UndoActionRequest(BaseModel):
 
 
 def _studies_root(request: Request) -> Path:
-    env_dir = str(os.environ.get("PLANTMATICS_STUDIES_DIR", "")).strip()
-    root = Path(env_dir).expanduser().resolve() if env_dir else (Path(request.app.state.workspace_root).resolve() / "studies")
-    root.mkdir(parents=True, exist_ok=True)
-    return root
+    return get_user_studies_root(request)
 
 
 def _atomic_write_json(path: Path, payload: Dict[str, Any]) -> None:
@@ -144,8 +142,7 @@ def api_duplicate_project(study_id: str, request: Request, body: Optional[StudyD
         "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     _atomic_write_json(dst_dir / "study.json", new_meta)
-    vault = getattr(request.app.state, "credential_vault", None)
-    _atomic_write_json(dst_dir / "harvester_plan.json", build_study_harvester_plan(new_meta, vault=vault))
+    _atomic_write_json(dst_dir / "harvester_plan.json", build_study_harvester_plan(new_meta, vault=get_user_vault(request)))
     return new_meta
 
 

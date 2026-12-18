@@ -62,11 +62,7 @@ export interface VisionModelsReadyResponse {
 }
 
 function headers(json = true): Record<string, string> {
-  const { apiToken } = apiClient.getConnection();
-  const h: Record<string, string> = {};
-  if (json) h["Content-Type"] = "application/json";
-  if (apiToken) h.Authorization = `Bearer ${apiToken}`;
-  return h;
+  return { ...(json ? { "Content-Type": "application/json" } : {}), ...apiClient.getAuthHeaders() };
 }
 
 function urlFor(path: string): string {

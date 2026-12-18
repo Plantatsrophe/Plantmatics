@@ -39,6 +39,7 @@ I maintain this single-source error reference from `plantmatics/core/errors/erro
 | `PM-NET-504` | `504` | Request Timed Out | Retry the operation or check remote portal latency and backend load. |
 | `PM-AUTH-001` | `422` | Invalid Credential or Authority Input | Check the submitted API key fields or target genus before retrying. |
 | `PM-AUTH-401` | `401` | Unauthorized Bearer Token | Enter the matching API Bearer token in Settings -> Compute & HPC. |
+| `PM-AUTH-402` | `401` | Researcher Sign-In Required | Sign in to your local researcher profile to access studies and tools. |
 | `PM-AUTH-403` | `403` | Access or Path Permission Denied | Select a path inside your active study or workspace directory with read/write permissions. |
 | `PM-AUTH-404` | `404` | Credential or Authority Entry Not Found | Refresh the portal credential list and verify the service identifier. |
 | `PM-SCOPE-001` | `422` | Invalid Taxonomic Scope | Enter a valid Latin vascular-plant genus name (letters only) with a supported bauplan and evolutionary mode. |

@@ -106,6 +106,7 @@ class JobManager:
         job_params = dict(params)
         record: Dict[str, Any] = {
             "job_id": job_id,
+            "owner_user_id": str(job_params.get("owner_user_id") or "__legacy__"),
             "status": "queued",
             "created_at_utc": _utc_now(),
             "finished_at_utc": None,
@@ -176,9 +177,9 @@ class JobManager:
             out["events_count"] = len(self._events.get(job_id, ()))
             return out
 
-    def list_jobs(self) -> List[Dict[str, Any]]:
+    def list_jobs(self, *, owner_user_id: Optional[str] = None) -> List[Dict[str, Any]]:
         with self._lock:
-            return [dict(r) for r in self._jobs.values()]
+            return [dict(r) for r in self._jobs.values() if owner_user_id is None or r.get("owner_user_id") in (None, owner_user_id)]
 
     def pause_job(self, job_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:

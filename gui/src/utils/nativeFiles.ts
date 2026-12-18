@@ -45,9 +45,30 @@ export async function openNativePathDialog(options: NativeDialogOptions): Promis
   }
 }
 
+export async function saveNativeFileDialog(options: {
+  title?: string;
+  defaultPath?: string;
+  filters?: TauriDialogFilter[];
+}): Promise<string | null> {
+  const invoke = getTauriInvoke();
+  if (!invoke) return null;
+  try {
+    const res = await invoke("plugin:dialog|save", {
+      options: {
+        title: options.title,
+        defaultPath: options.defaultPath,
+        filters: options.filters,
+      },
+    });
+    return res ? String(res) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function streamBrowserFilesToPaths(
   fileList: FileList | File[] | null,
-  bucket: "scans" | "morph" | "ecology" | "genomics" | "byo" | "rocrate",
+  bucket: "scans" | "morph" | "ecology" | "genomics" | "byo" | "rocrate" | "pmproj",
   studyId?: string,
 ): Promise<string[]> {
   const files = fileList ? Array.from(fileList) : [];

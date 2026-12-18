@@ -51,8 +51,7 @@ export interface HpcExportResponse {
 
 async function postJson<T>(path: string, body: Record<string, unknown>): Promise<T> {
   const conn = apiClient.getConnection();
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (conn.apiToken) headers.Authorization = `Bearer ${conn.apiToken}`;
+  const headers: Record<string, string> = { "Content-Type": "application/json", ...apiClient.getAuthHeaders() };
   const resp = await fetch(`${conn.baseUrl || ""}${path}`, {
     method: "POST",
     headers,

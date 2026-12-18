@@ -11,11 +11,7 @@ import type {
 } from "../types/maps";
 
 function buildHeaders(json = true): Record<string, string> {
-  const { apiToken } = apiClient.getConnection();
-  const h: Record<string, string> = {};
-  if (json) h["Content-Type"] = "application/json";
-  if (apiToken) h.Authorization = `Bearer ${apiToken}`;
-  return h;
+  return { ...(json ? { "Content-Type": "application/json" } : {}), ...apiClient.getAuthHeaders() };
 }
 
 function apiUrl(path: string): string {
@@ -24,16 +20,15 @@ function apiUrl(path: string): string {
 }
 
 export function getMapTileUrlTemplate(style: BasemapStyleId): string {
-  const { baseUrl, apiToken } = apiClient.getConnection();
+  const { baseUrl } = apiClient.getConnection();
   const origin = baseUrl || (typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8765");
-  const qs = apiToken ? `?token=${encodeURIComponent(apiToken)}` : "";
-  return `${origin.replace(/\/$/, "")}/api/v2/maps/tiles/${style}/{z}/{x}/{y}.png${qs}`;
+  return `${origin.replace(/\/$/, "")}/api/v2/maps/tiles/${style}/{z}/{x}/{y}.png${apiClient.getAuthQueryString("?")}`;
 }
 
 export function getGisDownloadUrl(relativeDownloadUrl: string): string {
-  const { baseUrl, apiToken } = apiClient.getConnection();
-  const qs = apiToken ? `?token=${encodeURIComponent(apiToken)}` : "";
-  return `${baseUrl}${relativeDownloadUrl}${qs}`;
+  const { baseUrl } = apiClient.getConnection();
+  const sep = relativeDownloadUrl.includes("?") ? "&" : "?";
+  return `${baseUrl}${relativeDownloadUrl}${apiClient.getAuthQueryString(sep)}`;
 }
 
 export async function fetchMapStyles(): Promise<MapStylesResponse> {

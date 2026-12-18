@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Copy, Edit2, FolderOpen, Trash2, X } from "lucide-react";
+import { Check, Copy, Edit2, FolderDown, FolderOpen, Trash2, X } from "lucide-react";
 import type { StudySummary } from "../hooks/useSessionPersistence";
 import { formatBauplanLabel } from "../utils/formatters";
 import { formatGeographicScopeBadge, formatTaxonScopeBadge } from "../utils/projectScope";
@@ -11,6 +11,7 @@ interface WelcomeHubStudyCardProps {
   onReveal: (path: string) => void;
   onRename?: (studyId: string, newName: string) => Promise<void>;
   onDuplicate?: (studyId: string) => Promise<void>;
+  onExportPmproj?: (studyId: string, studyName: string) => Promise<void>;
   onDelete?: (studyId: string) => Promise<void>;
 }
 
@@ -111,6 +112,23 @@ export function WelcomeHubStudyCard(props: WelcomeHubStudyCardProps) {
           <button type="button" className="icon-btn" style={{ width: 30, height: 30 }} title="Reveal study folder" aria-label={`Reveal folder for ${st.name}`} onClick={() => props.onReveal(st.study_dir)}>
             <FolderOpen size={13} />
           </button>
+          {props.onExportPmproj && (
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ width: 30, height: 30 }}
+              data-testid={`study-export-pmproj-btn-${st.study_id}`}
+              title="Save Project File (.pmproj)"
+              aria-label={`Save .pmproj file for ${st.name}`}
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try { await props.onExportPmproj?.(st.study_id, st.name); } finally { setBusy(false); }
+              }}
+            >
+              <FolderDown size={13} />
+            </button>
+          )}
           {props.onRename && (
             <button type="button" className="icon-btn" style={{ width: 30, height: 30 }} data-testid={`study-rename-btn-${st.study_id}`} title="Rename study" aria-label={`Rename ${st.name}`} onClick={() => { setDraftName(st.name); setRenaming(true); }}>
               <Edit2 size={13} />

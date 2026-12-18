@@ -185,6 +185,10 @@ test.describe.serial("Plantmatics App-Store Studio E2E", () => {
   test("opens Install Wizard defaulting to Full Complete Install and installs all Vision Models & Data Packs", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByTestId("backend-status-pill")).toHaveText("Ready", { timeout: 10_000 });
+    const skipAuth = page.getByTestId("auth-skip-single-user-btn");
+    if (await skipAuth.isVisible({ timeout: 2000 }).catch(() => false)) {
+      await skipAuth.click();
+    }
     const modal = page.getByTestId("install-wizard-modal");
     try {
       await modal.waitFor({ state: "visible", timeout: 3000 });
