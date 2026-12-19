@@ -2,12 +2,12 @@ cff-version: 1.2.0
 message: "If you use Plantmatics, its SQLite relational schema, or its integrative species delimitation protocol (UNC-BOT-SOP-2026-04-REV5) in your research, please cite it using the metadata below."
 type: software
 title: "Plantmatics: Universal Vascular-Plant Phenotyping and Integrative Systematics Platform"
-version: "1.0.0"
+version: "1.4.2"
 identifiers:
   - type: other
     value: "UNC-BOT-SOP-2026-04-REV5"
     description: "University of North Carolina at Chapel Hill Herbarium (NCU) Standard Operating Procedure Revision 5 (Tracheophyta-12 Benchmark, SQLite Schema 20261127)"
-date-released: "2026-12-13"
+date-released: "2026-12-18"
 license: AGPL-3.0-only
 repository-code: "https://github.com/Plantatsrophe/Plantmatics"
 authors:
@@ -41,16 +41,19 @@ abstract: >-
   Carolina at Chapel Hill Herbarium (NCU) for automated herbarium phenotyping
   and integrative species delimitation across all vascular plants. It supports
   12 declarative growth-habit bauplans, untouched LeafMachine3 ONNX vision with
-  a guided 5-step Two-Tier Vision Model Training Studio under a 4-Gate Trait
-  Validity Firewall, multi-portal digital herbarium harvesting and BYO
-  spreadsheet intake, Dual-Stream morphometrics with 2D Procrustes landmarks and
-  mixed traits, coordinate-gated global COG and CONUS rhizosphere niche models,
-  all-biome circular phenology, universal genomics intake and dynamic cytology
-  with holocentric dysploid bypass across 4 evolutionary modes, editable mixed
-  discrete/continuous dichotomous keys across 8 global journal styles, IUCN
-  sensitive-locality encryption, signed .pmplugin packs, and SHA-256 verified
-  .plantmatics RO-Crate 1.1 peer-review bundles validated on the Tracheophyta-12
-  empirical benchmark.
+  live single-sheet polygon/pose previews and a guided 5-step Vision Model
+  Training Studio under a real-pixel 4-Gate Trait Validity Firewall, interactive
+  MapLibre GL mapping with GIS and GeoTIFF raster overlays, ICN-compliant
+  nomenclatural type designation, multi-portal digital herbarium harvesting and
+  BYO spreadsheet intake, Dual-Stream morphometrics with 2D Procrustes
+  landmarks and mixed traits, coordinate-gated global COG and CONUS rhizosphere
+  niche models, all-biome circular phenology, universal genomics intake and
+  dynamic cytology with holocentric dysploid bypass across 4 evolutionary modes,
+  editable mixed discrete/continuous dichotomous keys across 8 global journal
+  styles, offline scrypt researcher profiles for shared workstations, portable
+  SHA-256 verified .pmproj project images, IUCN sensitive-locality encryption,
+  signed .pmplugin packs, and .plantmatics RO-Crate 1.1 peer-review bundles
+  validated on the Tracheophyta-12 empirical benchmark.
 references:
   - type: software
     title: "LeafMachine3: Automated machine vision for herbarium trait phenotyping"

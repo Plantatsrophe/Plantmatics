@@ -53,7 +53,7 @@ npm run build
 
 Every active source file is verified automatically by [`tests/core/test_code_hygiene.py`](tests/core/test_code_hygiene.py) and [`tests/run_audit.py`](tests/run_audit.py):
 
-1. **Nested Modular Architecture (`< 500` Lines per File):** Keep every Python and R source file alongside TypeScript, CSS, Rust, and shell modules strictly under `500` lines, and keep every leaf folder under `plantmatics/` at `20` files or fewer. Register tighter line budgets in [`tests/_fixtures/_hygiene_specs.py`](tests/_fixtures/_hygiene_specs.py) when adding new modules.
+1. **Nested Modular Architecture (`< 500` Lines per File):** Keep every Python and R source file alongside TypeScript, CSS, Rust, and shell modules strictly under `500` lines, and organize domain subpackages cleanly under `plantmatics/`. Register tighter line budgets in [`tests/_fixtures/_hygiene_specs.py`](tests/_fixtures/_hygiene_specs.py) when adding new modules.
 2. **Pure POSIX Extended Regular Expressions in R:** All `.R` source files must use pure POSIX ERE syntax (`[[:space:]]`, `[0-9]`, `[A-Za-z0-9_]`) with zero Perl escapes (`\s`, `\d`, `\w`, `\b`, `(?:`).
 3. **Cross-Platform Determinism and Bounded Concurrency:** Resolve worker counts through `resolve_max_workers()` in Python or `resolve_plantmatics_workers()` + `plantmatics_par_lapply()` in R, pin BLAS/OpenMP threads to `1` inside worker pools, write files atomically via PID-suffixed temporary files, and verify `1`-vs-`N` bit-exact output parity.
 4. **SQLite WAL Safety:** Every `RSQLite::SQLite()` connection must pass `synchronous = NULL`, and master-view queries must route through indexed `run_id` pushdown helpers.
@@ -95,7 +95,7 @@ To verify all `12` vascular plant bauplans and flagship `.pmplugin` bundles agai
 
 ## 5. Pull Request Checklist
 
-* Target the active development branch (`v2-dev` for `2.0` work) with focused, atomic commits.
+* Target the active development branch (`v2-dev` for `1.x` desktop studio and universal pipeline work) with focused, atomic commits.
 * Add or extend unit tests inside the matching stage folder under [`tests/`](tests/) (`core/` and `step01/` to `step07/` alongside `integration/`). Delete any one-off scratch scripts before committing.
 * Never commit sensitive locality coordinates for endangered taxa or private API keys alongside raw herbarium images or local `.sqlite` databases.
 * Update [`README.md`](README.md) or [`docs/`](docs/) whenever changing public CLI flags or schemas alongside GUI workflows.

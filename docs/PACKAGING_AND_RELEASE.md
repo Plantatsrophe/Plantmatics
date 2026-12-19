@@ -32,30 +32,35 @@ Local packaging and air-gapped verification commands:
 
 ## 3. Code Signing alongside Package Managers
 
-The multi-OS release workflow in [`.github/workflows/release_installers.yml`](../.github/workflows/release_installers.yml) builds both flavors while verifying cold-boot smoke tests on clean Windows 11 and macOS 14 alongside Ubuntu 24.04 VMs, then signs artifacts using repository secrets:
+The multi-OS release workflow in [`.github/workflows/release_installers.yml`](../.github/workflows/release_installers.yml) builds both flavors while running scrubbed cold-boot smoke tests on clean Windows 11 and Ubuntu 24.04 alongside pinned `macos-15` (`macos-15` ARM64 and `macos-15-intel` x86_64 so jobs avoid `macos-latest` queue timeouts), then signs artifacts using repository secrets:
 
-* **Windows (`x86_64` `.msi` / `.exe`):** Authenticode signing via `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` (SignPath OSS or UNC certificate) with DigiCert RFC 3161 timestamping plus `winget` distribution via [`packaging/winget/UNC.Plantmatics.yaml`](../packaging/winget/UNC.Plantmatics.yaml).
-* **macOS (`arm64` and `x86_64` `.dmg`):** Apple Developer ID signing and Hardened Runtime notarization (`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) with entitlements in [`packaging/macos/entitlements.plist`](../packaging/macos/entitlements.plist) plus Homebrew Cask distribution in [`packaging/homebrew/plantmatics.rb`](../packaging/homebrew/plantmatics.rb).
-* **Linux (`x86_64` and `aarch64` `.AppImage` / `.deb` / `.rpm`):** Detached GPG release checksum signatures (`LINUX_GPG_PRIVATE_KEY`, `LINUX_GPG_PASSPHRASE`) plus Flatpak packaging in [`packaging/linux/edu.unc.herbarium.plantmatics.yml`](../packaging/linux/edu.unc.herbarium.plantmatics.yml).
-* **Delta Auto-Updates:** Signed Tauri v2 `latest.json` feeds backed by `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+* **Windows (`x86_64` `.msi` / `.exe`):** Authenticode signing via `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` (SignPath OSS or UNC certificate) with DigiCert RFC 3161 timestamping plus `winget` distribution via [`packaging/winget/UNC.Plantmatics.yaml`](../packaging/winget/UNC.Plantmatics.yaml). Release versions stay strictly numeric `X.Y.Z` so Windows WiX `.msi` `ProductVersion` checks always pass.
+* **macOS (`arm64` and `x86_64` `.dmg`):** Apple Developer ID signing and Hardened Runtime notarization (`APPLE_CERTIFICATE` and `APPLE_CERTIFICATE_PASSWORD` alongside `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID`) with entitlements in [`packaging/macos/entitlements.plist`](../packaging/macos/entitlements.plist) plus Homebrew Cask distribution in [`packaging/homebrew/plantmatics.rb`](../packaging/homebrew/plantmatics.rb). When Apple signing secrets are absent, builds fall back cleanly to ad-hoc native `hdiutil` `.dmg` packaging.
+* **Linux (`x86_64` and `aarch64` `.AppImage` / `.deb` / `.rpm`):** Detached GPG release checksum signatures (`LINUX_GPG_PRIVATE_KEY` and `LINUX_GPG_PASSPHRASE`) pair with AppStream desktop metadata and Flatpak packaging in [`packaging/linux/edu.unc.herbarium.plantmatics.yml`](../packaging/linux/edu.unc.herbarium.plantmatics.yml), whereas [`native_shell_updater.py`](../plantmatics/gui_backend/native_shell_updater.py) delivers one-click SHA-256 verified `.deb` and `.rpm` shell upgrades.
+* **Split Updater Feeds (`updater-feeds` Branch):** CI merges platform artifacts into separate tarball and Ed25519 manifests on the `updater-feeds` branch so SHA-256 app tarballs (`latest.json` and `latest-beta.json`) never collide with Ed25519-signed native Tauri updater bundles (`tauri-latest.json` and `tauri-latest-beta.json`, backed by `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`).
 
-## 4. Pushing New Versions and In-App Auto-Updates
+## 4. Pushing New Versions, `MIN_SHELL_VERSION`, and Smart Auto-Updates
 
-When I prepare a new desktop release, [`plantmatics/packaging_tools/release_publisher.py`](../plantmatics/packaging_tools/release_publisher.py) synchronizes the semantic version across all `10` Python, Tauri, `pixi`, Homebrew, `winget`, and container manifests in one atomic step and tags the repository so GitHub Actions builds, signs, smoke-tests, merges `latest.json`, and publishes the live update feed automatically:
+When I prepare a new desktop release, [`plantmatics/packaging_tools/release_publisher.py`](../plantmatics/packaging_tools/release_publisher.py) synchronizes the numeric semantic version across all `10` desktop and package manifests (`Python` and `Tauri` alongside `pixi`, `Homebrew`, `winget`, and container definitions) in one atomic step. I use patch bumps (`1.4.1` and `1.4.2`) by default for bug fixes and incremental updates during pre-release testing while I reserve minor bumps (`1.5.0`) for major new user workflows.
+
+[`plantmatics/core/config/version.py`](../plantmatics/core/config/version.py) tracks both `PLANTMATICS_VERSION` (currently `1.4.2`) and `MIN_SHELL_VERSION` (currently `1.2.2`). Routine Python and React app releases leave `MIN_SHELL_VERSION` untouched so installed clients apply fast, single-step, passwordless tarball updates from **Settings -> Updates**. Whenever a release modifies the Rust Tauri desktop shell or embedded pixi runtime, pass `--bump-shell` so `min_shell_version` advances in `latest.json` / `latest-beta.json` and clients route the single primary update button straight to the SHA-256 verified native installer (`.deb` or `.rpm` on Linux alongside `.msi` on Windows and `.dmg` on macOS) with no two-step update prompt:
 
 ```bash
-# Preview the release plan without modifying files:
-.venv/bin/python plantmatics/packaging_tools/release_publisher.py publish --version 2.1.0 --channel stable --notes "Release summary" --dry-run
+# 1. Bump all 10 manifests for a routine app-only release (leaves MIN_SHELL_VERSION unchanged):
+.venv/bin/python plantmatics/packaging_tools/release_publisher.py bump --version 1.4.3
 
-# Bump all 10 version manifests, commit, create annotated tag v2.1.0, and push to trigger CI release publication:
-.venv/bin/python plantmatics/packaging_tools/release_publisher.py publish --version 2.1.0 --channel stable --notes "Release summary" --push
+# 2. Or bump both app version and MIN_SHELL_VERSION when Rust shell or bundled runtime changed:
+.venv/bin/python plantmatics/packaging_tools/release_publisher.py bump --version 1.5.0 --bump-shell
+
+# 3. Preview or push a tagged release directly so GitHub Actions builds, smoke-tests, and updates updater-feeds:
+.venv/bin/python plantmatics/packaging_tools/release_publisher.py publish --version 1.4.3 --channel beta --notes "Release summary" --dry-run
 ```
 
-Installed desktop apps check the published `latest.json` (or `latest-beta.json` on the Beta channel) from **Settings -> Updates**. The updater downloads packages over resumable HTTP `Range` requests with strict SHA-256 verification and stages verified installers for restart, whereas air-gapped installations disable outbound update checks automatically.
+Installed desktop apps check the published `updater-feeds` manifests (`latest.json` on **Stable** or `latest-beta.json` on **Beta**) from **Settings -> Updates** and fall back to the GitHub Releases API when needed. The updater downloads packages over resumable HTTP `Range` requests with strict SHA-256 verification and stages verified updates for automatic restart, whereas air-gapped installations disable outbound update checks automatically.
 
 ## 5. HPC Cluster Batch Scripts and Containers (`SLURM` and `PBS` alongside Docker and Apptainer)
 
-University clusters can run **Plantmatics** either via ready-to-submit `SLURM` (`.sbatch`) and `PBS/Torque` (`.pbs`) batch scripts exported directly from **Settings -> Compute & HPC** ([`hpc_script_exporter.py`](../plantmatics/core/runtime/hpc_script_exporter.py)), or inside an Apptainer or Docker container over an SSH tunnel without root privileges:
+University clusters can run **Plantmatics** either via ready-to-submit `SLURM` (`.sbatch`) and `PBS/Torque` (`.pbs`) batch scripts exported directly from **Settings -> Compute** ([`hpc_script_exporter.py`](../plantmatics/core/runtime/hpc_script_exporter.py)), or inside an Apptainer or Docker container over an SSH tunnel without root privileges:
 
 ```bash
 # Build Apptainer image on an HPC login node:

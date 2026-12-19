@@ -2,12 +2,12 @@
 
 ## Supported Versions
 
-Security fixes and cryptographic verification updates apply to the active `2.0` release line on `v2-dev` and tagged `2.x` desktop releases.
+Security fixes and cryptographic verification updates apply to the active `1.x` release line on `v2-dev` and tagged `1.x` desktop releases (currently `1.4.2`).
 
 | Version | Supported |
 | :--- | :---: |
-| `2.0.x` (`v2-dev` / Desktop Releases) | Yes |
-| `1.0` (`v1.0-packera-monograph` frozen archive) | Archival Only |
+| `1.4.x` (`v2-dev` / Desktop Releases) | Yes |
+| `1.0-packera-monograph` (`v1.0-packera-monograph` frozen archive) | Archival Only |
 
 ---
 
@@ -30,6 +30,14 @@ Plantmatics processes herbarium voucher coordinates for rare, threatened, and en
 
 ---
 
+## Local Researcher Isolation, Project Images, and Redacted Bug Reports
+
+* **Offline Researcher Profiles (`scrypt`):** Local workstation profiles ([`user_profiles.py`](plantmatics/core/security/user_profiles.py)) hash passwords offline with `scrypt` and enforce fail-closed `401 PM-AUTH-402` session gates across HTTP and WebSocket routes once profiles are configured. Each researcher receives an isolated `users/<user_id>/{studies,vault,inbox,profile.json}` directory with its own AES-256-GCM API key vault while read-only vision models and environmental data packs stay shared across the workstation.
+* **Portable `.pmproj` Project Images Exclude Secrets:** Exporting a study via [`pmproj_packager.py`](plantmatics/core/runtime/pmproj_packager.py) bundles a consistent SQLite snapshot and staged project inputs under a SHA-256 manifest while strictly excluding private API vaults and researcher passwords alongside session tokens.
+* **PII-Redacted Diagnostic Bundles:** Built-in bug reports exported from **Help** ([`bug_report_bundle.py`](plantmatics/core/errors/bug_report_bundle.py)) strip bearer tokens and API keys alongside user home paths and sensitive coordinates before creating the local diagnostic `.zip`.
+
+---
+
 ## Supply-Chain and Installer Integrity
 
-Every official Plantmatics desktop release and ONNX vision checkpoint carries SHA-256 checksums (`SHA256SUMS.txt` and [`packaging/manifests/plantmatics_assets_v2.json`](packaging/manifests/plantmatics_assets_v2.json)). Always verify archive digests before deploying installers on institutional or air-gapped herbarium workstations.
+Every official Plantmatics desktop release and ONNX vision checkpoint carries SHA-256 checksums (`SHA256SUMS.txt` and [`packaging/manifests/plantmatics_assets_v2.json`](packaging/manifests/plantmatics_assets_v2.json)). In-app updates verify SHA-256 archive digests before staging tarballs or native `.deb`/`.rpm` shell packages, whereas Tauri native delta feeds verify Ed25519 signatures. Always verify archive digests before deploying installers on institutional or air-gapped herbarium workstations.

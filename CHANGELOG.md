@@ -69,21 +69,92 @@ All notable changes to **Plantmatics** follow [Keep a Changelog](https://keepach
 
 ---
 
-## [Unreleased]
+## [1.2.3] (2026-12-17)
 
-### Fixed
+### Added
 
-* **Step 05 Sector-Stratified Stream B Over-Splitting Cap and Post-CV Collapse Synchronization (`2026-12-14`):**
-  * **Per-Sector `max_k` Cap and Disjunct Anchor Splitting Floor (`plantmatics/ecology/niche_and_sdm/step05_famd_ecotype_utils.R`, `tests/step05/test_step05_edaphic_niche.py`):** When verified biological allopatry disjunction sectors exist inside `discover_sector_stratified_ecotypes()`, I capped per-sector `discover_spatial_edaphic_mixture()` calls at `max_k = 2` (down from `3`), so `Primary_Contiguous_Sector` separates genuine azonal outcrops from the zonal matrix without carving off a transitional third partition that pushes multi-sector `K` to `5`. I also raised the disjunct-sector internal splitting threshold from `40` to `60` uncertainty-disk training anchors (`min_tr_sec`), so moderately sampled allopatric disjunctions with fewer than `60` training anchors stay intact as single cohesive regimes (`Ecotype_<k>_<sector>`) and avoid internal sub-cluster splits that fail 5-fold Spatial Block-CV stability.
-  * **Post-CV Collapse Column Synchronization and `fig05d` Grouping Priority (`plantmatics/ecology/niche_and_sdm/05_multimodal_spatial_rf.R`, `plantmatics/figures/eco_geno_plates/step05d_substrate_figures.R`, `tests/step05/test_step05_edaphic_niche.py`):** Inside `05_multimodal_spatial_rf.R`, I updated the intraspecific post-CV collapse guard to reset `stream_b_ecotype_regime` to `analysis_group` alongside `stream_ab_ari = NA_real_` and `ecotype_biological_gate_status = "Unimodal_Single_Regime"`, so CV-rejected cluster labels never leak into exported tables or substrate plates. Inside `step05d_substrate_figures.R`, I aligned `.resolve_05d_groups_and_styles()` to inspect `ecotype_regime` ahead of `analysis_group` and `stream_b_ecotype_regime`, as `step05a_niche_figures.R` uses that same lookup order, so `fig05a` and `fig05c` alongside `fig05d` always resolve identical active regimes. I added Warm-R regression coverage for both invariants inside `test_step05_edaphic_niche.py`.
+* **One-Click SHA-256 Verified Linux Shell Updater (`plantmatics/gui_backend/native_shell_updater.py`, `gui/src/components/NativeShellUpdateCard.tsx`):** Added one-click `.deb` and `.rpm` native desktop shell downloads with SHA-256 digest verification and guided privilege escalation on Linux desktops.
+
+### Changed
+
+* **Cleaner Top Bar:** Removed the redundant top-bar fullscreen toggle button to keep header navigation focused.
 
 ---
 
-## [1.0.0] (2026-12-13)
+## [1.2.2] (2026-12-16)
 
-**Plantmatics 1.0.0** is the first public release of the cross-platform desktop studio and seven-stage systematics platform for all vascular plants (`Tracheophyta`). It generalizes the original Eastern North American *Packera* monograph prototype while passing the `Tracheophyta-12` benchmark alongside `391` automated Python and R tests plus `18` live Chrome Playwright E2E checks.
+### Fixed
+
+* **Automatic Post-Update Restart & Portrait Fullscreen (`gui/src-tauri/`):** Permitted loopback override ACLs in the Tauri desktop shell so staged updates restart cleanly without manual relaunch, and hardened portrait-mode fullscreen viewport sizing.
 
 ### Added
+
+* **Packera Sidecars & Publication Export Fixtures:** Added custom organ sidecar assets and plugin bundles alongside publication export datasets for the *Packera* cohort.
+
+---
+
+## [1.2.1] (2026-12-16)
+
+### Fixed
+
+* **Bundled Media Loading & Linux Native Updater Progress:** Resolved tutorial and specimen sheet image URI loading in packaged desktop builds while fixing portrait fullscreen scaling. Added live native update download progress and skipped non-installable `.AppImage` downloads on Linux `.deb`/`.rpm` installations.
+
+---
+
+## [1.2.0] (2026-12-16)
+
+### Added
+
+* **Responsive Layout Guard, Study CRUD & Curation Undo (`gui/e2e/layout_no_overlap.spec.ts`, `plantmatics/gui_backend/routes_projects_crud.py`, `plantmatics/gui_backend/curation_undo.py`):** Added automated Playwright overlap and responsive layout regression checks alongside full study create/rename/delete workflows and transactional Undo support for curatorial ledger actions.
+
+### Changed
+
+* **Stdlib `unittest` Migration & `pixi.lock` Sync:** Converted Phase 3 and Phase 5 alongside Phase 6 integration tests to Python stdlib `unittest` for deterministic `pixi` CI execution and refreshed `pixi.lock`.
+
+---
+
+## [1.1.1] (2026-12-15)
+
+### Added
+
+* **Rolling Beta Updater Feeds (`updater-feeds` Branch):** Split tarball `latest.json` / `latest-beta.json` (SHA-256) from Ed25519-signed `tauri-latest.json` / `tauri-latest-beta.json` manifests to eliminate signature collisions. Marked tagged builds as pre-releases by default, added GitHub Releases API pre-release fallback in `update_manager.py`, and softened the ecoregion map overlay opacity.
+
+---
+
+## [1.1.0] (2026-12-15)
+
+### Added
+
+* **MapLibre GL Interactive World Maps & GIS Exports (`plantmatics/gui_backend/routes_maps.py`, `plantmatics/gui_backend/gis_exporters.py`):** Added interactive **MapLibre GL** mapping inside **Triage & Maps** with `5` basemaps and EOO convex hulls alongside `2 km` AOO grids, GPS uncertainty disks, bidirectional morphospace brushing, and `.gpkg`/`.geojson`/`.kml` GIS exports.
+* **Single-Sheet Drop & Run ONNX Vision Preview & GPU Toggle (`plantmatics/gui_backend/routes_vision_preview.py`, `plantmatics/gui_backend/single_sheet_vision.py`, `plantmatics/core/runtime/gpu_runtime_manager.py`):** Added instant single-sheet ONNX vision previews inside **Specimen Bench** paired with a live GPU/CPU compute accelerator toggle and a Tier 2 vision dataset for custom indusium margin ciliation.
+* **Clean-Checkout CI Parity:** Hardened clean-checkout LeafMachine3 fallbacks so fast-audit tests pass `100%` without local GPU model downloads.
+
+---
+
+## [1.0.2] (2026-12-15)
+
+### Added
+
+* **Auto-Download Models, Per-Model Toggles & Update Banner:** Added automatic model provisioning and per-model toggles in the setup flow alongside an in-app update banner with self-apply restart. Added Linux AppStream desktop metadata and `macos-15-intel` clean-VM smoke testing.
+
+---
+
+## [1.0.1] (2026-12-15)
+
+### Fixed
+
+* **Bundled TLS CA Certificates & Download Recovery (`plantmatics/core/runtime/tls_utils.py`):** Bundled verified TLS CA certificates inside packaged desktop runtimes while improving asset download error recovery messages and grouping GitHub release notes cleanly.
+
+---
+
+## [1.0.0] (2026-12-15)
+
+**Plantmatics 1.0.0** is the first public release of the cross-platform desktop studio and seven-stage systematics platform for all vascular plants (`Tracheophyta`). It generalizes the original Eastern North American *Packera* monograph prototype while passing the `Tracheophyta-12` benchmark alongside automated Python and SQLite WAL checks plus Warm-R and Playwright E2E suites.
+
+### Added
+
+* **Centralized `PM-*` Error Catalog, Redacted Bug Reporter, Project Scope & ICN Type Designation:** Added [`error_catalog.py`](plantmatics/core/errors/error_catalog.py) and [`docs/ERROR_CODES.md`](docs/ERROR_CODES.md) with PII-redacted diagnostic `.zip` bug reporting. Also added geographic and species scope filtering across workspaces alongside ICN Art. 8/9/40 nomenclatural type designation scoring and verification ([`type_designation_scoring.py`](plantmatics/gui_backend/type_designation_scoring.py)).
+* **Scientific Delimitation & Step 05/07 Hardening:** Added habitat archetype clustering for fragmented outcrop and riparian taxa alongside 5-pillar historical curation with the Gabriel co-deme bridge. Added Gold EB prior calibration with two-band `BF >= 100` reassignment and mixed-mount split guards, plus Stage 9 scalar CDA and canonical `is_nomenclatural_type` VHC lookups. Also hardened cross-workspace `PLANTMATICS_WORKSPACE_ROOT` purge safety and GDAL single-threaded warp deadlock protection in Step 05 SDM projection alongside Step 05 sector-stratified Stream B over-splitting caps (`max_k = 2` and `min_tr_sec = 60` with post-CV collapse synchronization across `05_multimodal_spatial_rf.R` and `step05d_substrate_figures.R`).
 
 * **Tracheophyta-12 Empirical Benchmark & 12 Flagship `.pmplugin` Packs (Phase 6):** I built [`tracheophyta12_benchmark.py`](plantmatics/synthesis/adaptive/tracheophyta12_benchmark.py) and [`tracheophyta12_cohorts.py`](plantmatics/synthesis/adaptive/tracheophyta12_cohorts.py) to audit all `12` vascular-plant bauplans across six biogeographic realms. All `12` clades pass Gate 1 to Gate 4 repeatability and noisy-sidecar rejection with `0.0%` false species splits plus bit-exact `1`-vs-`N` determinism, and they verify signed `.pmplugin` bundles alongside `.plantmatics` RO-Crate `1.1` archives. I also expanded the Community Hub ([`pmplugin_hub_catalog.py`](plantmatics/gui_backend/pmplugin_hub_catalog.py)) to ship verified packs for every canonical bauplan.
 * **Twelve Vascular-Plant Bauplans & Guided Vision Model Training Studio (Phases 2 & C):** I expanded declarative bauplan profiles under [`config/bauplans/`](config/bauplans/) from `8` to `12` growth habits (adding succulents and climbing vines alongside aquatic macrophytes and epiphytes). I added [`step02_bauplan_router.py`](plantmatics/vision/morphology/step02_bauplan_router.py) with `.tps` landmark I/O and BYO tabular passthrough so Asteraceae-only capitulum sidecars stay disabled on non-Asteraceae clades. **Specimen Bench** now swaps organ QC tags dynamically across all `12` bauplans and adds a 2D homologous landmark clicker plus manual bench-trait form (`LandmarkBenchDrawer.tsx`), whereas **Sidecar Studio** ships the guided 5-step Two-Tier **Vision Model Training Studio** (`vision_training_engine.py`, `VisionTrainingWizard.tsx`) with custom user-named trait schemas and anti-leakage voucher or herbarium CV splits alongside active learning, hard-negative tagging, 4-Gate auditing, Tier 2 GPU export, `.onnx` drop-in import, and a built-in interactive tutorial.

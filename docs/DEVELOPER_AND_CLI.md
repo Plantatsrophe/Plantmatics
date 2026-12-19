@@ -198,26 +198,28 @@ Central defaults live in [`config/config.yaml`](../config/config.yaml) alongside
 
 ## 6. Nested Sub-500-Line Package Architecture
 
-Every active Python, R, TypeScript, CSS, Rust, and shell source file stays strictly below `500` lines (`tests/core/test_code_hygiene.py`), and every leaf directory inside the installable `plantmatics/` package holds `20` files or fewer across clean nested domain folders:
+Every active Python, R, TypeScript, CSS, Rust, and shell source file stays strictly below `500` lines (`tests/core/test_code_hygiene.py`), and domain subpackages inside the installable `plantmatics/` package organize code across clean nested folders:
 
-| Package / Directory | Nested Subpackages (`<= 20` Files Each) | Responsibility Scope |
+| Package / Directory | Nested Subpackages / Scope | Responsibility Scope |
 | :--- | :--- | :--- |
-| **[`plantmatics/core/`](../plantmatics/core/)** | `config/`, `db/schema/`, `db/store/`, `r_bridge/`, `runtime/`, `security/` | Typed config and 12-bauplan registry, SQLite Schema `20261127` WAL facades, Warm-R daemon (`pm_source.R`), hardware profiler, SLURM/PBS HPC script exporter, encrypted API Key Vault, and `.plantmatics` RO-Crate `1.1` packager. |
+| **[`plantmatics/core/`](../plantmatics/core/)** | `config/`, `db/schema/`, `db/store/`, `errors/`, `r_bridge/`, `runtime/`, `security/` | Typed config (`PLANTMATICS_VERSION`, `MIN_SHELL_VERSION`) and 12-bauplan registry, SQLite Schema `20261127` WAL facades, `48`-code `PM-*` error catalog and redacted bug-report bundler, Warm-R app pool (`pm_source.R`), GPU runtime & hardware profiler, SLURM/PBS HPC script exporter, `scrypt` offline researcher profiles, AES-256-GCM API Key Vault, `.pmproj` project image packager, and `.plantmatics` RO-Crate `1.1` packager. |
 | **[`plantmatics/harvest/`](../plantmatics/harvest/)** | `intake/`, `authority/`, `spatial/`, `curation/`, `connectors/` | Step 01 global multi-portal harvester (`9` keyless networks + optional keyed portals), universal taxon standardizer, dynamic Stage 6B CoL/WCVP registry, coordinate quarantine, patch-aware `cKDTree` thinning, and SQLite hardening. |
-| **[`plantmatics/vision/`](../plantmatics/vision/)** | `lm3/`, `sidecars/`, `morphology/`, `training/`, `rescore_and_audit/` | Untouched `LeafMachine3` runner and parallel parceler, 12-Bauplan Step 02 router with `.tps` landmark I/O, guided 5-step Two-Tier Vision Model Training Studio, ONNX sidecars, CPU rescoring, and 4-Gate Trait Validity Audit. |
+| **[`plantmatics/vision/`](../plantmatics/vision/)** | `lm3/`, `sidecars/`, `morphology/`, `training/`, `rescore_and_audit/` | Untouched `LeafMachine3` runner and parallel parceler, 12-Bauplan Step 02 router with `.tps` landmark I/O, dynamic Step 02 micro-organ detail crops, guided 5-step Two-Tier Vision Model Training Studio, ONNX sidecars, CPU rescoring, and 4-Gate Trait Validity Audit. |
 | **[`plantmatics/morphometrics/`](../plantmatics/morphometrics/)** | `efa_ect/`, `gmm_cda/`, `authority/`, `dissected_and_eco/`, `intake/`, `analysis/` | Universal morphometric format sniffer and 22-analysis picker, Step 03 upright EFA/ECT and ontogeny, Step 04 Procrustes GPA, mixed FAMD/Gower, Dual-Stream MFA, OOF HGB + shrinkage CDA, and conformal OSR. |
 | **[`plantmatics/ecology/`](../plantmatics/ecology/)** | `layers/`, `edaphic/`, `niche_and_sdm/`, `intake/`, `analysis/` | Coordinate-gated CONUS vs. global `0 to 200 cm` COG STAC auto-routing, universal ecological intake and 20-analysis picker, Potts-MRF ecotypes, Biological Allopatry, all-biome phenology, and ensemble SDMs. |
 | **[`plantmatics/genomics/`](../plantmatics/genomics/)** | `download/`, `ingest/`, `coalescent/`, `phylo/`, `intake/`, `analysis/` | Universal genetic format sniffer and 21-analysis picker, dynamic CCDB cytology + holocentric dysploid bypass, universal bait kits (`Angiosperms353` / `GoFlag 451`), HDplot + `polyRAD`, contig-split OOF `gdi`, and 4 evolutionary modes. |
-| **[`plantmatics/synthesis/`](../plantmatics/synthesis/)** | `triage/`, `genomic_cyto/`, `discovery/`, `adaptive/` | Step 07 5-stage synthesis, prior-free MisID adjudication, 4-tier genomic propagation, Stage 6A/6B resurrection, Phase C1/C2 novel discovery, adaptive Step 07 manifest service, and the `Tracheophyta-12` benchmark harness. |
+| **[`plantmatics/synthesis/`](../plantmatics/synthesis/)** | `triage/`, `genomic_cyto/`, `discovery/`, `adaptive/` | Step 07 5-stage synthesis, prior-free MisID adjudication, 4-tier genomic propagation, Stage 6A/6B resurrection, Phase C1/C2/C3 novel discovery and recruitment, adaptive Step 07 manifest service, and the `Tracheophyta-12` benchmark harness. |
 | **[`plantmatics/publication/`](../plantmatics/publication/)** | `keys/`, `monograph/` | Mixed discrete/continuous dichotomous keys across `8` global journal styles, `DELTA`/`Lucid` exports, editable TaxPub XML / Word `.docx` / LaTeX protologues, GBIF Derived-DOI methods, and IUCN encrypted locality vaults. |
 | **[`plantmatics/figures/`](../plantmatics/figures/)** | `shared/`, `vision_plates/`, `morph_plates/`, `eco_geno_plates/`, `synth_plates/` | Universal 300-DPI PNG theme, Okabe-Ito/Tol palette, global adaptive Equal-Area cartography, all `fig01` to `fig07c` + campaign plates, and adaptive plate router. |
 | **[`plantmatics/pipeline/`](../plantmatics/pipeline/)** | `cli/`, `dag/`, `campaigns/` | Modular CLI subparsers and environment doctor, pure-Python `CrossPlatformDAGEngine`, Step 01/07 adaptive bridge, and focal complex / universal genus monograph / Phase C orchestrators. |
-| **[`plantmatics/gui_backend/`](../plantmatics/gui_backend/)** | *(20 modules)* | FastAPI + WebSocket server, Live Study hydration, BYO CSV/TSV/XLSX column-mapper, curation undo & ORCID ledger, 12-clade `.pmplugin` hub, Vision Training API, Hardware/HPC API, and signed auto-updater. |
-| **[`plantmatics/packaging_tools/`](../plantmatics/packaging_tools/)** | *(4 modules)* | Dual-flavor (`core` + `offline`) installer bundler, resumable SHA-256 asset downloader, cross-manifest release publisher, and scrubbed-environment cold-boot smoke harness. |
-| **[`gui/`](../gui/)** | `src/`, `src-tauri/`, `public/tutorial_assets/`, `e2e/` | Native Tauri v2 + React + TypeScript **Plantmatics Studio** (`5`-language `EN`/`ES`/`PT`/`FR`/`ZH` i18n), real herbarium tutorial photography, and `18`-scenario live Chrome Playwright E2E suite. |
-| **[`tests/`](../tests/)** | `_fixtures/`, `core/`, `step01/` to `step07/`, `integration/` | Parallel hermetic QA audit suite (`tests/run_audit.py`, `386` tests across `88` modules) with memoized Schema `20261127` SQLite cloning, Warm-R workers, and static AST/POSIX/query-plan hygiene enforcement. |
+| **[`plantmatics/gui_backend/`](../plantmatics/gui_backend/)** | *(53 modular files)* | FastAPI + WebSocket server, offline researcher auth & per-user workspace isolation, ready-to-run `project_state.json` & `.pmproj` endpoints, MapLibre GL + GeoTIFF/GPKG/GeoJSON/KML routes, pure-ONNX single-sheet vision preview, ICN type designation scoring, zero-spoof sandbox launcher + 11-chapter tutorial curriculum, real-pixel 4-Gate sidecar evaluator, BYO table mapper, curation undo & ORCID ledger, redacted bug-report API, and smart `min_shell_version` updater. |
+| **[`plantmatics/packaging_tools/`](../plantmatics/packaging_tools/)** | *(4 modules)* | Dual-flavor (`core` + `offline`) installer bundler, resumable SHA-256 asset downloader, cross-manifest release publisher (`--bump-shell` + split `latest.json` / `tauri-latest.json` feeds), and scrubbed-environment cold-boot smoke harness. |
+| **[`gui/`](../gui/)** | `src/`, `src-tauri/`, `public/tutorial_assets/`, `e2e/` | Native Tauri v2 + React + TypeScript **Plantmatics Studio** (`10` workspaces, `5`-language i18n, MapLibre GL interactive maps, offline Researcher Auth Gate, pure-CSS spotlight 11-chapter tutorial + on-demand **Tour Screen**, `StudioErrorBoundary`), `53` real herbarium tutorial sheets, and `24`-test live Chrome Playwright E2E suite across `12` spec files. |
+| **[`tests/`](../tests/)** | `_fixtures/`, `core/`, `step01/` to `step07/`, `integration/` | Parallel hermetic QA audit suite (`tests/run_audit.py`, `443` tests across `103` modules) with memoized Schema `20261127` SQLite cloning, Warm-R workers, `ERROR_CODES.md` sync checks, and static AST/POSIX/query-plan hygiene enforcement. |
 | **[`tools/`](../tools/)** | *(4 utilities)* | [`setup_leafmachine3.sh`](../tools/setup_leafmachine3.sh), [`install_r_packages.R`](../tools/install_r_packages.R), [`build_readme_assets.py`](../tools/build_readme_assets.py), and [`capture_gui_screenshots.mjs`](../tools/capture_gui_screenshots.mjs). |
-| **[`packaging/`](../packaging/)** | `manifests/`, `containers/`, `rattler/`, `homebrew/`, `winget/`, `linux/`, `macos/` | Canonical SHA-256 asset manifest, Docker and Apptainer HPC images, `rattler-build` recipe, Homebrew Cask, `winget`, Flatpak, and macOS Hardened Runtime entitlements. |
+| **[`packaging/`](../packaging/)** | `manifests/`, `containers/`, `rattler/`, `homebrew/`, `winget/`, `linux/`, `macos/`, `licenses/` | Canonical SHA-256 asset manifest, Docker and Apptainer HPC images, `rattler-build` recipe, Homebrew Cask, `winget`, Flatpak, macOS Hardened Runtime entitlements, and Meta DINOv3 license notices. |
+
+Every FastAPI route and Studio modal check alongside every DAG job emits deterministic `PM-<DOMAIN>-<NNN>` error codes documented automatically in [`docs/ERROR_CODES.md`](ERROR_CODES.md) (`48` codes across `12` subsystems).
 
 ---
 
@@ -236,7 +238,7 @@ I welcome pull requests, bauplan profiles, regional geospatial adapters, and bug
 # 1. Full parallel hermetic Python, SQLite, Warm-R, hygiene, and canonical 300-DPI PNG audit
 .venv/bin/python tests/run_audit.py
 
-# 2. All Python, SQLite, and Warm-R statistical checks while skipping 300-DPI PNG rendering (386 tests)
+# 2. All Python, SQLite, and Warm-R statistical checks while skipping 300-DPI PNG rendering (443 tests across 103 modules)
 .venv/bin/python tests/run_audit.py --skip-figures
 
 # 3. Rapid Python-only hygiene and unit-contract preflight (skips Rscript workers cleanly)
@@ -246,6 +248,6 @@ I welcome pull requests, bauplan profiles, regional geospatial adapters, and bug
 .venv/bin/python tests/run_audit.py --changed
 .venv/bin/python tests/run_audit.py --live-data --deep-statistical
 
-# 5. Native Plantmatics Studio frontend build and live Chrome Playwright E2E checks (18/18)
+# 5. Native Plantmatics Studio frontend build and live Chrome Playwright E2E checks (24/24 across 12 specs)
 cd gui && npm run build && npx playwright test --workers=1
 ```
