@@ -1,0 +1,35 @@
+{
+  "version": "1.4.3",
+  "notes": "Plantmatics v1.4.3 desktop installer release.",
+  "pub_date": "2026-12-19T16:54:12Z",
+  "platforms": {
+    "linux-aarch64": {
+      "url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.3/Plantmatics.Studio_1.4.3_aarch64.AppImage",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUbHk5dEcvSjVTVi9hbUhNZ3hoNS8yNkE5bUgvUU9KSkJ4OU9tYTRtUWdjTjUrdmlnYTZDdEJUN044c2VObExKNVYrazYxdjNIRHdDdEVGeUYvQnkrekxmOGNwNmIrNUFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Njk4MDkzCWZpbGU6UGxhbnRtYXRpY3MgU3R1ZGlvXzEuNC4zX2FhcmNoNjQuQXBwSW1hZ2UJdmVyc2lvbjoxLjQuMwpUamdwdlpDWlpGMC8rQ280YzFpT2M4bUJEaGU2aGx6M2ZDTkpTcWRaV3pJTHNTRDVRaUZxZk96ZHBWakNvMU9TZWpCRUlzMjdGSi9CNVdZVHRaeE1CUT09Cg=="
+    },
+    "linux-x86_64": {
+      "url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.3/Plantmatics.Studio_1.4.3_amd64.AppImage",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUbHk5dEcvSjVTVi9RTjVHbktCc0IxaGZ5QVNUT3A0RDFIa3JLWU1iM0pkVDJkclVKbXRIV1o4TlVWbEZKQ3BXOHR1ajhNVVo4UjBLRHI5T29OSHZEZU1XdXFhWjRsbmc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Njk4MTIxCWZpbGU6UGxhbnRtYXRpY3MgU3R1ZGlvXzEuNC4zX2FtZDY0LkFwcEltYWdlCXZlcnNpb246MS40LjMKVHNBUTZqL0x4WWRScXRXdUtTSHhHdmdEeWU0OFdNQk4rOStCRHVPWGdnTlV5WVlabnhGUnlGbDJqSlFxNVFpNm1tWTZhaHNXaGFONGdzQkpVeUY4QXc9PQo="
+    },
+    "darwin-aarch64": {
+      "url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.3/Plantmatics.Studio_1.4.3_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUbHk5dEcvSjVTVjF5UWpHWUhPRCt3SFhpZGlTSms3a3JhWTJqMVlXV1RZd080MldKbmJQbVBId0lENy9WZEExelZTUzNJZ05ucXhWWnNpeHRiTjhVZk1GaTRHQXA2N2dnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Njk4MTAyCWZpbGU6UGxhbnRtYXRpY3MgU3R1ZGlvLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjQuMwprMmdMdXFtTmxNcGVzelRYNTJHL1BZSjJSU0E2bHJvNXREeE9iMVRGS0NMK2lnRkN6Tm5OenNYWDRCR1hhVHZRaGFUOTlFNmVNSzE3VUwvT2xKRXJDQT09Cg=="
+    },
+    "macos-arm64": {
+      "url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.3/Plantmatics.Studio_1.4.3_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUbHk5dEcvSjVTVjF5UWpHWUhPRCt3SFhpZGlTSms3a3JhWTJqMVlXV1RZd080MldKbmJQbVBId0lENy9WZEExelZTUzNJZ05ucXhWWnNpeHRiTjhVZk1GaTRHQXA2N2dnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Njk4MTAyCWZpbGU6UGxhbnRtYXRpY3MgU3R1ZGlvLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjQuMwprMmdMdXFtTmxNcGVzelRYNTJHL1BZSjJSU0E2bHJvNXREeE9iMVRGS0NMK2lnRkN6Tm5OenNYWDRCR1hhVHZRaGFUOTlFNmVNSzE3VUwvT2xKRXJDQT09Cg=="
+    },
+    "darwin-x86_64": {
+      "url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.3/Plantmatics.Studio_1.4.3_x86_64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUbHk5dEcvSjVTVjA5S1YvNlFOU0lNK3hVTWtVcm1SZWZkS1BQK0dITTY1SVFwT0RVK1pJWFdrUWUxamkvbWx1YjJra0g4SWVqbjBCYnNsVnRWRTVYUWJTL25STkhOUGc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Njk4NTk1CWZpbGU6UGxhbnRtYXRpY3MgU3R1ZGlvLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjQuMwpVQWg4d2FaSzZ0Mmt1TmFFSFY1WDhOSWw2TVZkM2Q5RDdLV2V0WFc4UFRMSHcyY0ZnVUpaazVCQWhQaW4zSS9SUzB2dnpqOHFBTXF1RVdMSWNiSEFCZz09Cg=="
+    },
+    "macos-x86_64": {
+      "url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.3/Plantmatics.Studio_1.4.3_x86_64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUbHk5dEcvSjVTVjA5S1YvNlFOU0lNK3hVTWtVcm1SZWZkS1BQK0dITTY1SVFwT0RVK1pJWFdrUWUxamkvbWx1YjJra0g4SWVqbjBCYnNsVnRWRTVYUWJTL25STkhOUGc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Njk4NTk1CWZpbGU6UGxhbnRtYXRpY3MgU3R1ZGlvLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjQuMwpVQWg4d2FaSzZ0Mmt1TmFFSFY1WDhOSWw2TVZkM2Q5RDdLV2V0WFc4UFRMSHcyY0ZnVUpaazVCQWhQaW4zSS9SUzB2dnpqOHFBTXF1RVdMSWNiSEFCZz09Cg=="
+    },
+    "windows-x86_64": {
+      "url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.3/Plantmatics.Studio_1.4.3_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUbHk5dEcvSjVTVnlDUGY0ZEE4cVF1d0piQmlYYzZaaElOMzBXY2tOLzZRazA1ZG4rNUxmSVlCdkpYaFJrU0cyVklTeFJJY0QzVC8vVTFTZ214ek4vZmI0bEZ3MW4vSlFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Njk4MjQ5CWZpbGU6UGxhbnRtYXRpY3MgU3R1ZGlvXzEuNC4zX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjQuMwpUVnRXUndFVExVZ1p0c0RLd0lTNVpVWGJIVmFQOUFOZjk3RjdzOXhhTHJROTBLenEvaVkyTVJlMHp4azhKL1VVd21zV29GVGRML0pkVklsbURhd0xEQT09Cg=="
+    }
+  }
+}
