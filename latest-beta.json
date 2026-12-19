@@ -1,0 +1,66 @@
+{
+  "version": "1.4.2",
+  "channel": "stable",
+  "notes": "Plantmatics v1.4.2 desktop installer release.",
+  "pub_date": "2026-12-19T02:56:23Z",
+  "min_schema_version": 20270101,
+  "min_shell_version": "1.2.2",
+  "platforms": {
+    "linux-aarch64": {
+      "url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.2/plantmatics-1.4.2-linux-aarch64-core.tar.gz",
+      "signature": "",
+      "sha256": "e13d2fe7102794d04443821011685a10f924ccd2e0b3c8770d36718b25d22877",
+      "size_mb": 26.29,
+      "native_url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.2/Plantmatics.Studio_1.4.2_aarch64.AppImage",
+      "native_signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUbHk5dEcvSjVTVjAzYk1ZZmthOFlnWVk3eTk3VGZXWnM1OHNHVWorVm9TOWlZQmFzMGllS3FmL0s5S24wb0tmcGRSNmU2WDZTMVcwY2VkZ2hsOEpYeUdEWEdYU3JhcHcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjQ3NDYyCWZpbGU6UGxhbnRtYXRpY3MgU3R1ZGlvXzEuNC4yX2FhcmNoNjQuQXBwSW1hZ2UJdmVyc2lvbjoxLjQuMgp4SnpTaDZlSXNhc2dZZ3ZkUDNLems5WlpXM21GL29oeXIvVUNYRFU4eC80dHIzTGZDbGhiYjhwdHh6RUVkWlY0d1NZS2RwRG80WVgrOUo5cHdJVHlEQT09Cg=="
+    },
+    "linux-x86_64": {
+      "url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.2/plantmatics-1.4.2-linux-x86_64-core.tar.gz",
+      "signature": "",
+      "sha256": "be69b6f57e824b63c9893f971e6f6e062efca76da5bc4b20e87420a99dadaaa3",
+      "size_mb": 26.29,
+      "native_url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.2/Plantmatics.Studio_1.4.2_amd64.AppImage",
+      "native_signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUbHk5dEcvSjVTVjA4QWxqeHBiSzYrQlAxT0wzNlJXeXdRSjQzcHJ5WWRsaHJ0aDNXTlVMWmloSi90MjFycWFsWUxjVzh2WVhaUldMemRjQ08xR1pUbFpLMkVHVm9FZ1FzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjQ3NTQ3CWZpbGU6UGxhbnRtYXRpY3MgU3R1ZGlvXzEuNC4yX2FtZDY0LkFwcEltYWdlCXZlcnNpb246MS40LjIKMGFUMmQvTXcyM1l1dHYxRTFmaFBJdjV5aGNnclozendhTk9KNEtFd2dlME1hUitDbEpuVEw0aTFmcU9PMFFSaDB3ekdiQ3lUV2ppc1UyN0daanpxQ3c9PQo="
+    },
+    "darwin-aarch64": {
+      "url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.2/plantmatics-1.4.2-macos-arm64-core.tar.gz",
+      "signature": "",
+      "sha256": "e430229010877edaf0018d66565702b7d676c4b194eefbad51da49829507b81b",
+      "size_mb": 26.29,
+      "native_url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.2/Plantmatics.Studio_1.4.2_aarch64.app.tar.gz",
+      "native_signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUbHk5dEcvSjVTVjlLTUE2bmFmZWdzVnJBSzh2L2cvT0dRdmFZWmk0bERUTFpLbHYwTkN6eWM1dDVNelF4Vk03WEJoOXkzcEtMc1psL0VzOWoxUFdGTUE4VktkYXE5M0FNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjQ3NjI3CWZpbGU6UGxhbnRtYXRpY3MgU3R1ZGlvLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjQuMgpkQXVrWXBCZHUxbThxdllYbU1hSTVrTUZ2MTJ6dTY5QWRtVDNKcitrbmkyOFcra0QySytHdTZyYXN5VS80UFkwOUFsL2J3NzZ0VnMvbExNREh2TGJBUT09Cg=="
+    },
+    "macos-arm64": {
+      "url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.2/plantmatics-1.4.2-macos-arm64-core.tar.gz",
+      "signature": "",
+      "sha256": "e430229010877edaf0018d66565702b7d676c4b194eefbad51da49829507b81b",
+      "size_mb": 26.29,
+      "native_url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.2/Plantmatics.Studio_1.4.2_aarch64.app.tar.gz",
+      "native_signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUbHk5dEcvSjVTVjlLTUE2bmFmZWdzVnJBSzh2L2cvT0dRdmFZWmk0bERUTFpLbHYwTkN6eWM1dDVNelF4Vk03WEJoOXkzcEtMc1psL0VzOWoxUFdGTUE4VktkYXE5M0FNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjQ3NjI3CWZpbGU6UGxhbnRtYXRpY3MgU3R1ZGlvLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjQuMgpkQXVrWXBCZHUxbThxdllYbU1hSTVrTUZ2MTJ6dTY5QWRtVDNKcitrbmkyOFcra0QySytHdTZyYXN5VS80UFkwOUFsL2J3NzZ0VnMvbExNREh2TGJBUT09Cg=="
+    },
+    "darwin-x86_64": {
+      "url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.2/plantmatics-1.4.2-macos-x86_64-core.tar.gz",
+      "signature": "",
+      "sha256": "ac83676a8aedcd39cc897c52afa148a86ba64127b9e526094731e425c7181ec0",
+      "size_mb": 26.29,
+      "native_url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.2/Plantmatics.Studio_1.4.2_x86_64.app.tar.gz",
+      "native_signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUbHk5dEcvSjVTVjc1ejBjYUV0U2ZoNjJIMFpvMytXQ2hzcG44SDJmMWJEVDlrOGc1REpSR0prclNVUWY5RlcybmcwOHdIb2N4MitEQ0FWMzBqQmZiMmRmOG56YVE2SGd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjQ4MTYyCWZpbGU6UGxhbnRtYXRpY3MgU3R1ZGlvLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjQuMgo4aFdGUnFIaGxxZUdxcWNwdVp6TStXZHN6QnQ0aHJpYjBLS255VjZxZ0dBN0JNaXhkUCtBbDJOT1QrWEdndFRnVk5hQ2ZQV0MwNnV1Z2twM0dpUWZCQT09Cg=="
+    },
+    "macos-x86_64": {
+      "url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.2/plantmatics-1.4.2-macos-x86_64-core.tar.gz",
+      "signature": "",
+      "sha256": "ac83676a8aedcd39cc897c52afa148a86ba64127b9e526094731e425c7181ec0",
+      "size_mb": 26.29,
+      "native_url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.2/Plantmatics.Studio_1.4.2_x86_64.app.tar.gz",
+      "native_signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUbHk5dEcvSjVTVjc1ejBjYUV0U2ZoNjJIMFpvMytXQ2hzcG44SDJmMWJEVDlrOGc1REpSR0prclNVUWY5RlcybmcwOHdIb2N4MitEQ0FWMzBqQmZiMmRmOG56YVE2SGd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjQ4MTYyCWZpbGU6UGxhbnRtYXRpY3MgU3R1ZGlvLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjQuMgo4aFdGUnFIaGxxZUdxcWNwdVp6TStXZHN6QnQ0aHJpYjBLS255VjZxZ0dBN0JNaXhkUCtBbDJOT1QrWEdndFRnVk5hQ2ZQV0MwNnV1Z2twM0dpUWZCQT09Cg=="
+    },
+    "windows-x86_64": {
+      "url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.2/plantmatics-1.4.2-windows-x86_64-core.tar.gz",
+      "signature": "",
+      "sha256": "41e19beb123f53c7c7354b262d78e1b08f7ea4024c5b69ccd7c543a47a93cc13",
+      "size_mb": 26.3,
+      "native_url": "https://github.com/Plantatsrophe/Plantmatics/releases/download/v1.4.2/Plantmatics.Studio_1.4.2_x64-setup.exe",
+      "native_signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUbHk5dEcvSjVTVnlWdWdVbkRLMk80a2xKaVNSS251cVNmTmNocElzZW53a2xzNGloZWhEb25sK3lIQStKSkNJcURxb29XZTJHSEcxT3pUYThzcDlJN3dFeFJ2RXRGYkFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjQ3ODkwCWZpbGU6UGxhbnRtYXRpY3MgU3R1ZGlvXzEuNC4yX3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjQuMgozY2t0NGxKTkZhVHFKVlE1a1Q4VDExV0lMbEplV2lpWm9hb2phYXVVSDdiZUxuOFNEanhmR0k4T3V0aEdFSkdGVDd4aVBnN2F2NkR6UmJDL1E0blFCZz09Cg=="
+    }
+  }
+}
