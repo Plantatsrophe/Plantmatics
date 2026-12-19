@@ -29,6 +29,11 @@
   </categories>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.4.2" date="2026-12-18">
+      <description>
+        <p>Tutorial freeze hotfix release: fix an infinite React useEffect render loop on Step 1.1 that froze Linux WebKitGTK on a blank screen when starting the Packera tutorial, replace the full-viewport SVG spotlight mask with a lightweight GPU-composited pure-CSS spotlight cutout, keep tutorial pop-ups clear of the top bar and callout pins, and wrap the interface in a recovery Error Boundary.</p>
+      </description>
+    </release>
     <release version="1.4.1" date="2026-12-18">
       <description>
         <p>Thorough 11-chapter, 54-component interactive tutorial and on-demand Live Study screen tours: replace the compact 7-step top banner with a dimmed SVG spotlight cutout, clickable numbered 1..N anatomy callout pins, collision-aware floating pop-up boxes with directional carets and expandable syllabus map, automatic sub-tab, Stage Gear popover, and Settings dialog orchestration, live hands-on checkpoints with strict Chapter 7 Live Mini-Run gating across all 3 real-voucher cohorts (Packera, Quercus, Asplenium), and an on-demand Tour Screen button in the top bar and Command Palette for inspecting any workspace inside a Live Study.</p>

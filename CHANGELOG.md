@@ -4,6 +4,17 @@ All notable changes to **Plantmatics** follow [Keep a Changelog](https://keepach
 
 ---
 
+## [1.4.2] (2026-12-18)
+
+**Plantmatics 1.4.2 (Pre-release)** fixes a desktop WebKitGTK freeze and blank screen when starting the *Packera* (or any other) interactive tutorial.
+
+### Fixed
+
+* **Tutorial Launch Freeze & Blank Screen (`gui/src/App.tsx`, `gui/src/hooks/useTutorialUiOrchestrator.ts`, `gui/src/components/CoachMarkOverlay.tsx`, `gui/src/components/TutorialSpotlightSvg.tsx`, `gui/src/components/TutorialPopoverCard.tsx`, `gui/src/styles/tutorial.css`):** Eliminated an infinite React `useEffect` render loop on Step 1.1 (`close_modals` firing an unstable `onCloseModals` callback that allocated a new `modals` object on every render, causing 1,662 DOM mutations/second and freezing WebKitGTK into a blank screen), filtered and debounced `CoachMarkOverlay`'s `MutationObserver` to ignore tutorial overlay nodes, replaced the heavy full-viewport SVG `<mask>` with a lightweight pure-CSS GPU-composited spotlight cutout (`box-shadow`), kept pop-up cards below the top bar with clickable callout pins layered above, and added a Playwright regression test asserting `< 25` idle mutations on launch.
+* **UI Error Recovery Guard (`gui/src/components/StudioErrorBoundary.tsx`, `gui/src/main.tsx`):** Wrapped the Studio root in a React Error Boundary so unexpected render errors show a diagnostic recovery screen with one-click reload instead of a blank viewport.
+
+---
+
 ## [1.4.1] (2026-12-18)
 
 **Plantmatics 1.4.1 (Pre-release)** replaces the compact 7-step top-banner tutorial with a thorough, hands-on **11-Chapter, 54-Component Interactive Tutorial & On-Demand Screen Tour Engine** featuring dimmed SVG spotlight cutouts, clickable `1..N` anatomy callout pins, collision-aware floating pop-up boxes with directional carets, automatic sub-tab/popover/Settings modal orchestration, live hands-on checkpoints, and on-demand **Tour Screen** guides inside any Live Study.

@@ -1,6 +1,6 @@
 [package]
 name = "plantmatics-studio"
-version = "1.4.1"
+version = "1.4.2"
 description = "Plantmatics Vascular Plant Systematics Desktop Studio"
 authors = ["Brandon Fuller <UNC-Chapel Hill Herbarium (NCU)>"]
 license = "AGPL-3.0-only"
