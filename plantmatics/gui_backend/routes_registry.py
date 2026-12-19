@@ -8,6 +8,8 @@ from typing import Optional
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from starlette.responses import Response
+from starlette.types import Scope
 
 from plantmatics.core.config.config import PROJECT_ROOT
 from plantmatics.gui_backend.routes_auth import router as auth_router
@@ -97,6 +99,34 @@ def resolve_tutorial_assets_dir(
     return None
 
 
+class NoCacheSpaStaticFiles(StaticFiles):
+    """Serve SPA HTML entrypoints with strict no-store headers while caching hashed assets."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        norm = path.lstrip("/")
+        req_is_html = not norm or norm.endswith(".html")
+        eff_scope = scope
+        if req_is_html and "headers" in scope:
+            eff_scope = dict(scope)
+            eff_scope["headers"] = [
+                (k, v)
+                for k, v in scope["headers"]
+                if k.lower() not in (b"if-none-match", b"if-modified-since")
+            ]
+        resp = await super().get_response(path, eff_scope)
+        ctype = str(resp.headers.get("content-type", "")).lower()
+        if req_is_html or "text/html" in ctype:
+            resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+            resp.headers["Pragma"] = "no-cache"
+            resp.headers["Expires"] = "0"
+            for hdr in ("etag", "last-modified"):
+                if hdr in resp.headers:
+                    del resp.headers[hdr]
+        elif norm.startswith("assets/"):
+            resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return resp
+
+
 def register_gui_routers_and_static(app: FastAPI, workspace_root: Path) -> None:
     """Attach all Plantmatics Studio API routers, tutorial assets, and optional updated SPA bundle."""
     for rtr in (
@@ -131,4 +161,4 @@ def register_gui_routers_and_static(app: FastAPI, workspace_root: Path) -> None:
         app.mount("/tutorial_assets", StaticFiles(directory=str(tut_assets)), name="tutorial_assets")
 
     if fe_dir is not None:
-        app.mount("/", StaticFiles(directory=str(fe_dir), html=True), name="frontend_override")
+        app.mount("/", NoCacheSpaStaticFiles(directory=str(fe_dir), html=True), name="frontend_override")

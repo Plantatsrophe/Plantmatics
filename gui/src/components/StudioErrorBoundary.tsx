@@ -1,7 +1,9 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { buildCacheBustedUrl } from "../utils/lazyChunk";
 
 interface Props {
   children: ReactNode;
+  compact?: boolean;
 }
 
 interface State {
@@ -26,18 +28,18 @@ export class StudioErrorBoundary extends Component<Props, State> {
         role="alert"
         data-testid="studio-error-boundary"
         style={{
-          minHeight: "100vh",
+          minHeight: this.props.compact ? 320 : "100vh",
           display: "grid",
           placeItems: "center",
           padding: 24,
-          background: "var(--bg-canvas, #101419)",
+          background: this.props.compact ? "transparent" : "var(--bg-canvas, #101419)",
           color: "var(--text-primary, #f0f4f8)",
         }}
       >
         <div className="panel-card" style={{ maxWidth: 540, display: "grid", gap: 12 }}>
           <h2 style={{ margin: 0, fontSize: 18 }}>Plantmatics Studio encountered an unexpected UI error</h2>
           <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-            Your study databases and saved project files on disk are safe. Reload the interface to continue.
+            Your study databases and saved project files on disk are safe. Reload the interface to load fresh UI assets.
           </p>
           <pre
             style={{
@@ -53,7 +55,11 @@ export class StudioErrorBoundary extends Component<Props, State> {
             {this.state.error.message || String(this.state.error)}
           </pre>
           <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => window.location.replace(buildCacheBustedUrl())}
+            >
               Reload Studio
             </button>
             <button type="button" className="btn" onClick={() => this.setState({ error: null })}>

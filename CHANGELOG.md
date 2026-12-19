@@ -4,6 +4,19 @@ All notable changes to **Plantmatics** follow [Keep a Changelog](https://keepach
 
 ---
 
+## [1.4.3] (2026-12-19)
+
+**Plantmatics 1.4.3 (Pre-release)** fixes the remaining blank screen when starting tutorials after an in-app desktop update, eliminates stale `WebKitCache` chunk-hash mismatches across app and shell upgrades, hardens the tutorial spotlight against WebKitGTK GPU texture limits, and fixes a Specimen Bench live ONNX preview request mismatch in Chapter 3 of the tutorial.
+
+### Fixed
+
+* **Stale Desktop WebView Cache After In-App Updates (`plantmatics/gui_backend/routes_registry.py`, `gui/src-tauri/src/embedded_runtime.rs`, `gui/src-tauri/src/lib.rs`):** Replaced plain `StaticFiles` SPA serving with `NoCacheSpaStaticFiles`, forcing `Cache-Control: no-store, no-cache, must-revalidate, max-age=0`, stripping `ETag` and `Last-Modified` on HTML responses, and ignoring conditional `If-None-Match` / `If-Modified-Since` headers while keeping immutable caching on hashed `/assets/*` bundles. Updated the Tauri desktop shell to prune stale `WebKitCache` / `EBWebView` HTTP cache directories whenever an app override or bundled runtime updates (preserving `localstorage`, studies, models, users, and encrypted vaults) and to navigate override sessions to a version-qualified URL (`http://127.0.0.1:{port}/?app_v={version}`). Bumped `MIN_SHELL_VERSION` to `1.4.3` so existing installations receive the shell fix in a single update step.
+* **Automatic Lazy-Chunk Recovery & Workspace Error Isolation (`gui/src/utils/lazyChunk.ts`, `gui/src/main.tsx`, `gui/src/components/StudioWorkspaceView.tsx`, `gui/src/components/StudioErrorBoundary.tsx`):** Added `vite:preloadError` recovery and `lazyWithChunkRetry()` around all lazy workspace imports to trigger a single session-guarded cache-busting reload (`?r=<timestamp>`) if a stale chunk ever returns 404, added a workspace-scoped Error Boundary so the sidebar and top bar stay responsive on workspace failures, and switched Error Boundary reload to cache-busting navigation.
+* **WebKitGTK-Safe 4-Strip Tutorial Spotlight (`gui/src/components/TutorialSpotlightSvg.tsx`, `gui/src/styles/tutorial.css`):** Replaced the `box-shadow: 0 0 0 9999px` dimmer spread (which creates ~20,200 px compositor textures that exceed `GL_MAX_TEXTURE_SIZE` on Linux WebKitGTK GPUs) with four viewport-bounded `position: fixed` dimmer strips surrounding the highlighted target.
+* **Specimen Bench Live ONNX Preview Field Mismatch (`gui/src/api/visionPreviewApi.ts`, `plantmatics/gui_backend/routes_vision_preview.py`):** Aligned `previewStudyVoucherVision` to send `catalogNumber` (matching `StudyVoucherVisionRequest`) and added a Pydantic alias accepting both `catalogNumber` and `catalog_number` so Chapter 3 single-sheet live ONNX checks never fail with HTTP 422.
+
+---
+
 ## [1.4.2] (2026-12-18)
 
 **Plantmatics 1.4.2 (Pre-release)** fixes a desktop WebKitGTK freeze and blank screen when starting the *Packera* (or any other) interactive tutorial.

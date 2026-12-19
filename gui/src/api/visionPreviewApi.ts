@@ -115,7 +115,7 @@ export async function previewStudyVoucherVision(
   const res = await fetch(urlFor("/api/v2/vision/preview-study-voucher"), {
     method: "POST",
     headers: headers(true),
-    body: JSON.stringify({ study_id: studyId, catalog_number: catalogNumber, run_onnx: true }),
+    body: JSON.stringify({ study_id: studyId, catalogNumber, run_onnx: true }),
   });
   if (!res.ok) {
     const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;

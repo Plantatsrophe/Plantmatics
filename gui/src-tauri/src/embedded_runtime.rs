@@ -230,6 +230,7 @@ pub fn prepare_bundled_archives(
         }
         fs::write(&stamp_path, format!("{expected_sig}\n"))
             .map_err(|e| format!("Failed to write runtime ready stamp: {e}"))?;
+        clear_webview_http_cache(data_dir);
     }
 
     prune_superseded_runtimes(data_dir, app_version);
@@ -324,11 +325,22 @@ pub fn find_frontend_override_dir(app_dir: &Path) -> Option<PathBuf> {
     }
 }
 
+pub fn clear_webview_http_cache(data_dir: &Path) {
+    // Prune stale WebView HTTP cache blobs across app/shell upgrades so outdated index.html
+    // manifests never point to removed Vite lazy chunks. Leaves localstorage, studies, and vaults intact.
+    for rel in ["WebKitCache", "EBWebView/Default/Cache"] {
+        let p = data_dir.join(rel);
+        if p.is_dir() {
+            let _ = fs::remove_dir_all(&p);
+        }
+    }
+}
+
 pub fn resolve_or_apply_app_override(
     data_dir: &Path,
     base_version: &str,
     on_phase: &dyn Fn(&str),
-) -> Result<Option<PathBuf>, String> {
+) -> Result<Option<(PathBuf, String)>, String> {
     let rt_parent = data_dir.join("rt");
     let override_base = rt_parent.join("override_app");
     let active_json = rt_parent.join("active_app_override.json");
@@ -366,6 +378,7 @@ pub fn resolve_or_apply_app_override(
                             &active_json,
                             format!("{{\"version\":\"{}\"}}\n", handoff.to_version),
                         );
+                        clear_webview_http_cache(data_dir);
                         if let Ok(entries) = fs::read_dir(&override_base) {
                             for e in entries.flatten() {
                                 if e.file_name().to_string_lossy() != handoff.to_version && e.path().is_dir() {
@@ -388,11 +401,12 @@ pub fn resolve_or_apply_app_override(
                 if parse_semver_tuple(&active.version) > parse_semver_tuple(base_version) {
                     let cand = override_base.join(&active.version);
                     if cand.join("main.py").is_file() {
-                        return Ok(Some(cand));
+                        return Ok(Some((cand, active.version)));
                     }
                 } else {
                     let _ = fs::remove_file(&active_json);
                     let _ = fs::remove_dir_all(&override_base);
+                    clear_webview_http_cache(data_dir);
                 }
             }
         }
@@ -449,9 +463,19 @@ mod tests {
         )
         .unwrap();
 
+        let stale_cache_blob = tmp.join("WebKitCache").join("Version 17").join("Blobs").join("old_index");
+        let keep_ls = tmp.join("localstorage").join("keep.sqlite3");
+        fs::create_dir_all(stale_cache_blob.parent().unwrap()).unwrap();
+        fs::create_dir_all(keep_ls.parent().unwrap()).unwrap();
+        fs::write(&stale_cache_blob, b"stale_v141").unwrap();
+        fs::write(&keep_ls, b"user_prefs").unwrap();
+
         let applied = resolve_or_apply_app_override(&tmp, "1.0.2", &|_| {}).unwrap();
-        let app_dir = applied.expect("override app dir");
+        let (app_dir, app_ver) = applied.expect("override app dir");
+        assert_eq!(app_ver, "1.0.3");
         assert!(app_dir.join("main.py").is_file());
+        assert!(!tmp.join("WebKitCache").exists());
+        assert!(keep_ls.is_file());
         let fe_dir = find_frontend_override_dir(&app_dir).expect("frontend gui_dist override dir");
         assert!(fe_dir.join("index.html").is_file());
         assert!(!handoff.exists());

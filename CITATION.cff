@@ -2,12 +2,12 @@ cff-version: 1.2.0
 message: "If you use Plantmatics, its SQLite relational schema, or its integrative species delimitation protocol (UNC-BOT-SOP-2026-04-REV5) in your research, please cite it using the metadata below."
 type: software
 title: "Plantmatics: Universal Vascular-Plant Phenotyping and Integrative Systematics Platform"
-version: "1.4.2"
+version: "1.4.3"
 identifiers:
   - type: other
     value: "UNC-BOT-SOP-2026-04-REV5"
     description: "University of North Carolina at Chapel Hill Herbarium (NCU) Standard Operating Procedure Revision 5 (Tracheophyta-12 Benchmark, SQLite Schema 20261127)"
-date-released: "2026-12-18"
+date-released: "2026-12-19"
 license: AGPL-3.0-only
 repository-code: "https://github.com/Plantatsrophe/Plantmatics"
 authors:

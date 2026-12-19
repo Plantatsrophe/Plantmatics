@@ -22,6 +22,13 @@ interface TutorialSpotlightSvgProps {
 
 export function TutorialSpotlightSvg(props: TutorialSpotlightSvgProps) {
   const { spotRect, pins, minimized, onJumpToStep } = props;
+  const vw = typeof window !== "undefined" ? window.innerWidth : 1440;
+  const vh = typeof window !== "undefined" ? window.innerHeight : 900;
+  const cutTop = spotRect ? Math.max(0, Math.min(vh, Math.round(spotRect.top))) : 0;
+  const cutLeft = spotRect ? Math.max(0, Math.min(vw, Math.round(spotRect.left))) : 0;
+  const cutRight = spotRect ? Math.max(cutLeft, Math.min(vw, Math.round(spotRect.left + spotRect.width))) : 0;
+  const cutBottom = spotRect ? Math.max(cutTop, Math.min(vh, Math.round(spotRect.top + spotRect.height))) : 0;
+  const midH = Math.max(0, cutBottom - cutTop);
 
   return (
     <div data-tutorial-overlay="1" style={{ pointerEvents: "none" }}>
@@ -30,7 +37,16 @@ export function TutorialSpotlightSvg(props: TutorialSpotlightSvgProps) {
           className={`tutorial-dim-backdrop ${spotRect ? "has-cutout" : "no-cutout"}`}
           data-testid="tutorial-dim-backdrop"
           aria-hidden="true"
-        />
+        >
+          {spotRect && (
+            <>
+              <div className="tutorial-dim-strip" style={{ top: 0, left: 0, right: 0, height: cutTop }} />
+              <div className="tutorial-dim-strip" style={{ top: cutBottom, left: 0, right: 0, bottom: 0 }} />
+              <div className="tutorial-dim-strip" style={{ top: cutTop, left: 0, width: cutLeft, height: midH }} />
+              <div className="tutorial-dim-strip" style={{ top: cutTop, left: cutRight, right: 0, height: midH }} />
+            </>
+          )}
+        </div>
       )}
 
       {spotRect && (

@@ -9,7 +9,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from plantmatics.gui_backend.single_sheet_vision import (
     MissingVisionModelsError,
@@ -32,8 +32,10 @@ class SingleSheetPreviewRequest(BaseModel):
 
 
 class StudyVoucherVisionRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
     study_id: str
-    catalogNumber: str
+    catalogNumber: str = Field(validation_alias=AliasChoices("catalogNumber", "catalog_number"))
     max_preview_dim: int = Field(default=2048, ge=320, le=3200)
 
 

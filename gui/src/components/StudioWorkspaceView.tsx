@@ -1,6 +1,8 @@
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 import { apiClient } from "../api/client";
 import type { ToastKind } from "./ActionFeedbackPopup";
+import { StudioErrorBoundary } from "./StudioErrorBoundary";
+import { lazyWithChunkRetry } from "../utils/lazyChunk";
 import type { StudySummary } from "../hooks/useSessionPersistence";
 import type { StudyScopePayload } from "../utils/projectScope";
 import type {
@@ -24,15 +26,15 @@ import type {
 import type { CaptionMethodsBundle } from "../types/synthesis";
 import { WelcomeHub } from "../workspaces/WelcomeHub";
 
-const AnalysisComposer = lazy(() => import("../workspaces/AnalysisComposer").then((m) => ({ default: m.AnalysisComposer })));
-const EcologyStudioWorkspace = lazy(() => import("../workspaces/EcologyStudioWorkspace").then((m) => ({ default: m.EcologyStudioWorkspace })));
-const GenomicsStudioWorkspace = lazy(() => import("../workspaces/GenomicsStudioWorkspace").then((m) => ({ default: m.GenomicsStudioWorkspace })));
-const MorphometricsStudioWorkspace = lazy(() => import("../workspaces/MorphometricsStudioWorkspace").then((m) => ({ default: m.MorphometricsStudioWorkspace })));
-const PublicationStudio = lazy(() => import("../workspaces/PublicationStudio").then((m) => ({ default: m.PublicationStudio })));
-const SidecarPluginStudio = lazy(() => import("../workspaces/SidecarPluginStudio").then((m) => ({ default: m.SidecarPluginStudio })));
-const SpecimenBench = lazy(() => import("../workspaces/SpecimenBench").then((m) => ({ default: m.SpecimenBench })));
-const TriageMapsWorkspace = lazy(() => import("../workspaces/TriageMapsWorkspace").then((m) => ({ default: m.TriageMapsWorkspace })));
-const VoucherHarvesterWorkspace = lazy(() => import("../workspaces/VoucherHarvesterWorkspace").then((m) => ({ default: m.VoucherHarvesterWorkspace })));
+const AnalysisComposer = lazyWithChunkRetry(() => import("../workspaces/AnalysisComposer").then((m) => ({ default: m.AnalysisComposer })));
+const EcologyStudioWorkspace = lazyWithChunkRetry(() => import("../workspaces/EcologyStudioWorkspace").then((m) => ({ default: m.EcologyStudioWorkspace })));
+const GenomicsStudioWorkspace = lazyWithChunkRetry(() => import("../workspaces/GenomicsStudioWorkspace").then((m) => ({ default: m.GenomicsStudioWorkspace })));
+const MorphometricsStudioWorkspace = lazyWithChunkRetry(() => import("../workspaces/MorphometricsStudioWorkspace").then((m) => ({ default: m.MorphometricsStudioWorkspace })));
+const PublicationStudio = lazyWithChunkRetry(() => import("../workspaces/PublicationStudio").then((m) => ({ default: m.PublicationStudio })));
+const SidecarPluginStudio = lazyWithChunkRetry(() => import("../workspaces/SidecarPluginStudio").then((m) => ({ default: m.SidecarPluginStudio })));
+const SpecimenBench = lazyWithChunkRetry(() => import("../workspaces/SpecimenBench").then((m) => ({ default: m.SpecimenBench })));
+const TriageMapsWorkspace = lazyWithChunkRetry(() => import("../workspaces/TriageMapsWorkspace").then((m) => ({ default: m.TriageMapsWorkspace })));
+const VoucherHarvesterWorkspace = lazyWithChunkRetry(() => import("../workspaces/VoucherHarvesterWorkspace").then((m) => ({ default: m.VoucherHarvesterWorkspace })));
 
 export interface StudioWorkspaceViewProps {
   workspace: WorkspaceId;
@@ -120,7 +122,8 @@ export interface StudioWorkspaceViewProps {
 export function StudioWorkspaceView(p: StudioWorkspaceViewProps) {
   return (
     <main className="workspace-body" role="main">
-      <Suspense fallback={<div className="panel-card muted" style={{ maxWidth: 420, margin: "40px auto", textAlign: "center", fontSize: 13 }}>Loading workspace...</div>}>
+      <StudioErrorBoundary key={p.workspace} compact>
+        <Suspense fallback={<div className="panel-card muted" style={{ maxWidth: 420, margin: "40px auto", textAlign: "center", fontSize: 13 }}>Loading workspace...</div>}>
         {p.workspace === "welcome_hub" && (
           <WelcomeHub
             locale={p.locale} tutorials={p.tutorials} recipes={p.recipes} completedTutorials={p.completedTutorials}
@@ -235,6 +238,7 @@ export function StudioWorkspaceView(p: StudioWorkspaceViewProps) {
           />
         )}
       </Suspense>
+      </StudioErrorBoundary>
     </main>
   );
 }

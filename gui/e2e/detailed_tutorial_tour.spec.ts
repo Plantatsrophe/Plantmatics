@@ -11,6 +11,10 @@ test.describe.serial("Detailed Option A+B Interactive Tutorial & Live Screen Tou
     await expect(page.getByTestId("coach-mark-bar")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("tutorial-dim-backdrop")).toBeVisible();
     await expect(page.getByTestId("tutorial-spotlight-ring")).toBeVisible();
+    await expect(page.locator(".tutorial-dim-strip")).toHaveCount(4);
+    // Regression guard: ensure no giant 9999px spread box-shadow that can blow WebKitGTK GL texture limits
+    const ringShadow = await page.getByTestId("tutorial-spotlight-ring").evaluate((el) => getComputedStyle(el).boxShadow);
+    expect(ringShadow).not.toContain("9999px");
     await expect(page.getByTestId("tutorial-chapter-pill")).toContainText("Ch. 1/11");
     await expect(page.getByTestId("tutorial-controls-list")).toBeVisible();
     await expect(page.getByTestId("tutorial-cohort-note")).toContainText("Packera");
@@ -135,5 +139,21 @@ test.describe.serial("Detailed Option A+B Interactive Tutorial & Live Screen Tou
     await page.getByTestId("coach-next-btn").click();
     await expect(page.getByTestId("pub-tab-iucn")).toHaveAttribute("aria-selected", "true", { timeout: 6_000 });
     await page.getByTestId("coach-close-btn").click();
+  });
+
+  test("auto-recovers from vite:preloadError stale chunk 404 via single cache-busting reload", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("plantmatics_wizard_done_v2", "1"));
+    await page.goto("/");
+    await expect(page.getByTestId("backend-status-pill")).toHaveText("Ready");
+
+    // Simulate a stale-cache Vite chunk preload failure -> triggers automatic cache-busting reload (?r=...)
+    await Promise.all([
+      page.waitForURL((u) => u.searchParams.has("r"), { timeout: 10_000 }),
+      page.evaluate(() => {
+        window.dispatchEvent(new Event("vite:preloadError", { cancelable: true }));
+      }),
+    ]);
+    await expect(page.getByTestId("backend-status-pill")).toHaveText("Ready");
+    await expect(page.getByTestId("studio-error-boundary")).toHaveCount(0);
   });
 });

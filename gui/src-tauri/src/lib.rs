@@ -311,6 +311,7 @@ pub fn run() {
                         None
                     };
                     let mut eff_fe_override: Option<PathBuf> = None;
+                    let mut eff_fe_version: Option<String> = None;
 
                     if !direct_embedded {
                         if let (Some(r_dir), Some(d_dir)) = (res_dir.as_deref(), data_dir.as_deref()) {
@@ -338,14 +339,19 @@ pub fn run() {
                                     return;
                                 }
                             }
-                            if let Ok(Some(override_app)) = resolve_or_apply_app_override(d_dir, &app_version, &|msg| {
-                                update_phase(msg, None);
-                            }) {
+                            if let Ok(Some((override_app, override_ver))) =
+                                resolve_or_apply_app_override(d_dir, &app_version, &|msg| {
+                                    update_phase(msg, None);
+                                })
+                            {
                                 let cand_main = override_app.join("main.py");
                                 if cand_main.is_file() {
                                     eff_main = cand_main.to_string_lossy().to_string();
                                 }
                                 eff_fe_override = find_frontend_override_dir(&override_app);
+                                if eff_fe_override.is_some() {
+                                    eff_fe_version = Some(override_ver);
+                                }
                             }
                         }
                     }
@@ -390,7 +396,10 @@ pub fn run() {
                             let _ = app_handle.emit("backend-ready", port);
                             if eff_fe_override.is_some() {
                                 if let Some(win) = app_handle.get_webview_window("main") {
-                                    if let Ok(url) = tauri::Url::parse(&format!("http://127.0.0.1:{port}/")) {
+                                    let fe_ver = eff_fe_version.as_deref().unwrap_or(&app_version);
+                                    if let Ok(url) = tauri::Url::parse(&format!(
+                                        "http://127.0.0.1:{port}/?app_v={fe_ver}"
+                                    )) {
                                         let _ = win.navigate(url);
                                     }
                                 }

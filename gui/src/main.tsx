@@ -8,6 +8,9 @@ import "./styles/tutorial.css";
 import "./styles/responsive.css";
 import { App } from "./App";
 import { StudioErrorBoundary } from "./components/StudioErrorBoundary";
+import { installVitePreloadErrorRecovery } from "./utils/lazyChunk";
+
+installVitePreloadErrorRecovery();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

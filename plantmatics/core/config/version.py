@@ -5,10 +5,10 @@ from __future__ import annotations
 import re
 from typing import List, Tuple, Union
 
-PLANTMATICS_VERSION = "1.4.2"
+PLANTMATICS_VERSION = "1.4.3"
 # Minimum desktop shell / embedded runtime version required by this app release.
 # Bump only when gui/src-tauri/ or embedded Python/R runtime dependencies change.
-MIN_SHELL_VERSION = "1.2.2"
+MIN_SHELL_VERSION = "1.4.3"
 
 _SEMVER_RE = re.compile(
     r"^v?(?P<major>0|[1-9]\d*)\.(?P<minor>0|[1-9]\d*)\.(?P<patch>0|[1-9]\d*)"
