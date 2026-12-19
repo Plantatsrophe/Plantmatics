@@ -7,9 +7,12 @@ import "./styles/overlays.css";
 import "./styles/tutorial.css";
 import "./styles/responsive.css";
 import { App } from "./App";
+import { StudioErrorBoundary } from "./components/StudioErrorBoundary";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <StudioErrorBoundary>
+      <App />
+    </StudioErrorBoundary>
   </StrictMode>,
 );

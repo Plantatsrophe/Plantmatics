@@ -15,6 +15,24 @@ test.describe.serial("Detailed Option A+B Interactive Tutorial & Live Screen Tou
     await expect(page.getByTestId("tutorial-controls-list")).toBeVisible();
     await expect(page.getByTestId("tutorial-cohort-note")).toContainText("Packera");
 
+    // Regression guard: ensure zero infinite render/mutation loop while sitting idle on Step 1.1
+    await page.waitForTimeout(350);
+    const idleMutations = await page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          let count = 0;
+          const obs = new MutationObserver(() => {
+            count += 1;
+          });
+          obs.observe(document.body, { childList: true, subtree: true, attributes: true });
+          window.setTimeout(() => {
+            obs.disconnect();
+            resolve(count);
+          }, 700);
+        }),
+    );
+    expect(idleMutations).toBeLessThan(25);
+
     // Option B: Clickable numbered callout pins (1..4 in Chrome screen group)
     await expect(page.getByTestId("tutorial-pin-1")).toBeVisible();
     await expect(page.getByTestId("tutorial-pin-3")).toBeVisible();

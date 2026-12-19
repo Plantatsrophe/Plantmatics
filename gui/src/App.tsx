@@ -212,7 +212,10 @@ export function App() {
   }, [backendHealthy, tutorials.length, recipes.length]);
 
   const openSettingsAt = useCallback((settingsTab: SettingsTabId) => {
-    setModals((m) => ({ ...m, settings: true, settingsTab }));
+    setModals((m) => (m.settings && m.settingsTab === settingsTab ? m : { ...m, settings: true, settingsTab }));
+  }, []);
+  const closeTutorialModals = useCallback(() => {
+    setModals((m) => (m.settings ? { ...m, settings: false } : m));
   }, []);
 
   const { startTutorial, startScreenTour, navigateCoach } = sandbox;
@@ -371,7 +374,7 @@ export function App() {
           onPrev={() => navigateCoach(sandbox.coachIdx - 1)} onNext={() => navigateCoach(sandbox.coachIdx + 1)}
           onJumpToStep={navigateCoach}
           onOpenSettingsTab={openSettingsAt}
-          onCloseModals={() => setModals((m) => ({ ...m, settings: false }))}
+          onCloseModals={closeTutorialModals}
           onFinish={() => {
             if (!sandbox.activeTutorial) return;
             sandbox.setTutorialCompleted(true);

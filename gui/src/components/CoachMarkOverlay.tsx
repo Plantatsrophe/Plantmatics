@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTutorialUiOrchestrator, type TutorialLiveSignals } from "../hooks/useTutorialUiOrchestrator";
 import type { CoachMarkStep, LocaleCode, SettingsTabId, TutorialCohort } from "../types/plantmatics";
 import { findStepElement, measureElementRect, type MeasuredRect } from "../utils/tutorialEvents";
@@ -53,6 +53,12 @@ function samePins(a: ScreenGroupPin[], b: ScreenGroupPin[]): boolean {
   return true;
 }
 
+function isInsideTutorialOverlay(node: Node | null): boolean {
+  if (!node) return false;
+  const el = node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement;
+  return Boolean(el?.closest?.('[data-tutorial-overlay="1"]'));
+}
+
 export function CoachMarkOverlay(props: CoachMarkOverlayProps) {
   if (!props.tutorial) return null;
   return <CoachMarkOverlayActive {...props} tutorial={props.tutorial} />;
@@ -66,6 +72,19 @@ function CoachMarkOverlayActive(props: CoachMarkOverlayProps & { tutorial: Tutor
   const steps: CoachMarkStep[] = props.tutorial.coach_marks || EMPTY_STEPS;
   const cur = steps[Math.min(props.stepIndex, Math.max(0, steps.length - 1))];
   const isLast = props.stepIndex >= steps.length - 1;
+
+  const actionsRef = useRef({
+    onPrev: props.onPrev,
+    onNext: props.onNext,
+    onFinish: props.onFinish,
+    onDismiss: props.onDismiss,
+  });
+  actionsRef.current = {
+    onPrev: props.onPrev,
+    onNext: props.onNext,
+    onFinish: props.onFinish,
+    onDismiss: props.onDismiss,
+  };
 
   const harv = Boolean(props.liveSignals?.harvesterSession);
   const morph = Boolean(props.liveSignals?.morphSession);
@@ -158,42 +177,46 @@ function CoachMarkOverlayActive(props: CoachMarkOverlayProps & { tutorial: Tutor
       setPins((prev) => (prev.length === 0 ? prev : []));
       return;
     }
-    let rafId = 0;
-    const onRefresh = () => {
-      if (rafId) return;
-      rafId = window.requestAnimationFrame(() => {
-        rafId = 0;
+    let debounceId = 0;
+    const scheduleRefresh = () => {
+      if (debounceId) return;
+      debounceId = window.setTimeout(() => {
+        debounceId = 0;
         recomputeGeometry(false);
-      });
+      }, 140);
     };
     const t1 = window.setTimeout(() => recomputeGeometry(true), 90);
-    const t2 = window.setTimeout(() => recomputeGeometry(false), 340);
-    const t3 = window.setTimeout(() => recomputeGeometry(false), 720);
-    window.addEventListener("resize", onRefresh);
-    window.addEventListener("scroll", onRefresh, { capture: true, passive: true });
-    const obs = new MutationObserver(onRefresh);
+    const t2 = window.setTimeout(() => recomputeGeometry(false), 360);
+    const t3 = window.setTimeout(() => recomputeGeometry(false), 780);
+    window.addEventListener("resize", scheduleRefresh);
+    window.addEventListener("scroll", scheduleRefresh, { capture: true, passive: true });
+    const obs = new MutationObserver((records) => {
+      const relevant = records.some((rec) => !isInsideTutorialOverlay(rec.target));
+      if (relevant) scheduleRefresh();
+    });
     obs.observe(document.body, { childList: true, subtree: true, attributes: false });
     return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
+      if (debounceId) window.clearTimeout(debounceId);
       window.clearTimeout(t1);
       window.clearTimeout(t2);
       window.clearTimeout(t3);
-      window.removeEventListener("resize", onRefresh);
-      window.removeEventListener("scroll", onRefresh, true);
+      window.removeEventListener("resize", scheduleRefresh);
+      window.removeEventListener("scroll", scheduleRefresh, true);
       obs.disconnect();
     };
   }, [props.completed, cur, recomputeGeometry]);
 
+  const handsOnBlocksKey =
+    Boolean(cur?.hands_on) && !orch.curHandsOnDone && !orch.curHandsOnSkipped && !props.tutorial.is_screen_tour;
+
   useEffect(() => {
     if (props.completed) return;
-    const handsOnBlocksKey =
-      Boolean(cur?.hands_on) && !orch.curHandsOnDone && !orch.curHandsOnSkipped && !props.tutorial.is_screen_tour;
     function onKey(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) return;
       if (e.key === "Escape") {
-        props.onDismiss();
+        actionsRef.current.onDismiss();
         return;
       }
       const inPopover = Boolean(target?.closest?.(".tutorial-popover-card, .tutorial-syllabus-popover"));
@@ -202,29 +225,16 @@ function CoachMarkOverlayActive(props: CoachMarkOverlayProps & { tutorial: Tutor
       if (e.key === "ArrowRight") {
         if (orch.runGateLocked || handsOnBlocksKey) return;
         e.preventDefault();
-        if (isLast) props.onFinish();
-        else props.onNext();
+        if (isLast) actionsRef.current.onFinish();
+        else actionsRef.current.onNext();
       } else if (e.key === "ArrowLeft" && props.stepIndex > 0) {
         e.preventDefault();
-        props.onPrev();
+        actionsRef.current.onPrev();
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [
-    props.tutorial,
-    props.completed,
-    props.stepIndex,
-    isLast,
-    cur,
-    orch.runGateLocked,
-    orch.curHandsOnDone,
-    orch.curHandsOnSkipped,
-    props.onNext,
-    props.onPrev,
-    props.onFinish,
-    props.onDismiss,
-  ]);
+  }, [props.completed, props.stepIndex, isLast, orch.runGateLocked, handsOnBlocksKey]);
 
   const handleJump = (idx: number) => {
     if (props.onJumpToStep) props.onJumpToStep(idx);

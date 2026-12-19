@@ -24,45 +24,18 @@ export function TutorialSpotlightSvg(props: TutorialSpotlightSvgProps) {
   const { spotRect, pins, minimized, onJumpToStep } = props;
 
   return (
-    <>
+    <div data-tutorial-overlay="1" style={{ pointerEvents: "none" }}>
       {!minimized && (
-        <svg
-          className="tutorial-dim-svg"
+        <div
+          className={`tutorial-dim-backdrop ${spotRect ? "has-cutout" : "no-cutout"}`}
           data-testid="tutorial-dim-backdrop"
-          width="100%"
-          height="100%"
           aria-hidden="true"
-        >
-          <defs>
-            <mask id="pm-tutorial-spotlight-mask">
-              <rect x="0" y="0" width="100%" height="100%" fill="#ffffff" />
-              {spotRect && (
-                <rect
-                  x={spotRect.left}
-                  y={spotRect.top}
-                  width={spotRect.width}
-                  height={spotRect.height}
-                  rx={12}
-                  ry={12}
-                  fill="#000000"
-                />
-              )}
-            </mask>
-          </defs>
-          <rect
-            x="0"
-            y="0"
-            width="100%"
-            height="100%"
-            fill="rgba(7, 10, 15, 0.56)"
-            mask="url(#pm-tutorial-spotlight-mask)"
-          />
-        </svg>
+        />
       )}
 
       {spotRect && (
         <div
-          className={`tutorial-spotlight-ring ${minimized ? "minimized" : ""}`}
+          className={`tutorial-spotlight-ring ${minimized ? "minimized" : "with-dimmer"}`}
           data-testid="tutorial-spotlight-ring"
           style={{
             top: spotRect.top,
@@ -95,7 +68,7 @@ export function TutorialSpotlightSvg(props: TutorialSpotlightSvgProps) {
                   : `${pin.pinNum}. ${pin.step.title}`
               }
               aria-label={`Jump to component ${pin.pinNum}: ${pin.step.title}`}
-              style={{ left: pin.left, top: pin.top }}
+              style={{ left: pin.left, top: pin.top, pointerEvents: "auto" }}
               onClick={(e) => {
                 e.stopPropagation();
                 if (!pin.locked) onJumpToStep(pin.stepIndex);
@@ -105,6 +78,6 @@ export function TutorialSpotlightSvg(props: TutorialSpotlightSvgProps) {
             </button>
           );
         })}
-    </>
+    </div>
   );
 }

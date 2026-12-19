@@ -160,6 +160,7 @@ export function TutorialPopoverCard(props: TutorialPopoverCardProps) {
     return (
       <section
         className="tutorial-minimized-pill"
+        data-tutorial-overlay="1"
         aria-label="Minimized Tutorial Guide"
         data-testid="coach-mark-bar"
       >
@@ -193,6 +194,7 @@ export function TutorialPopoverCard(props: TutorialPopoverCardProps) {
     <section
       ref={cardRef}
       className={`tutorial-popover-card placement-${pos.side}`}
+      data-tutorial-overlay="1"
       aria-label={isScreenTour ? "Interactive Screen Tour Guide" : "Interactive Sandbox Tutorial Guide"}
       data-testid="coach-mark-bar"
       style={{ top: pos.top, left: pos.left }}
