@@ -100,6 +100,8 @@ When your herbarium digitization computer has no internet connection:
 
 When multiple botanists share one herbarium digitization computer, each researcher can create a local password-protected profile directly inside the app with zero internet access or external accounts:
 
+![Plantmatics Studio offline scrypt Researcher Sign In gate for shared workstations](readme_assets/gui_researcher_profiles.png)
+
 1. Open **Plantmatics Studio** and create your local profile with a display name and optional ORCID/institution alongside a local password hashed offline with `scrypt`.
 2. Each researcher gets an isolated personal workspace under `users/<user_id>/` holding their own studies and API key vault alongside private job history, whereas heavy ONNX vision models and environmental data packs stay shared read-only across the workstation so disk space is never duplicated.
 3. On a personal laptop, check **Stay signed in** to skip the sign-in screen on relaunch. On a shared workstation, leave it unchecked and click your profile badge in the top-right header to select **Lock / Switch Researcher** whenever another colleague steps up to the computer.
